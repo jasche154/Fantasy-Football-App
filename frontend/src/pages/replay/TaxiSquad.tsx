@@ -3,37 +3,83 @@
  *
  * Rookies and second-year players can be moved off the active roster onto the taxi squad, which frees their roster
  * spot; they never start. A taxi player can be activated (a full roster picks a drop, as an IR activation does) or
- * dropped. A taxi player past his second season blocks adds, claims and trades until he is activated or dropped.
+ * dropped. On a full taxi squad an eligible player swaps with a taxi player (asking which, when there are several).
+ * A taxi player past his second season blocks adds, claims and trades until he is activated or dropped.
  *
  * Pieces: TaxiRows (the squad's rows under the IR slot), TaxiPlaceButton (on an eligible active player's row),
- * useTaxiMoves (the actions and the drop chooser), TaxiBlockedNotice (+ taxiBlockedText).
+ * useTaxiMoves (the actions, the drop chooser and the swap chooser), TaxiBlockedNotice (+ taxiBlockedText).
  */
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { replayTaxiActivate, replayTaxiPlace } from '../../api/replay';
 import type { ReplayPlayerRef, ReplayPlayerRow, ReplaySummary, ReplayTeam } from '../../api/types';
+import { formatInteger } from '../../lib/format';
 import { Chooser, DIALOG_KEY } from './PlayersDropDialog';
-import { EDIT_PHASES, ReplayDrawer, type KeyedAct } from './shared';
+import { EDIT_PHASES, ReplayDrawer, ReplayPlayerCell, type KeyedAct } from './shared';
 
 /** What the roster table needs to show the taxi controls (passed only when the user may change the roster). */
 export interface TaxiEditing {
   /** Active players who may go on the taxi squad now. */
   eligible: readonly number[];
-  /** Every taxi spot is taken: no Taxi button. */
-  isFull: boolean;
+  /** The taxi players a move onto a full squad swaps with; empty while a spot is free (then it is a plain move). */
+  swapWith: readonly ReplayPlayerRef[];
   pending: string | null;
   isDisabled: boolean;
   onPlace: (player: ReplayPlayerRef) => void;
   onActivate: (player: ReplayPlayerRef) => void;
 }
 
-/** "Taxi" on an eligible active player's row, while a taxi spot is open. */
+/** "Move to taxi" on an eligible active player's row while a taxi spot is open; "Swap to taxi" when the squad is full. */
 export function TaxiPlaceButton({ player, taxi }: { player: ReplayPlayerRef; taxi: TaxiEditing | undefined }) {
-  if (!taxi || taxi.isFull || !taxi.eligible.includes(player.id)) return null;
-  // The name starts with the visible text (WCAG 2.5.3).
+  if (!taxi || !taxi.eligible.includes(player.id)) return null;
+  const [text, busy] = taxi.swapWith.length ? ['Swap to taxi', 'Swapping…'] : ['Move to taxi', 'Moving…'];
+  const only = taxi.swapWith.length === 1 ? taxi.swapWith[0] : undefined;
+  // The name starts with the visible text (WCAG 2.5.3), as IrButton's does.
   return (
     <button type="button" className="btn btn--ghost btn--sm" disabled={taxi.isDisabled} onClick={() => taxi.onPlace(player)}>
-      {taxi.pending === `taxi:${player.id}` ? 'Moving…' : 'Taxi'}{' '}<span className="sr-only">{player.name}: move to the taxi squad</span>
+      {taxi.pending === `taxi:${player.id}` ? busy : text}{' '}<span className="sr-only">{player.name}{only ? `, activating ${only.name}` : ''}</span>
     </button>
+  );
+}
+
+interface SwapChooserProps {
+  /** The player going down to the taxi squad. */
+  player: ReplayPlayerRef;
+  rows: readonly ReplayPlayerRow[];
+  moves: KeyedAct;
+  onConfirm: (up: ReplayPlayerRef) => void;
+  onClose: () => void;
+}
+
+/** Which taxi player comes up when the squad is full (the drop chooser's pattern). */
+function SwapChooser({ player, rows, moves, onConfirm, onClose }: SwapChooserProps) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const error = moves.errorFor(DIALOG_KEY);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const up = rows.find((row) => row.player.id === picked)?.player;
+    if (up) onConfirm(up);
+  };
+  return (
+    <form onSubmit={submit}>
+      <fieldset className="fieldset">
+        <legend className="section-title">Bring up who?</legend>
+        <p className="hint">The taxi squad is full: pick who comes up to the active roster in {player.name}&apos;s place.</p>
+        {rows.map((row) => (
+          <label key={row.player.id} className="replay-drop__option">
+            <input type="radio" name="replay-taxi-swap" checked={picked === row.player.id} onChange={() => setPicked(row.player.id)} />
+            <ReplayPlayerCell player={row.player} info={row} />
+            <span className="replay-drop__value">Value {formatInteger(row.value)}</span>
+          </label>
+        ))}
+      </fieldset>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="replay-drop__actions">
+        <button type="submit" className="btn btn--primary" disabled={moves.isBusy || picked === null}>
+          {moves.pendingKey === DIALOG_KEY ? 'Swapping…' : 'Swap'}
+        </button>
+        <button type="button" className="btn btn--ghost" onClick={onClose}>Cancel</button>
+      </div>
+    </form>
   );
 }
 
@@ -108,14 +154,27 @@ interface TaxiMovesOptions {
 }
 
 /** The taxi actions for My Team: `taxi` for the table (undefined without a taxi squad or edit rights) and the
- * drop chooser `drawer` an activation onto a full roster opens. */
+ * `drawer`: the drop chooser an activation onto a full roster opens, or the swap chooser of a full taxi squad. */
 export function useTaxiMoves({ game, team, moves, send, onDone, isDisabled, canEdit }: TaxiMovesOptions): { taxi: TaxiEditing | undefined; drawer: ReactNode } {
   const [activating, setActivating] = useState<ReplayPlayerRef | null>(null);
   const spots = game.settings.taxi ?? 0;
+  const [swapping, setSwapping] = useState<ReplayPlayerRef | null>(null);
   const rows = team.taxi ?? [];
+  const swapWith = rows.length >= spots ? rows.map((row) => row.player) : [];
 
   const place = async (player: ReplayPlayerRef) => {
-    if (await send(`taxi:${player.id}`, () => replayTaxiPlace(game.id, player.id, game.week))) onDone(`Moved ${player.name} to the taxi squad.`);
+    if (swapWith.length > 1) return setSwapping(player);
+    const up: ReplayPlayerRef | undefined = swapWith[0];
+    // swap undefined (a free spot) is left out of the JSON body
+    const sent = await send(`taxi:${player.id}`, () => replayTaxiPlace(game.id, player.id, { swap: up?.id, week: game.week }));
+    if (sent) onDone(up ? `Moved ${player.name} to the taxi squad and activated ${up.name}.` : `Moved ${player.name} to the taxi squad.`);
+  };
+
+  const swap = async (up: ReplayPlayerRef) => {
+    if (!swapping) return;
+    if (!await send(DIALOG_KEY, () => replayTaxiPlace(game.id, swapping.id, { swap: up.id, week: game.week }))) return;
+    setSwapping(null);
+    onDone(`Moved ${swapping.name} to the taxi squad and activated ${up.name}.`);
   };
 
   const activate = async (player: ReplayPlayerRef) => {
@@ -132,10 +191,14 @@ export function useTaxiMoves({ game, team, moves, send, onDone, isDisabled, canE
   };
 
   const taxi: TaxiEditing | undefined = canEdit && spots > 0 ? {
-    eligible: team.taxi_eligible ?? [], isFull: rows.length >= spots, pending: moves.pendingKey, isDisabled,
+    eligible: team.taxi_eligible ?? [], swapWith, pending: moves.pendingKey, isDisabled,
     onPlace: (player) => void place(player), onActivate: (player) => void activate(player),
   } : undefined;
-  const drawer = activating && (
+  const drawer = swapping ? (
+    <ReplayDrawer eyebrow="Taxi squad" title={`Swap ${swapping.name} to the taxi squad`} onClose={() => setSwapping(null)}>
+      <SwapChooser player={swapping} rows={rows} moves={moves} onConfirm={(up) => void swap(up)} onClose={() => setSwapping(null)} />
+    </ReplayDrawer>
+  ) : activating && (
     <ReplayDrawer eyebrow="Taxi squad" title={`Activate ${activating.name}`} onClose={() => setActivating(null)}>
       <Chooser target={{ row: { player: activating }, kind: 'activate' }} game={game} roster={team} earlierNoDrop={0} moves={moves}
         onConfirm={(choice) => void activateAndDrop(choice)} onClose={() => setActivating(null)} />

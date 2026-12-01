@@ -296,11 +296,13 @@ def ir_activate(state: State, settings: Settings, data: SeasonData, player_id: i
     return replay_ir.activate(state, settings, know, rs.user_team(state).id, player_id, drop, swap)
 
 
-def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
+def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, swap: int | None = None, *,
+               seed: int) -> State:
     """The user moves a rookie or second-year player from the active roster to the taxi squad (in the cut-down it
-    counts as a cut: the season starts once the active roster fits)."""
+    counts as a cut: the season starts once the active roster fits); `swap`, a taxi player, comes up in his place."""
     know = knowledge(state, settings, data, seed=seed)
-    return _cut_down(replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id), settings, data, seed)
+    return _cut_down(replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id, swap),
+                     settings, data, seed)
 
 
 def taxi_activate(state: State, settings: Settings, data: SeasonData, player_id: int, drop: int | None = None, *,

@@ -43,23 +43,44 @@ describe('TeamView taxi squad', () => {
   it('shows no taxi squad in a league without one', async () => {
     renderTeam(team(), { game: summary() });
     expect(within(await table()).queryByRole('rowgroup', { name: 'Taxi squad' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Taxi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /to taxi/ })).not.toBeInTheDocument();
   });
 
   it('moves an eligible player to the taxi squad', async () => {
     const { api, user } = renderTeam(team({ taxi: [], taxi_eligible: [COOK.id] }), {},
       [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
     await table();
-    expect(screen.getAllByRole('button', { name: /^Taxi/ })).toHaveLength(1);        // the eligible player only
-    await user.click(screen.getByRole('button', { name: 'Taxi James Cook: move to the taxi squad' }));
+    expect(screen.getAllByRole('button', { name: /to taxi/ })).toHaveLength(1);        // the eligible player only
+    await user.click(screen.getByRole('button', { name: 'Move to taxi James Cook' }));
     expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, week: 5 });
     await expectStatus('Moved James Cook to the taxi squad.');
   });
 
-  it('offers no Taxi button while every spot is taken', async () => {
-    renderTeam(team({ taxi: [taxiRow(), taxiRow({ ...MOSTERT, id: 301, name: 'Bucky Irving' })], taxi_eligible: [COOK.id] }));
+  it('swaps with the one taxi player of a full squad without asking', async () => {
+    const one = summary({ settings: { ...DYNASTY.settings, taxi: 1 } });
+    const { api, user } = renderTeam(team({ taxi: [taxiRow()], taxi_eligible: [COOK.id] }), { game: one },
+      [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
     await table();
-    expect(screen.queryByRole('button', { name: /^Taxi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Move to taxi/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Swap to taxi James Cook, activating Raheem Mostert' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, swap: MOSTERT.id, week: 5 });
+    await expectStatus('Moved James Cook to the taxi squad and activated Raheem Mostert.');
+  });
+
+  it('asks which taxi player comes up when the full squad has several', async () => {
+    const irving = { ...MOSTERT, id: 301, name: 'Bucky Irving' };
+    const { api, user } = renderTeam(team({ taxi: [taxiRow(), taxiRow(irving)], taxi_eligible: [COOK.id] }), {},
+      [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Swap to taxi James Cook' }));
+    const dialog = screen.getByRole('dialog', { name: 'Swap James Cook to the taxi squad' });
+    expect(within(dialog).getByRole('button', { name: 'Swap' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('radio', { name: /Bucky Irving/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Swap' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, swap: 301, week: 5 });
+    await expectStatus('Moved James Cook to the taxi squad and activated Bucky Irving.');
   });
 
   it('activates at once when the roster has room', async () => {
@@ -97,14 +118,14 @@ describe('TeamView taxi squad', () => {
   it('shows a CPU team\'s taxi squad without actions', async () => {
     renderTeam(team({ team: teamRef(OPPONENT_TEAM_ID), taxi: [taxiRow()] }));
     expect((await taxiRows())[0]).toHaveTextContent('Raheem Mostert');
-    expect(screen.queryByRole('button', { name: /Activate|Drop|^Taxi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Activate|Drop|to taxi/ })).not.toBeInTheDocument();
   });
 
   it('hides the taxi buttons while a lineup move is in progress', async () => {
     const { user } = renderTeam(team({ taxi: [taxiRow()], taxi_eligible: [COOK.id] }));
     await table();
     await user.click(screen.getByRole('button', { name: 'Move James Cook' }));
-    expect(screen.queryByRole('button', { name: /^Activate|^Taxi/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Activate|to taxi/ })).not.toBeInTheDocument();
   });
 
   describe('in the cut-down after a rookie draft', () => {
@@ -115,9 +136,19 @@ describe('TeamView taxi squad', () => {
       const { api, user } = renderTeam(team({ taxi: [], taxi_eligible: [COOK.id] }), { game: cutdown },
         [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
       await table();
-      await user.click(screen.getByRole('button', { name: 'Taxi James Cook: move to the taxi squad' }));
+      await user.click(screen.getByRole('button', { name: 'Move to taxi James Cook' }));
       expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, week: 5 });
       await expectStatus('Moved James Cook to the taxi squad.');
+    });
+
+    it('swaps onto a full taxi squad as well', async () => {
+      const full = summary({ ...cutdown, settings: { ...cutdown.settings, taxi: 1 } });
+      const { api, user } = renderTeam(team({ taxi: [taxiRow()], taxi_eligible: [COOK.id] }), { game: full },
+        [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
+      await table();
+      await user.click(screen.getByRole('button', { name: 'Swap to taxi James Cook, activating Raheem Mostert' }));
+      expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, swap: MOSTERT.id, week: 5 });
+      await expectStatus('Moved James Cook to the taxi squad and activated Raheem Mostert.');
     });
 
     it('activates without asking for a drop: the roster is over the limit until the cut-down ends', async () => {

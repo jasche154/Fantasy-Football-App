@@ -9,7 +9,7 @@ third-year player) is blocked from adds, claims and trades until it activates or
 (`replay_ir.blocked_reason` asks this module too). Dropping a taxi player is `replay_state.release`.
 
 The shape is replay_ir's, with the experience rule in place of the injury tags. Imports only state and values:
-replay_ir imports this module. `cpu_taxi` is the CPUs' two rules, run at the start of a week beside `cpu_ir`.
+replay_ir imports this module. `cpu_taxi` is the CPUs' three rules, run at the start of a week beside `cpu_ir`.
 """
 from collections.abc import Sequence
 from dataclasses import replace
@@ -70,8 +70,10 @@ def _check(state: State, settings: Settings) -> None:
         raise ValueError("Players can only be moved to or from the taxi squad during the season.")
 
 
-def place(state: State, settings: Settings, know: Knowledge, team_id: int, player_id: int) -> State:
-    """Move an eligible player from the active roster to an open taxi spot."""
+def place(state: State, settings: Settings, know: Knowledge, team_id: int, player_id: int,
+          swap: int | None = None) -> State:
+    """Move an eligible player from the active roster to an open taxi spot, or, with `swap`, trade places with that
+    taxi player (he comes up to the active roster: one move, so the roster's size holds and nobody is dropped)."""
     _check(state, settings)
     team = rs.team(state, team_id)
     if player_id not in know.by_id:
@@ -83,8 +85,17 @@ def place(state: State, settings: Settings, know: Knowledge, team_id: int, playe
         raise ValueError(f"{name} is not on {team.name}'s roster.")
     if not eligible(know, player_id):
         raise ValueError(f"{name} can't go on the taxi squad: only a rookie or a second-year player can.")
+    if swap is not None:
+        if swap not in team.taxi:
+            raise ValueError(f"{name} can't swap with {_name(know, swap)}: he isn't on {team.name}'s taxi squad.")
+        swapped = replace(team, roster=tuple(swap if pid == player_id else pid for pid in team.roster),
+                          taxi=tuple(player_id if pid == swap else pid for pid in team.taxi))
+        return rs.add_event(rs.with_team(state, swapped), "taxi", team_id,
+                            f"{team.name} moved {name} to the taxi squad and activated {_name(know, swap)}",
+                            (player_id, swap))
     if len(team.taxi) >= settings.taxi:
-        raise ValueError(f"{team.name}'s taxi squad is full ({settings.taxi}): activate or drop a player first.")
+        raise ValueError(f"{team.name}'s taxi squad is full ({settings.taxi}): swap {name} with a taxi player, "
+                         "or activate or drop one first.")
     moved = replace(team, roster=tuple(pid for pid in team.roster if pid != player_id), taxi=(*team.taxi, player_id))
     return rs.add_event(rs.with_team(state, moved), "taxi", team_id,
                         f"{team.name} moved {name} to the taxi squad", (player_id,))
@@ -133,6 +144,25 @@ def _stash(state: State, settings: Settings, know: Knowledge, team: rs.Team) -> 
     return state
 
 
+def _upgrade(state: State, settings: Settings, know: Knowledge, team: rs.Team) -> State:
+    """Rule 3: with a full taxi squad, its most valuable taxi player swaps with the least valuable eligible bench
+    player while that one is worth less (by chart), so the better one is up where he can play. It cannot loop:
+    every swap puts a lower-valued player in place of a higher one on the taxi squad, so its total value only falls
+    and the swaps run out (and the roster's size never changes, so rules 1 and 2 are not set off again)."""
+    while team.taxi and len(team.taxi) >= settings.taxi:
+        starting = {pid for ids in rv.best_lineup(know, team.roster, settings).values() for pid in ids}
+        bench = [know.by_id[pid] for pid in team.roster if pid not in starting and eligible(know, pid)]
+        up = max((know.by_id[pid] for pid in team.taxi if pid in know.by_id), key=_by_value, default=None)
+        if not bench or up is None:
+            return state
+        down = min(bench, key=_by_value)
+        if _by_value(down) >= _by_value(up):
+            return state
+        state = place(state, settings, know, team.id, down.player_id, swap=up.player_id)
+        team = rs.team(state, team.id)
+    return state
+
+
 def _promote(state: State, settings: Settings, know: Knowledge, team: rs.Team, player_id: int) -> State:
     """Rule 2: an ineligible taxi player comes up, into an open spot, else the least valuable skill player of the
     roster and him goes (himself included) as long as the rest still fields a lineup."""
@@ -149,8 +179,9 @@ def _promote(state: State, settings: Settings, know: Knowledge, team: rs.Team, p
 
 def cpu_taxi(state: State, settings: Settings, know: Knowledge) -> State:
     """Every CPU's taxi moves, in waiver-priority order: each ineligible taxi player activated (or dropped), then
-    the stash of rule 1. Nothing in a league without a taxi squad or outside TAXI_PHASES; never the user's team;
-    a second call changes nothing."""
+    the stash of rule 1, then the swaps of rule 3. Nothing in a league without a taxi squad or outside TAXI_PHASES;
+    never the user's team; a second call changes nothing (each rule stops at its own condition, and rule 3 leaves
+    the roster's size and the taxi squad's alone)."""
     if settings.taxi == 0 or state.phase not in TAXI_PHASES:
         return state
     for team_id in state.waiver_order:
@@ -159,4 +190,5 @@ def cpu_taxi(state: State, settings: Settings, know: Knowledge) -> State:
         for player_id in ineligible(state, know, team_id):
             state = _promote(state, settings, know, rs.team(state, team_id), player_id)
         state = _stash(state, settings, know, rs.team(state, team_id))
+        state = _upgrade(state, settings, know, rs.team(state, team_id))
     return state
