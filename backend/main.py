@@ -12,6 +12,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from api import (agent_routes, data_routes, integration_routes, legacy_routes, market_routes, model_routes,
                  odds_routes, player_extra_routes, replay_action_routes, replay_refresh_routes, replay_routes,
+                 replay_season_routes,
                  system_routes, team_routes, validation, weekly_routes)
 from config import get_settings
 from database.db import SessionLocal
@@ -102,7 +103,7 @@ def create_app(warm_cache: bool = True) -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation.validation_error)   # NaN / Infinity: 422, not 500
     for module in (data_routes, market_routes, weekly_routes, team_routes, model_routes, integration_routes, agent_routes,
                    system_routes, player_extra_routes, odds_routes, legacy_routes, replay_routes,
-                   replay_action_routes, replay_refresh_routes):
+                   replay_action_routes, replay_refresh_routes, replay_season_routes):
         app.include_router(module.router)
     return app
 

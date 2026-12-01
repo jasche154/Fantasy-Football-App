@@ -1,4 +1,4 @@
-"""Replay League: the IR slot (one per team).
+"""Replay League: the IR spots (Settings.ir_slots per team, 1 by default and in old saves).
 
 A player tagged O, IR or PUP this week (`Knowledge.by_id[id].injury`) may be moved from a team's active
 roster (`Team.roster`) to its IR (`Team.ir`), which frees his roster spot. Activating needs no tag, but a
@@ -13,7 +13,7 @@ from services.replay_pool import IR_TAGS
 from services.replay_state import Settings, State
 from services.replay_values import Knowledge
 
-IR_SLOTS = 1
+IR_SLOTS = 1                    # Settings.ir_slots' default: callers without the settings at hand
 IR_PHASES = ("waivers", "open")
 
 
@@ -71,8 +71,9 @@ def _check_stashable(team: rs.Team, know: Knowledge, player_id: int) -> None:
         raise ValueError(f"{_name(know, player_id)} can't go on IR: only a player tagged O, IR or PUP this week can.")
 
 
-def place(state: State, know: Knowledge, team_id: int, player_id: int) -> State:
-    """Move an eligible player from the active roster to the (empty) IR slot."""
+def place(state: State, know: Knowledge, team_id: int, player_id: int, slots: int = IR_SLOTS) -> State:
+    """Move an eligible player from the active roster to an empty IR spot (`slots`: the league's
+    Settings.ir_slots)."""
     _check_phase(state)
     team = rs.team(state, team_id)
     if player_id not in know.by_id:
@@ -80,8 +81,10 @@ def place(state: State, know: Knowledge, team_id: int, player_id: int) -> State:
     if player_id in team.ir:
         raise ValueError(f"{_name(know, player_id)} is already on IR.")
     _check_stashable(team, know, player_id)
-    if len(team.ir) >= IR_SLOTS:
-        raise ValueError(f"{team.name}'s IR slot is taken by {_names(know, team.ir)}: activate or drop him first.")
+    if len(team.ir) >= slots:
+        spots = "slot is" if slots == 1 else "spots are"
+        raise ValueError(f"{team.name}'s IR {spots} taken by {_names(know, team.ir)}: activate or drop "
+                         f"{'him' if len(team.ir) == 1 else 'one'} first.")
     moved = replace(team, roster=tuple(pid for pid in team.roster if pid != player_id), ir=(*team.ir, player_id))
     return rs.add_event(rs.with_team(state, moved), "ir", team_id,
                         f"{team.name} moved {_name(know, player_id)} to IR", (player_id,))

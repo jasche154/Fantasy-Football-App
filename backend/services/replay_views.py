@@ -207,8 +207,8 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 
 from services import (
-    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_personas, replay_refresh, replay_season,
-    replay_state as rs, replay_styles, replay_trades, replay_values as rv,
+    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_personas,
+    replay_refresh, replay_season, replay_state as rs, replay_styles, replay_trades, replay_values as rv,
 )
 from services.replay_pool import ALL_POSITIONS, SeasonData
 from services.replay_state import Event, Settings, State, Team, WeekResult
@@ -216,9 +216,13 @@ from services.replay_values import Knowledge, ReplayValue
 
 BENCH = "BN"
 DEFAULT_PAGE, MAX_PAGE = 50, 200
-NEXT_STEP = {"draft": "pick", "waivers": "wednesday", "open": "play", "complete": "done"}
+NEXT_STEP = {"draft": "pick", "waivers": "wednesday", "open": "play", "complete": "done", "keepers": "keepers",
+             "cutdown": "cut"}
 SETTING_KEYS = ("teams", "scoring", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
-                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only")
+                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only", "mode", "rookie_rounds",
+                "rookie_order", "keepers", "keeper_cost", "ir_slots")
+QUIET_PHASES = ("draft", "keepers", "cutdown", "complete")     # no needs or moods: no season is being played
+NO_GAME_PHASES = ("draft", "keepers", "cutdown")               # no game this week to headline
 RECORD_KEYS = ("wins", "losses", "ties", "rank", "points_for", "points_against")
 Lineup = Mapping[str, Sequence[int]]
 
@@ -232,8 +236,9 @@ class Game:
     state: State
     full_season: SeasonData                 # never read directly: use `data` and `know_at`
     updated_at: str | None = None
-    seed: int = 0                           # the game's seed (injury-news noise); never shown
+    seed: int = 0                           # the season's seed (rs.season_seed: injury-news noise); never shown
     created_at: str | None = None           # when the league was made: with its id, it names the league for good
+    next_season: Mapping | None = None      # Summary.next_season, worked out by the routes (it reads the database)
 
     @property
     def played(self) -> int:
@@ -281,7 +286,7 @@ class Game:
     @cached_property
     def needs(self) -> dict[int, tuple[frozenset[str], frozenset[str]]]:
         """replay_styles.position_needs now, once per request; empty in the draft and once the season is over."""
-        if self.state.phase in ("draft", "complete"):
+        if self.state.phase in QUIET_PHASES:
             return {}
         return replay_styles.position_needs(self.state, self.settings, self.know)
 
@@ -297,7 +302,7 @@ def team_ref(game: Game, team: Team) -> dict:
     """tendency and mood: hints at a CPU's (hidden) persona and feelings, once it has played enough league weeks."""
     tendency = None if team.is_user else replay_personas.tendency(team.persona, game.weeks_played, team.fan_of)
     # A mood is about his players' form: it needs played NFL weeks, not league weeks (a jump-in league has them).
-    feels = not team.is_user and game.state.phase not in ("draft", "complete") and replay_mood.moods_known(game.state.week)
+    feels = not team.is_user and game.state.phase not in QUIET_PHASES and replay_mood.moods_known(game.state.week)
     mood = game.moods.get(team.id) if feels else None
     needs, deep = game.needs.get(team.id, ((), ())) if not team.is_user else ((), ())
     return {"team_id": team.id, "name": team.name, "is_user": team.is_user, "tendency": tendency, "mood": mood,
@@ -501,8 +506,16 @@ def matchup(game: Game, week: int | None = None, team_id: int | None = None) -> 
 
 def _next_action(game: Game) -> dict:
     week, labels = game.state.week, {
-        "pick": "Make your pick", "wednesday": "Sim to Wednesday", "done": "Season complete"}
+        "pick": "Make your pick", "wednesday": "Sim to Wednesday", "done": "Season complete",
+        "keepers": "Choose your keepers"}
     step = NEXT_STEP[game.state.phase]
+    following = game.next_season
+    if step == "done" and following is not None and following["reason"] != replay_offseason.not_played(
+            following["season"]):
+        return {"step": "next_season", "label": f"Start the {following['season']} offseason"}
+    if step == "cut":
+        over = replay_offseason.over_limit(game.state, game.settings)
+        return {"step": step, "label": f"Cut {over} player" + ("s" if over != 1 else "")}
     if step == "play" and replay_refresh.waiting(game.settings, game.state):
         return {"step": "refresh", "label": f"Refresh for week {week}"}
     return {"step": step, "label": labels.get(step, f"Play week {week}")}
@@ -510,7 +523,7 @@ def _next_action(game: Game) -> dict:
 
 def _headline(game: Game) -> dict | None:
     """The user's game this week (the final once the season is over); None during the draft."""
-    if game.state.phase == "draft":
+    if game.state.phase in NO_GAME_PHASES:
         return None
     week, settings = game.state.week, game.settings
     pairs = replay_season.matchups_for_week(game.state, settings, week)
@@ -538,7 +551,6 @@ def summary(game: Game) -> dict:
         "id": game.id, "name": game.name, "season": settings.season, "phase": state.phase, "week": state.week,
         "end_week": settings.end_week, "user_team_id": game.user.id,
         "settings": {**{key: getattr(settings, key) for key in SETTING_KEYS}, "starters": dict(settings.starters),
-                     "ir_slots": replay_ir.IR_SLOTS,
                      "scoring_rules": asdict(settings.scoring_rules) if settings.scoring_rules else None},
         "teams": [team_ref(game, t) for t in state.teams],
         "on_the_clock": replay_draft.on_the_clock(state, settings), "next_action": _next_action(game),
@@ -552,7 +564,19 @@ def summary(game: Game) -> dict:
         "rank_source": game.know.rank_source,
         "kind": league_kind(sim_from), "sim_from": sim_from, "refresh": replay_refresh.status(settings, state, last),
         "start_week": settings.start_week, "chat": len(replay_chat.chat_for(state)),
+        "draft": _draft_line(game), "seasons_played": len(state.history),
+        "next_season": dict(game.next_season) if game.next_season is not None and state.phase == "complete" else None,
     }
+
+
+def _draft_line(game: Game) -> dict | None:
+    """Summary.draft: the draft now running (kind, its rounds, linear = the same order every round), else None."""
+    state = game.state
+    if state.phase != "draft":
+        return None
+    kind = state.draft_kind
+    rounds = max((round_ for round_, _ in state.slots), default=0) if kind != "startup" else game.settings.rounds
+    return {"kind": kind, "rounds": rounds, "linear": kind == "rookie"}
 
 
 DRAFT_SORTS = {"rank": lambda v: v.pre_rank, "adp": lambda v: v.adp, "projection": lambda v: v.projection}
@@ -584,18 +608,30 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
     state, settings, know = game.state, game.settings, game.know_at(drafted)
     wanted, teams = positions_for(position), {t.id: team_ref(game, t) for t in state.teams}
     drafting = replay_draft.on_the_clock(state, settings) is not None
-    left = replay_draft.available(state, game.full_season.as_of(drafted)) if drafting else []
+    known = game.full_season.as_of(drafted)
+    left = replay_draft.available(state, known) if drafting else []
     found = [know.by_id[p.player_id] for p in left if p.position in wanted and name_matches(search, p.name)]
-    board = sorted_board(found, sort, direction)
+    rookie = state.draft_kind == "rookie" and state.phase == "draft"
+    # a rookie draft's board is the rookie pool, ranked by rookie ADP (the order `available` gives) unless re-sorted
+    board = found if rookie and sort == "rank" and direction != "desc" else sorted_board(found, sort, direction)
     overall = len(state.picks) + 1 if drafting else None
-    mine = [pick.player_id for pick in state.picks if pick.team_id == game.user.id]
+    mine = list(rs.held(game.user)) if state.draft_kind != "startup" else [
+        pick.player_id for pick in state.picks if pick.team_id == game.user.id]
+    rounds = (_draft_line(game) or {"rounds": settings.rounds})["rounds"]
+
+    def row(value: ReplayValue) -> dict:
+        shown = _board_row(value, settings.teams, rounds, buzz(game, value.player_id, drafted))
+        if rookie:                                     # the round his rookie ADP implies
+            pick = known.rookie_adp.get(value.player_id)
+            round_ = -(-int(pick) // settings.teams) if pick else None
+            shown["round"] = round_ if round_ and round_ <= rounds else None
+        return shown
     return {
-        **page(board, limit, offset, lambda value: _board_row(
-            value, settings.teams, settings.rounds, buzz(game, value.player_id, drafted))), "phase": state.phase,
+        **page(board, limit, offset, row), "phase": state.phase,
         "on_the_clock": replay_draft.on_the_clock(state, settings),
         "is_user_turn": replay_draft.on_the_clock(state, settings) == game.user.id,
-        "round": (overall - 1) // settings.teams + 1 if overall else None, "overall": overall,
-        "rounds": settings.rounds, "total_picks": settings.rounds * settings.teams,
+        "round": replay_draft.slot(state, overall)[0] if overall else None, "overall": overall,
+        "rounds": rounds, "total_picks": replay_draft.total_picks(state, settings),
         "order": [teams[team_id] for team_id in state.draft_order],
         "picks": [{"overall": pick.overall, "round": pick.round, "team": teams[pick.team_id],
                    "player": player_ref(know.by_id[pick.player_id])} for pick in state.picks],

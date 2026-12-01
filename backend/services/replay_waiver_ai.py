@@ -528,8 +528,8 @@ def _stash_added(state: State, settings: Settings, know: Knowledge, team_id: int
     if not replay_ir.eligible(know, added):
         return state
     team = rs.team(state, team_id)
-    if not team.ir:
-        return replay_ir.place(state, know, team_id, added)
+    if len(team.ir) < settings.ir_slots:
+        return replay_ir.place(state, know, team_id, added, settings.ir_slots)
     held = team.ir[0]
     if replay_ir.eligible(know, held) and know.by_id[added].chart > know.by_id[held].chart:
         return replay_ir.activate(state, settings, know, team_id, held, swap=added)
@@ -598,10 +598,10 @@ def cpu_ir(state: State, settings: Settings, know: Knowledge, seed: int) -> Stat
         if stuck:
             state = _bring_back(state, ctx, rs.team(state, team_id), stuck[0])
         team = rs.team(state, team_id)
-        if team.ir:
+        if len(team.ir) >= settings.ir_slots:
             state = _restash(state, ctx, team)
             continue
         pick = _stash_pick([know.by_id[pid] for pid in team.roster], ctx)
         if pick is not None:
-            state = replay_ir.place(state, know, team_id, pick.player_id)
+            state = replay_ir.place(state, know, team_id, pick.player_id, settings.ir_slots)
     return state

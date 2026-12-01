@@ -10,7 +10,7 @@ from services import replay_chat, replay_season, replay_state as rs, replay_trad
 from services.replay_state import Chat, Offer, Team
 from services.replay_trades import Verdict
 from services.replay_views import (
-    DEFAULT_PAGE, Game, event_row, league_kind, page, player_ref, player_row, record, refs, result_of, team_ref,
+    DEFAULT_PAGE, NO_GAME_PHASES, Game, event_row, league_kind, page, player_ref, player_row, record, refs, result_of, team_ref,
     winner,
 )
 from services.replay_views_players import (  # noqa: F401 - re-exported: the wire and a player's page live there
@@ -66,10 +66,10 @@ def _schedule_row(game: Game, owner: Team, week: int) -> dict:
 
 def schedule(game: Game, team_id: int | None = None) -> dict:
     """A team's season (default: the user's): every week's opponent, and the score once played. A playoff
-    opponent is null until it is known; empty during the draft. A jump-in league's season starts at start_week."""
+    opponent is null until it is known; empty during a draft and between seasons. A jump-in league's season starts at start_week."""
     owner = rs.team(game.state, game.user.id if team_id is None else team_id)
     first = game.settings.start_week
-    weeks = range(first, game.settings.end_week + 1) if game.state.phase != "draft" else ()
+    weeks = range(first, game.settings.end_week + 1) if game.state.phase not in NO_GAME_PHASES else ()
     return {"team": team_ref(game, owner), "results": [_schedule_row(game, owner, week) for week in weeks]}
 
 
