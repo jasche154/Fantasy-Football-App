@@ -388,7 +388,7 @@ def test_games_are_listed_and_can_be_deleted(client, story):
 
     finished = next(row for row in listed if f"/games/{row['id']}" == story["path"])
     assert set(finished) == {"id", "name", "season", "phase", "week", "teams", "scoring", "champion", "created_at",
-                             "updated_at", "kind"}
+                             "updated_at", "kind", "mode"}
     assert (finished["phase"], finished["champion"]) == ("complete", story["final"]["summary"]["champion"]["name"])
     assert listed[0]["id"] == extra and listed[0]["phase"] == "draft"          # most recently played first
     assert deleted == {"deleted": extra} and refused(client, f"/games/{extra}", method="GET")[0] == 404
