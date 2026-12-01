@@ -56,6 +56,7 @@ SOURCES = ((espn_history.SOURCE, espn_history.week_projections),
 UNMATCHED_SHOWN = 10
 FFC_BORROWED = "ffc_borrowed"                    # a row adp_rows took from another format's FFC list
 _prepare_lock = threading.Lock()
+FAILED_SHOWN = 3                        # failed downloads named in a refresh's status
 
 
 class ReplayDataError(RuntimeError):
@@ -526,7 +527,7 @@ def busy_status(session: Session, season: int) -> dict:
     """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
     its own: the 6-hourly update)."""
     value = status(session)
-    return value if value and value.get("status") == "running" else _state(season, "running", "results")
+    return value if value and value.get("status") == "running" else _state(season, "running", None)
 
 
 def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:
@@ -542,8 +543,9 @@ def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) 
                 problems: set[str] = set()
                 if results:                             # a live league's refresh: the newest weeks first
                     on_step(session, "results")
-                    if load_results([season]):
-                        problems.add("results download failed")
+                    failed = load_results([season])     # any feed of the load, not only the game results
+                    if failed:
+                        problems.add("downloads failed: " + ", ".join(failed[:FAILED_SHOWN]))
                 summary = prepare_season(session, season, force=force, on_step=lambda step: on_step(session, step))
                 problems |= set(summary["errors"].values())
                 system_status.record(session, STATUS_KEY, _state(season, "done", None, ", ".join(sorted(problems)) or None))
@@ -558,14 +560,15 @@ def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) 
 
 def start_prepare(season: int, bind: Engine | None = None, force: bool = False, results: bool = False) -> dict:
     """Prepare a season on a background thread; poll status(). Only one runs at a time: while one is
-    running this returns ITS status (maybe another season) and starts nothing. `results`: first load the
+    running this returns ITS status (maybe another season; "running" for this season while a refresh's rebuild
+    holds the lock, so the caller polls and asks again) and starts nothing. `results`: first load the
     season's newest real results (`load_results`, step "results"), as a live league's refresh needs."""
     if bind is None:
         from database.db import engine as bind
     with Session(bind) as session:
         _check_season(season, session)
-        if not _prepare_lock.acquire(blocking=False):
-            return status(session) or _state(season, "running", None)
+        if not _prepare_lock.acquire(blocking=False):     # an import, or a refresh's rebuild (`exclusive`, which
+            return busy_status(session, season)           # writes no record: never answer with a stale "done")
         started = _state(season, "running", "starting")
         system_status.record(session, STATUS_KEY, started)
     threading.Thread(target=_run_prepare, args=(bind, season, force, results), name="replay-prepare", daemon=True).start()
