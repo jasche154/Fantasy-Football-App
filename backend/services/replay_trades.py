@@ -27,13 +27,20 @@ one leaving an IR slot frees it, and one arriving from an IR slot takes the rece
 roster spot (`_landing`; a team blocked by a stale IR player can't trade, so every IR player dealt is eligible).
 
 The user is always the proposer in `evaluate`: to look at a CPU's offer, mirror it (`respond` does).
+
+Dynasty leagues trade rookie draft picks too (replay_picks: negative ids in `give` / `get`). A team gives only picks
+it owns in the tradeable window; a pick is value on the side that gets it (`replay_picks.value`, priced by its Mind)
+and nothing else: no roster spot, lineup, position, premium or re-trade lock. A done deal moves its ownership and
+expires every other pending offer naming it. Everything below that walks players takes the ids apart first
+(`replay_picks.split`). During a dynasty league's rookie draft (`offseason`) the user may trade too, at week 0 of
+the new season: nobody is cut and no free agent covers (rosters may run over the limit until the cut-down).
 """
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import lru_cache, partial
 
-from services import (lineup_gain, replay_ir, replay_personas, replay_state as rs, replay_styles,
+from services import (lineup_gain, replay_ir, replay_personas, replay_picks, replay_state as rs, replay_styles,
                       replay_trade_value as tv, replay_values as rv, trade)
 from services.replay_pool import SKILL
 from services.replay_state import Offer, Settings, State, Team
@@ -44,7 +51,7 @@ from services.replay_trade_reasons import (  # noqa: F401 - re-exported: callers
 )
 from services.replay_trade_rosters import (  # noqa: F401 - re-exported, as above
     cover, cpu_drops as _cpu_drops, free_agents, landing as _landing, positions as _positions,
-    user_drops as _user_drops,
+    user_drops as _user_drops, taxi_landing as _taxi_landing,
 )
 from services.replay_values import Knowledge
 
@@ -115,10 +122,23 @@ def _chart(know: Knowledge, player_ids: Sequence[int], just_added: frozenset[int
     return sum(tv.chart(know, pid, just_added) for pid in player_ids)
 
 
+def offseason(state: State, settings: Settings) -> bool:
+    """A dynasty league's rookie draft is running: the user may trade with the CPUs (players and picks, the draft's
+    unused ones too); nobody is cut and no free agent covers, as the cut-down after the draft brings every roster to
+    the limit and the season's first week fills the lineups."""
+    return rs.rookie_draft(state) and replay_picks.enabled(settings)
+
+
+def open_now(state: State, settings: Settings) -> bool:
+    """Can the user trade now (Summary.trades_open)? In the season through the deadline, and during a rookie draft."""
+    return (state.phase in TRADE_PHASES or offseason(state, settings)) and rs.trades_open(state, settings)
+
+
 def trading(state: State, settings: Settings) -> None:
     """ValueError unless trades are open now (checked before anything else, so the deadline is the reason given)."""
-    if state.phase not in TRADE_PHASES:
-        raise ValueError("Trades are open from the end of the draft to the end of the season.")
+    if state.phase not in TRADE_PHASES and not offseason(state, settings):
+        raise ValueError("Trades are open from the end of the draft to the end of the season"
+                         + (", and during the rookie draft." if replay_picks.enabled(settings) else "."))
     if not rs.trades_open(state, settings):
         raise ValueError(f"The trade deadline has passed: no trades after week {settings.trade_deadline_week}.")
 
@@ -135,12 +155,15 @@ def _check(state: State, settings: Settings, know: Knowledge, from_team: int, to
     if receiver.is_user:
         raise ValueError("Look at a deal with your team from your side: you send `give` and receive `get`.")
     if not give or not get:
-        raise ValueError("Both sides of a trade need at least one player.")
+        asset = "player or pick" if replay_picks.enabled(settings) else "player"
+        raise ValueError(f"Both sides of a trade need at least one {asset}.")
     if max(len(give), len(get)) > MAX_PLAYERS_PER_SIDE:
         raise ValueError(f"A trade can include at most {MAX_PLAYERS_PER_SIDE} players on each side.")
     if len({*give, *get}) != len(give) + len(get):
         raise ValueError("A player is listed more than once in the trade.")
     for owner, ids in ((sender, give), (receiver, get)):
+        ids, picks = replay_picks.split(ids)
+        replay_picks.check(state, settings, owner, picks)
         missing = [pid for pid in ids if pid not in rs.held(owner)]
         if missing:
             known = [know.by_id[pid].name if pid in know.by_id else f"Player {pid}" for pid in missing]
@@ -170,24 +193,42 @@ def clear_cache() -> None:
     _seasons.cache_clear()
 
 
+def _pick_values(state: State, settings: Settings, know: Knowledge, picks: Sequence[int]) -> tuple[float, ...]:
+    found = replay_picks.values(state, settings, picks, know)
+    return tuple(found[pid] for pid in picks)
+
+
 def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: Team, sends: tuple[int, ...],
           receives: tuple[int, ...], drops: tuple[int, ...], pool: Sequence[int],
           used: frozenset[int] = frozenset(), just_added: frozenset[int] = frozenset(),
           offered: bool = False, counter: bool = False,
           needs: replay_styles.Needs | None = None) -> _Side:
-    after, ir = _landing(team, other, sends, receives, settings.ir_slots)
-    if team.is_user:
-        cut = _user_drops(team, settings, after, drops)
-    elif drops:
+    """One team's half of the deal; `sends` / `receives` may hold picks (split off here: value only)."""
+    (sends, picks_out), (receives, picks_in) = replay_picks.split(sends), replay_picks.split(receives)
+    values_out, values_in = _pick_values(state, settings, know, picks_out), _pick_values(state, settings, know, picks_in)
+    after, ir = _landing(team, other, sends, receives, settings.ir_slots, settings.taxi)
+    free = offseason(state, settings)
+    if not team.is_user and drops:
         raise ValueError("A CPU team chooses its own drops.")
+    if free and drops:
+        raise ValueError("Nobody is dropped in a trade during the rookie draft: the cut-down after it does that.")
+    if free:
+        cut = ()
+    elif team.is_user:
+        cut = _user_drops(team, settings, after, drops)
     else:
-        cut = _cpu_drops(settings, know, after, ir, rs.held(team))
+        cut = _cpu_drops(settings, know, after, ir, rs.counted(team))
     roster = tuple(pid for pid in after if pid not in (cut or ()))
-    filled = cover(know, settings, roster, pool, used, team)
+    filled = () if free else cover(know, settings, roster, pool, used, team)
     gain = round(_season(settings, know, (*roster, *(filled or ()), *ir))
-                 - _season(settings, know, rs.held(team)), 2)
-    kept = tuple(pid for pid in receives if pid in roster or pid in ir)   # a throw-in it cuts is worth nothing
-    side = _Side(team, sends, receives, cut, roster, kept, filled, gain, just_added=just_added)
+                 - _season(settings, know, rs.counted(team)), 2)
+    taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
+    kept = tuple(pid for pid in receives if pid in roster or pid in ir or pid in taxi)   # a throw-in it cuts is worth nothing
+    if free and not team.is_user:       # nobody is cut in a draft trade, but the cut-down follows: only who survives it
+        stays = set(sorted(roster, key=lambda pid: (-know.by_id[pid].chart, pid))[:settings.roster_size])
+        kept = tuple(pid for pid in kept if pid in stays or pid in ir or pid in taxi)
+    side = _Side(team, sends, receives, cut, roster, kept, filled, gain, just_added=just_added,
+                 picks_out=values_out, picks_in=values_in)
     if team.is_user:
         return side
     own_cuts = tuple(pid for pid in (cut or ()) if pid not in receives)
@@ -196,9 +237,9 @@ def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: 
     rescore = partial(tv.tally, know=know, persona=mind, sends=sends, kept=kept, drops=own_cuts, gain_per_week=per_week,
                       multiple=_multiple(state, settings, team, other, offered, counter), to_user=other.is_user,
                       hype=team.hype, markdown=rs.markdowns(state, team.id), just_added=just_added,
-                      offered=offered and other.is_user)
-    return replace(side, tally=rescore(), market_ok=tv.market_ok(know, sends, kept, own_cuts, just_added), mind=mind,
-                   rescore=rescore)
+                      offered=offered and other.is_user, picks_out=values_out, picks_in=values_in)
+    return replace(side, tally=rescore(), market_ok=tv.market_ok(know, sends, kept, own_cuts, just_added, values_out,
+                                                                 values_in), mind=mind, rescore=rescore)
 
 
 def _bar(state: State, settings: Settings, side: _Side, other: Team, offered: bool = False, counter: bool = False) -> float:
@@ -222,20 +263,22 @@ def _suggestion(state: State, settings: Settings, know: Knowledge, mine: _Side, 
     def worth_of(pid: int) -> float:
         return tv.chart(know, pid, just_added)
 
-    sent_charts = [worth_of(pid) for pid in theirs.sends]
-    got = tv.depth_counted([worth_of(pid) for pid in theirs.kept], sent_charts)
+    sent_charts = [*(worth_of(pid) for pid in theirs.sends), *theirs.picks_out]
+    got = tv.depth_counted([*(worth_of(pid) for pid in theirs.kept), *theirs.picks_in], sent_charts)
     missing = shortfall(know, theirs)                      # the number its decline sentence quotes
     if missing <= 0:
         return None
-    if got < _chart(know, theirs.kept, just_added):             # the depth discount bit: more pieces count little, ask for better ones
+    if got < _chart(know, theirs.kept, just_added) + sum(theirs.picks_in):      # the depth discount bit: more pieces count little, ask for better ones
         return DEPTH_HINT
-    if len(mine.sends) >= MAX_PLAYERS_PER_SIDE:
+    if len(mine.sends) + len(mine.picks_out) >= MAX_PLAYERS_PER_SIDE:
         return _points_text(missing)
     def worth(receives: tuple[int, ...]) -> float:  # what they count receiving these for, net of cuts, spots freed
-        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.ir_slots)   # as _side lands it
-        drops = _cpu_drops(settings, know, after, ir, rs.held(theirs.team)) or ()
+        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.ir_slots,
+                             settings.taxi)                     # as _side lands it
+        drops = () if offseason(state, settings) else _cpu_drops(settings, know, after, ir, rs.counted(theirs.team)) or ()
         kept = [worth_of(pid) for pid in receives if pid not in drops]
-        return (tv.depth_counted(kept, sent_charts) + tv.SPOT_VALUE * max(0, len(theirs.sends) - len(kept))
+        return (tv.depth_counted([*kept, *theirs.picks_in], sent_charts)
+                + tv.SPOT_VALUE * max(0, len(theirs.sends) - len(kept))
                 - _chart(know, [pid for pid in drops if pid not in receives], just_added))
 
     now = worth(theirs.receives)
@@ -268,20 +311,21 @@ def evaluate(state: State, settings: Settings, know: Knowledge, from_team: int, 
     user's drops not covering the overflow). Otherwise a Verdict, the same one every time it is asked."""
     give, get = tuple(give), tuple(get)
     sender, receiver = _check(state, settings, know, from_team, to_team, give, get)
+    (give_players, give_picks), (get_players, get_picks) = replay_picks.split(give), replay_picks.split(get)
     pool, just_added = free_agents(state, know), tv.fresh(know, rs.pickups(state))
     needs = replay_styles.position_needs(state, settings, know)
     mine = _side(state, settings, know, sender, receiver, give, get, tuple(proposer_drops), pool,
                  just_added=just_added, offered=offered, counter=counter, needs=needs)
     theirs = _side(state, settings, know, receiver, sender, get, give, (), pool, frozenset(mine.cover or ()),
                    just_added, offered, counter, needs)
-    reasons = [*_rule_reasons(state, know, sender, receiver, (*give, *get)),
+    reasons = [*_rule_reasons(state, know, sender, receiver, (*give_players, *get_players)),
                *side_reasons(theirs, sender, settings, know, _bar(state, settings, theirs, sender, offered, counter)),
                *side_reasons(mine, receiver, settings, know, _bar(state, settings, mine, receiver))]
-    moved = (*give, *get)
-    bonus = tv.premium(know, "balanced", give, mine.kept, just_added)
-    value_give = round(_chart(know, give, just_added) + max(0.0, -bonus), 2)
-    value_get = round(_chart(know, mine.kept, just_added) - _chart(know, mine.drops or (), just_added)
-                      + max(0.0, bonus), 2)
+    moved = (*give_players, *get_players)
+    bonus = tv.premium(know, "balanced", give_players, mine.kept, just_added)
+    value_give = round(_chart(know, give_players, just_added) + sum(mine.picks_out) + max(0.0, -bonus), 2)
+    value_get = round(_chart(know, mine.kept, just_added) + sum(mine.picks_in)
+                      - _chart(know, mine.drops or (), just_added) + max(0.0, bonus), 2)
     fair = fair_label(value_give, value_get) == "fair"
     decline = ((rule_decline(state, settings, know, receiver, moved, mine) or _decline(settings, know, theirs, fair))
                if reasons and explain else (None, None, None))
@@ -291,8 +335,8 @@ def evaluate(state: State, settings: Settings, know: Knowledge, from_team: int, 
         percent=trade.percent_difference(value_give, value_get), their_gain=theirs.gain, your_gain=mine.gain,
         their_drops=theirs.drops or (), fair_label=fair_label(value_give, value_get),
         your_drops=mine.drops or (),
-        give_values=tuple((pid, tv.chart(know, pid, just_added)) for pid in give),
-        get_values=tuple((pid, tv.chart(know, pid, just_added)) for pid in get),
+        give_values=(*((pid, tv.chart(know, pid, just_added)) for pid in give_players), *zip(give_picks, mine.picks_out)),
+        get_values=(*((pid, tv.chart(know, pid, just_added)) for pid in get_players), *zip(get_picks, mine.picks_in)),
         suggestion=_suggestion(state, settings, know, mine, theirs, just_added), score=min(scores, default=0.0),
         decline=decline[0], decline_player=decline[1], decline_position=decline[2], premium=round(bonus, 2))
 
@@ -314,20 +358,33 @@ def _apply(state: State, settings: Settings, know: Knowledge, from_team: int, to
     """An accepted deal carried out: rosters (and IR slots) swapped, re-trade lock set, Offer "accepted", every
     other pending offer naming a player who moved "expired", event, forced drops."""
     sender, receiver = rs.team(state, from_team), rs.team(state, to_team)
-    for team, other, sends, receives in ((sender, receiver, give, get), (receiver, sender, get, give)):
-        roster, ir = _landing(team, other, sends, receives, settings.ir_slots)
-        state = rs.with_team(state, replace(team, roster=roster, ir=ir))
-    state = replace(state, traded={**state.traded, **dict.fromkeys((*give, *get), state.week)})
+    (give_players, give_picks), (get_players, get_picks) = replay_picks.split(give), replay_picks.split(get)
+    sent, got = _deal_names(state, know, give), _deal_names(state, know, get)      # labels before the picks move
+    for team, other, sends, receives in ((sender, receiver, give_players, get_players),
+                                         (receiver, sender, get_players, give_players)):
+        roster, ir = _landing(team, other, sends, receives, settings.ir_slots, settings.taxi)
+        taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
+        state = rs.with_team(state, replace(team, roster=roster, ir=ir, taxi=taxi))
+    for picks, new_owner in ((give_picks, to_team), (get_picks, from_team)):
+        for pid in picks:
+            state = replay_picks.transfer(state, pid, new_owner)
+    state = replace(state, traded={**state.traded, **dict.fromkeys((*give_players, *get_players), state.week)})
     state = (record_offer(state, from_team, to_team, give, get, "accepted", counter_to) if offer_id is None
              else _with_status(state, offer_id, "accepted"))
     state = rs.expire_offers(state, (*give, *get))
-    text = f"{sender.name} traded {_names(know, give)} to {receiver.name} for {_names(know, get)}"
-    state = rs.add_event(state, "trade", from_team, text, (*give, *get))
+    text = f"{sender.name} traded {sent} to {receiver.name} for {got}"
+    state = rs.add_event(state, "trade", from_team, text, (*give_players, *get_players))
     for team_id, drops in ((from_team, verdict.your_drops), (to_team, verdict.their_drops)):
         for pid in drops:
             state = rs.release(state, settings, team_id, pid, know.by_id[pid].name)
     log.info("Replay trade in week %s: team %s and team %s", state.week, from_team, to_team)
     return state
+
+
+def _deal_names(state: State, know: Knowledge, ids: Sequence[int]) -> str:
+    """Players' names, then picks' labels."""
+    players, picks = replay_picks.split(ids)
+    return ", ".join([*(know.by_id[pid].name for pid in players), *replay_picks.labels(state, picks)])
 
 
 def execute(state: State, settings: Settings, know: Knowledge, from_team: int, to_team: int,

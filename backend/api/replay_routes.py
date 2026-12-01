@@ -270,6 +270,7 @@ class CreateBody(BaseModel):
     keepers: int = Field(3, ge=rs.KEEPERS_RANGE[0], le=rs.KEEPERS_RANGE[1])
     keeper_cost: Literal["free", "round"] = "free"
     ir_slots: int = Field(1, ge=rs.IR_SLOTS_RANGE[0], le=rs.IR_SLOTS_RANGE[1])
+    taxi: int = Field(0, ge=rs.TAXI_RANGE[0], le=rs.TAXI_RANGE[1])   # taxi squad spots (dynasty leagues only)
 
 
 def _lineup_and_scoring(body: CreateBody) -> tuple[dict[str, int], str, replay_scoring.ScoringRules | None]:
@@ -337,7 +338,8 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
                             waiver_mode=body.waiver_mode, difficulty=body.difficulty, starters=starters,
                             bench=body.bench, mode=body.mode, rookie_rounds=body.rookie_rounds,
                             rookie_order=body.rookie_order, keepers=body.keepers, keeper_cost=body.keeper_cost,
-                            ir_slots=body.ir_slots, scoring_rules=rules, adp_format=replay_adp_format.wanted(scoring, rules, starters),
+                            ir_slots=body.ir_slots, taxi=body.taxi, scoring_rules=rules,
+                            adp_format=replay_adp_format.wanted(scoring, rules, starters),
                             **_window(body, kind, through))
         simulated = settings.sim_from is not None
         blob, raw = (_build(session, settings, _sim_seed()) if simulated else

@@ -43,6 +43,8 @@ def _check_starter(know: rv.Knowledge, team: rs.Team, slot: str, player_id: int,
     value = know.by_id.get(player_id)
     if value is not None and player_id in team.ir:
         raise ValueError(f"{value.name} is on IR: activate him before starting him.")
+    if value is not None and player_id in team.taxi:
+        raise ValueError(f"{value.name} is on the taxi squad: activate him before starting him.")
     if value is None or player_id not in team.roster:
         raise ValueError(f"{value.name if value else f'Player {player_id}'} is not on your roster.")
     if player_id in seen:

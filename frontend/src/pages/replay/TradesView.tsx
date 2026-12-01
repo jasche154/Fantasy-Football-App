@@ -10,8 +10,9 @@ import { useHashLocation } from '../../router/useHashLocation';
 import { TeamBadge } from './gameUi';
 import { TradeBuilder } from './TradeBuilder';
 import { TradeOffers } from './TradeOffers';
-import { ManagerQuote, PlayerNames, useTradeActions } from './TradeParts';
+import { DealNames, ManagerQuote, useTradeActions } from './TradeParts';
 import { ReplayIrBlockedNotice, type ReplayViewProps } from './shared';
+import { TaxiBlockedNotice } from './TaxiSquad';
 
 const STATUS: Readonly<Record<ReplayOffer['status'], { label: string; tone: string }>> = {
   accepted: { label: 'Accepted', tone: 'ok' },
@@ -56,12 +57,12 @@ function TradeHistory({ offers, openPlayer }: { offers: readonly ReplayOffer[]; 
             <tr key={offer.id} className={offer.from_team.is_user || offer.to_team.is_user ? 'row--mine' : undefined}>
               <td className="num">{offer.week}</td>
               <td>{offer.from_team.name}</td>
-              <td className="replay-trade__names"><PlayerNames players={offer.give} onOpen={openPlayer} /></td>
+              <td className="replay-trade__names"><DealNames players={offer.give} picks={offer.give_picks} onOpen={openPlayer} /></td>
               <td>
                 {offer.to_team.name}
                 <ManagerQuote teamId={offer.to_team.team_id} text={offer.reply} lead="said:" />
               </td>
-              <td className="replay-trade__names"><PlayerNames players={offer.get} onOpen={openPlayer} /></td>
+              <td className="replay-trade__names"><DealNames players={offer.get} picks={offer.get_picks} onOpen={openPlayer} /></td>
               <td><span className={`status-badge status-badge--${STATUS[offer.status].tone}`}>{STATUS[offer.status].label}</span></td>
             </tr>
           ))}
@@ -145,6 +146,7 @@ export function TradesView({ game, version, act, isBusy, openPlayer }: ReplayVie
   return (
     <>
       <ReplayIrBlockedNotice game={game} />
+      <TaxiBlockedNotice game={game} />
       <p className="hint">{rulesText(game)}</p>
       {game.rank_source === 'model' && (
         <p className="hint">No expert ranks are loaded for this week: values come from the app's model ranks.</p>
@@ -162,9 +164,9 @@ export function TradesView({ game, version, act, isBusy, openPlayer }: ReplayVie
               actions={actions} openPlayer={openPlayer} onCounter={startCounter} isCountering={countering !== null} />
             {trades.open && (
               <Card title={<span ref={builderTitleRef} tabIndex={-1}>{countering ? `Counter ${countering.from_team.name}'s offer` : 'Propose a trade'}</span>}
-                eyebrow={`Open through week ${trades.deadline_week}'s waivers`}>
-                <TradeBuilder key={builderKey} game={game} version={loadedVersion} roster={mine.results} ir={mine.ir}
-                  maxPlayers={trades.max_players} counterTo={countering} onCounterDone={() => setCounteringId(null)}
+                eyebrow={game.phase === 'draft' ? 'Open during the rookie draft' : `Open through week ${trades.deadline_week}'s waivers`}>
+                <TradeBuilder key={builderKey} game={game} version={loadedVersion} roster={mine.results} ir={mine.ir} taxi={mine.taxi ?? []}
+                  maxPlayers={trades.max_players} picks={trades.picks ?? []} counterTo={countering} onCounterDone={() => setCounteringId(null)}
                   initialPartner={shopPick?.partner ?? parsePositiveInt(query.with)}
                   initialWant={shopPick?.want ?? parsePositiveInt(query.want)}
                   actions={actions} openPlayer={openPlayer} />

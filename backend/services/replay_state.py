@@ -48,6 +48,7 @@ ROOKIE_ORDERS = ("standings", "lottery")  # worst record first, or a weighted dr
 KEEPERS_RANGE = (1, 6)                    # players a keeper league's team may keep
 KEEPER_COSTS = ("free", "round")          # keepers use the first rounds, or each costs the round he was drafted in
 IR_SLOTS_RANGE = (1, 3)
+TAXI_RANGE = (0, 5)                       # taxi squad spots per team (dynasty only; services/replay_taxi)
 Matchups = tuple[tuple[int, int], ...]    # one week: ((home team id, away team id), ...)
 _FROZEN = (int, float, str, bool, type(None), tuple, MappingProxyType)
 
@@ -100,6 +101,7 @@ class Settings(_Record):
     keepers: int = 3                         # keeper: most players a team keeps into the next season
     keeper_cost: str = "free"                # keeper: KEEPER_COSTS
     ir_slots: int = 1                        # IR spots per team; old saves: 1
+    taxi: int = 0                            # dynasty: taxi squad spots per team (replay_taxi); 0 = none, old saves
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -169,6 +171,8 @@ def _validate(s: Settings) -> None:
         (s.keeper_cost in KEEPER_COSTS, f"Unknown keeper cost '{s.keeper_cost}'. Valid: {list(KEEPER_COSTS)}"),
         (IR_SLOTS_RANGE[0] <= s.ir_slots <= IR_SLOTS_RANGE[1],
          f"A team has {IR_SLOTS_RANGE[0]} to {IR_SLOTS_RANGE[1]} IR spots."),
+        (TAXI_RANGE[0] <= s.taxi <= TAXI_RANGE[1], f"A taxi squad has {TAXI_RANGE[0]} to {TAXI_RANGE[1]} spots."),
+        (s.taxi == 0 or s.mode == "dynasty", "Only a dynasty league has a taxi squad."),
     )
     for passed, message in checks:
         if not passed:
@@ -187,6 +191,8 @@ class Team(_Record):
     persona: str = "balanced"                # a CPU's trading style (replay_personas.PERSONAS)
     hype: float = 1.0                         # a CPU's multiple on opportunity shocks (replay_personas.hype_for); old saves: calm
     fan_of: str | None = None                 # a "fan" CPU's favourite NFL team (replay_fans); None otherwise and in old saves
+    taxi: tuple[int, ...] = ()                # taxi squad (not in `roster`: never starts, not counted against
+                                              # roster_size or position limits); see replay_taxi; old saves: none
 
 
 @dataclass(frozen=True)
@@ -239,7 +245,7 @@ class Offer(_Record):                         # every executed trade (CPU-CPU to
 class Event(_Record):
     id: int
     week: int
-    kind: str          # "draft" | "add" | "drop" | "claim" | "ir" | "trade" | "result" | "playoffs" | "champion"
+    kind: str          # "draft" | "add" | "drop" | "claim" | "ir" | "trade" | "result" | "playoffs" | "champion" | "taxi"
     team_id: int | None
     text: str
     player_ids: tuple[int, ...] = ()
@@ -317,6 +323,8 @@ class State(_Record):
                                               # at the rollover (replay_offseason.with_carried puts them back)
     kept: tuple[int, ...] = ()                # keeper leagues: the players kept into this season (each further year
                                               # kept costs a round earlier)
+    pick_owners: Mapping[str, int] = field(default_factory=dict, hash=False)  # dynasty: "{season}:{round}:{team}" ->
+                                              # the rookie pick's owner now, only picks that moved (replay_picks)
 
 
 # ---------------- JSON ----------------
@@ -428,8 +436,14 @@ def user_team(state: State) -> Team:
 
 
 def held(team: Team) -> tuple[int, ...]:
-    """Everyone the team owns: its active roster, then its IR. Walk a team's players through this (a taxi squad
-    joins it)."""
+    """Everyone the team owns: its active roster, then its IR, then its taxi squad. Walk a team's players
+    through this."""
+    return (*team.roster, *team.ir, *team.taxi)
+
+
+def counted(team: Team) -> tuple[int, ...]:
+    """Its active roster and IR: what its lineup solves and position limits see (never the taxi squad, who
+    can't start)."""
     return (*team.roster, *team.ir)
 
 
@@ -457,6 +471,11 @@ def add_event(state: State, kind: str, team_id: int | None, text: str, player_id
     event = Event(id=state.next_id, week=state.week, kind=kind, team_id=team_id, text=tidy(text),
                   player_ids=tuple(player_ids))
     return replace(state, events=(*state.events, event), next_id=state.next_id + 1)
+
+
+def rookie_draft(state: State) -> bool:
+    """Is a dynasty league's rookie draft running (the offseason's trade window: replay_trades.TRADE_PHASES)?"""
+    return state.phase == "draft" and state.draft_kind == "rookie"
 
 
 def trades_open(state: State, settings: Settings) -> bool:
@@ -519,7 +538,8 @@ def release(state: State, settings: Settings, team_id: int, player_id: int, name
     if player_id not in held(owner):
         raise ValueError(f"{owner.name} can't drop a player who isn't on the roster.")
     smaller = replace(owner, roster=tuple(pid for pid in owner.roster if pid != player_id),
-                      ir=tuple(pid for pid in owner.ir if pid != player_id))
+                      ir=tuple(pid for pid in owner.ir if pid != player_id),
+                      taxi=tuple(pid for pid in owner.taxi if pid != player_id))
     dropped = expire_offers(replace(with_team(state, smaller), locked=(*(p for p in state.locked if p != player_id),
                                                                        player_id)), (player_id,))
     if player_id in state.draft_round:          # a keeper league: whoever picks him up keeps him at the last round

@@ -18,14 +18,28 @@ def positions(know: Knowledge, player_ids: Sequence[int]) -> list[str]:
 
 
 def landing(team: Team, other: Team, sends: tuple[int, ...], receives: tuple[int, ...],
-            slots: int = replay_ir.IR_SLOTS) -> tuple[tuple[int, ...], tuple[int, ...]]:
+            slots: int = replay_ir.IR_SLOTS, taxi_slots: int = 0) -> tuple[tuple[int, ...], tuple[int, ...]]:
     """(active roster, IR) after the deal, before drops: a player from `other`'s IR slot takes a free IR slot
-    (`slots`: the league's Settings.ir_slots)."""
+    (`slots`: the league's Settings.ir_slots), one from its taxi squad an open taxi spot (`taxi_landing`, not in
+    either)."""
     roster = [pid for pid in team.roster if pid not in sends]
     ir = [pid for pid in team.ir if pid not in sends]
-    for pid in receives:
+    taxi = taxi_landing(team, other, sends, receives, taxi_slots)
+    for pid in (pid for pid in receives if pid not in taxi):
         (ir if pid in other.ir and len(ir) < slots else roster).append(pid)
     return tuple(roster), tuple(ir)
+
+
+def taxi_landing(team: Team, other: Team, sends: tuple[int, ...], receives: tuple[int, ...],
+                 taxi_slots: int) -> tuple[int, ...]:
+    """The taxi squad after the deal: a player from `other`'s taxi squad takes an open spot (`taxi_slots`: the
+    league's), else he joins the active roster. Every one is eligible: a team with a stale taxi player can't
+    trade (replay_taxi.blocked_reason)."""
+    taxi = [pid for pid in team.taxi if pid not in sends]
+    for pid in receives:
+        if pid in other.taxi and len(taxi) < taxi_slots:
+            taxi.append(pid)
+    return tuple(taxi)
 
 
 def user_drops(team: Team, settings: Settings, kept: Sequence[int], drops: tuple[int, ...]) -> tuple[int, ...]:

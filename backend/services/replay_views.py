@@ -72,7 +72,7 @@ Shared pieces
   Page       {total, limit, offset, results: [...]}
   Verdict    {accepted, reasons: string[], fair_label, value_give, value_get, percent, your_gain, their_gain,
               give: [{player: PlayerRef, value}], get: [same], your_drops: PlayerRef[], their_drops: PlayerRef[],
-              suggestion: string | null}
+              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same]}
       value_give / value_get and each player's value are chart numbers (1 decimal); the UI shows them as whole
       numbers, rounded half up like PlayerRow.value (`whole`), so a player reads the same on every screen.
       "give" is always what the USER sends. percent: (get - give) / the larger, a fraction; above 0 the
@@ -119,7 +119,7 @@ GET  /games/{id}                  Summary
       ir_blocked    the USER's IR players who lost their tag (non-empty = adds, claims and trades refused)
       has_injuries  injury tags are loaded for this season
       trades_open   trades can be made now: through the deadline week, and its waiver phase (the deadline
-                    passes at "Sim to Wednesday" after the deadline week's games)
+                    passes at "Sim to Wednesday" after the deadline week's games), and during a dynasty rookie draft
       rank_source   what this week's chart values lean on: "experts" (expert ranks) or "model" (none loaded)
       waiver_mode   wednesday | faab | none (faab: blind bids from a $100 budget, see claims)
 Every POST under /games answers {game: Summary, events: Event[], ...extras}: `events` is what the action
@@ -153,7 +153,9 @@ GET  .../draft?position=&search=&sort=&direction=&limit=&offset=
       projection); players without that number come last either way. round: the round pre_rank implies,
       ceil(pre_rank / teams), or null. projection: raw preseason points a game. buzz: as in PlayerRow, at the draft.
       + {phase, on_the_clock, is_user_turn, round, overall, rounds, total_picks, order: TeamRef[], picks: [{overall, round, team: TeamRef, player: PlayerRef}],
-      roster: {position: PlayerRef[]}}     round / overall: the pick now on the clock, null when done
+      roster: {position: PlayerRef[]},     round / overall: the pick now on the clock, null when done
+      slots: [{overall, round, team: TeamRef, original_team: TeamRef}]}   a rookie draft's every pick, `team` its
+      owner now (traded picks move, replay_picks); [] in any other draft
 GET  .../team?team_id=&week=      Team {team: TeamRef, week, played, manual_lineup, projected_total, actual_total,
                                         record: Record, results: [PlayerRow + {slot, starting}],
                                         bench_total, bench_recorded,
@@ -187,11 +189,17 @@ GET  .../claims                   {phase, can_claim, priority, waiver_order: Tea
       bid: the claim's whole-dollar bid (0 outside FAAB). faab: null unless waiver_mode is faab; left is the
       user's budget left, teams every team's (current waiver order). Other teams' pending bids are never shown.
 GET  .../trades                   {open, deadline_week, max_players, offers: [Offer + {verdict, note}],
-                                   results: Offer[], shops: [{team: TeamRef, player: PlayerRef, message}]}
+                                   results: Offer[], shops: [{team: TeamRef, player: PlayerRef, message}],
+                                   picks: PickRef[]}
       open          Summary.trades_open
       Offer {id, week, status: pending | accepted | declined | expired | countered, from_team: TeamRef,
              to_team: TeamRef, give: PlayerRef[] (what from_team sends), get: PlayerRef[], counter_to: id | null,
-             message: string | null, reply: string | null}
+             message: string | null, reply: string | null, give_picks: PickRef[], get_picks: PickRef[]}
+      PickRef {id, season, round, original_team: TeamRef, owner: TeamRef, label, value}: a rookie draft pick
+                    (dynasty leagues only, services/replay_picks.py). Its id is negative and goes in a trade body's
+                    give / get beside player ids; give / get above list players only, give_picks / get_picks the
+                    picks. picks: every team's tradeable picks now (owner = the team that can trade it); [] outside
+                    dynasty leagues, where a pick id in a request is a 422.
       counter_to    the offer this one answers (a counter), else null
       message       a CPU offer's one line to the user in his voice (why he offers it); null otherwise
       reply         the CPU's one line when it turned the user's proposal down (POST trades/propose returns it too
@@ -210,6 +218,7 @@ from services import (
     replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_personas,
     replay_refresh, replay_season, replay_state as rs, replay_styles, replay_trades, replay_values as rv,
 )
+from services import replay_taxi
 from services.replay_pool import ALL_POSITIONS, SeasonData
 from services.replay_state import Event, Settings, State, Team, WeekResult
 from services.replay_values import Knowledge, ReplayValue
@@ -220,7 +229,7 @@ NEXT_STEP = {"draft": "pick", "waivers": "wednesday", "open": "play", "complete"
              "cutdown": "cut"}
 SETTING_KEYS = ("teams", "scoring", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
                 "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only", "mode", "rookie_rounds",
-                "rookie_order", "keepers", "keeper_cost", "ir_slots")
+                "rookie_order", "keepers", "keeper_cost", "ir_slots", "taxi")
 QUIET_PHASES = ("draft", "keepers", "cutdown", "complete")     # no needs or moods: no season is being played
 NO_GAME_PHASES = ("draft", "keepers", "cutdown")               # no game this week to headline
 RECORD_KEYS = ("wins", "losses", "ties", "rank", "points_for", "points_against")
@@ -483,7 +492,12 @@ def team(game: Game, team_id: int | None = None, week: int | None = None) -> dic
             "actual_total": result.scores[owner.id] if result else None, "record": record(game, owner.id),
             "results": rows, "bench_recorded": saved,
             "bench_total": round(sum(game.data.points(pid, week) for pid in bench), 2) if saved else None,
-            "ir": [{"slot": "IR", "starting": False, **player_row(game, know, pid)} for pid in injured]}
+            "ir": [{"slot": "IR", "starting": False, **player_row(game, know, pid)} for pid in injured],
+            # the taxi squad now (none in a past week), and which active players could join it now
+            "taxi": [{"slot": "TAXI", "starting": False, **player_row(game, know, pid)}
+                     for pid in (owner.taxi if week == game.state.week else ())],
+            "taxi_eligible": [pid for pid in owner.roster if game.settings.taxi and week == game.state.week
+                              and replay_taxi.eligible(know, pid)]}
 
 
 def matchup(game: Game, week: int | None = None, team_id: int | None = None) -> dict:
@@ -559,8 +573,9 @@ def summary(game: Game) -> dict:
         "champion": team_ref(game, champion) if champion else None,
         "created_at": game.created_at, "updated_at": game.updated_at,
         "ir_blocked": refs(game, replay_ir.ineligible(state, game.know, game.user.id)),
+        "taxi_blocked": refs(game, replay_taxi.ineligible(state, game.know, game.user.id)),
         "has_injuries": game.has_injuries,
-        "trades_open": state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, settings),
+        "trades_open": replay_trades.open_now(state, settings),
         "rank_source": game.know.rank_source,
         "kind": league_kind(sim_from), "sim_from": sim_from, "refresh": replay_refresh.status(settings, state, last),
         "start_week": settings.start_week, "chat": len(replay_chat.chat_for(state)),
@@ -637,4 +652,7 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
                    "player": player_ref(know.by_id[pick.player_id])} for pick in state.picks],
         "roster": {pos: [player_ref(know.by_id[pid]) for pid in mine if know.by_id[pid].position == pos]
                    for pos in ALL_POSITIONS},
+        "slots": [{"overall": n, "round": round_, "team": teams[replay_draft.slot(state, n)[1]],
+                   "original_team": teams[original]}
+                  for n, (round_, original) in enumerate(state.slots, start=1)] if rookie else [],
     }

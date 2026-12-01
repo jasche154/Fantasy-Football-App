@@ -8,7 +8,7 @@ and replay_trades import this module.
 """
 from dataclasses import replace
 
-from services import replay_state as rs
+from services import replay_state as rs, replay_taxi
 from services.replay_pool import IR_TAGS
 from services.replay_state import Settings, State
 from services.replay_values import Knowledge
@@ -39,9 +39,10 @@ def ineligible(state: State, know: Knowledge, team_id: int) -> tuple[int, ...]:
 
 
 def blocked_reason(state: State, know: Knowledge, team_id: int) -> str | None:
+    """Why the team can't add, claim or trade now (a stale IR player, else a stale taxi player), or None."""
     stale = ineligible(state, know, team_id)
     if not stale:
-        return None
+        return replay_taxi.blocked_reason(state, know, team_id)
     team = rs.team(state, team_id)
     if team.is_user:
         many = len(stale) > 1

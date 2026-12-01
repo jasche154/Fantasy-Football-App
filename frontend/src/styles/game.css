@@ -196,6 +196,7 @@ body:has(.game) { background: var(--game-bg); }
 
 /* Section tabs: a text strip under the scorebug, a bottom dock on phones. */
 .game-nav__list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.game-nav__list--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }       /* the rookie draft's two screens */
 .game-nav__tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
   min-height: var(--game-dock); padding: var(--space-1) 2px; color: var(--game-ink-dim);
   font-size: var(--text-2xs); font-weight: 600; text-align: center; text-decoration: none;

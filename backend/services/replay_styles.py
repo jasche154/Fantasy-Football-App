@@ -7,7 +7,9 @@ player is worth in it (replay_trade_value.tally uses it for both sides):
 - fan: his favourite team's players FAN_BONUS more (his own and the ones he trades for).
 - contender: while he holds a playoff spot from league week CONTEND_FROM (`contending`), a player who would
   start for him this week (his best lineup before the deal for what he sends, after it for what he gets)
-  counts CONTEND_START more, anyone else (bench depth, out players) CONTEND_BENCH less.
+  counts CONTEND_START more, anyone else (bench depth, out players) CONTEND_BENCH less. A rookie draft pick
+  (dynasty, `pick_price`) is no help this season: it counts CONTEND_BENCH less to him then, and CONTEND_START more
+  once he is out of a playoff spot from that week on (`rebuilding`): contenders give picks, rebuilders ask for them.
 - feelings (replay_mood.feeling, on his own players): worried caps his price at the chart, and "high on"
   (`markup`) asks ATTACH_LOW over max(price, chart) at the threshold, rising to ATTACH_HIGH at ATTACH_STRONG,
   whoever buys. So a feeling and his price always point the same way, whatever the style adds.
@@ -57,6 +59,7 @@ class Mind:
     needs: frozenset[str] = frozenset()
     deep: frozenset[str] = frozenset()
     filling: frozenset[int] = frozenset()       # what it gets that would start at a position it needs
+    rebuilding: bool = False                    # a contender out of a playoff spot (`pick_price`)
 
 
 def plain(persona: str, hype: float = 1.0) -> Mind:
@@ -66,9 +69,30 @@ def plain(persona: str, hype: float = 1.0) -> Mind:
 
 def contending(state: State, settings: Settings, team_id: int) -> bool:
     """Does he hold a playoff spot, from league week CONTEND_FROM on?"""
-    played = sum(not result.playoff for result in state.results)
-    if played < CONTEND_FROM - 1:
-        return False
+    return _in_race(state) and _in_spot(state, settings, team_id)
+
+
+def rebuilding(state: State, settings: Settings, team_id: int) -> bool:
+    """Is he out of a playoff spot, from league week CONTEND_FROM on?"""
+    return _in_race(state) and not _in_spot(state, settings, team_id)
+
+
+def in_spot(state: State, settings: Settings, team_id: int) -> bool:
+    """Is he in a playoff spot, from league week CONTEND_FROM on? (Before it nobody is in or out.)"""
+    return _in_race(state) and _in_spot(state, settings, team_id)
+
+
+def _in_race(state: State) -> bool:
+    """During a rookie draft (week 0, no games yet) the race is last season's: on when there was one."""
+    if rs.rookie_draft(state):
+        return bool(state.history)
+    return sum(not result.playoff for result in state.results) >= CONTEND_FROM - 1
+
+
+def _in_spot(state: State, settings: Settings, team_id: int) -> bool:
+    """Holds a playoff spot now; during a rookie draft, finished last season in one."""
+    if rs.rookie_draft(state):
+        return any(row.team_id == team_id and row.place <= settings.playoff_teams for row in state.history[-1].standings)
     return any(row["team_id"] == team_id and row["rank"] <= settings.playoff_teams for row in rs.standings(state))
 
 
@@ -118,6 +142,8 @@ def mind_for(state: State, settings: Settings, know: Knowledge, team: Team, send
     needed, deep = (needs if needs is not None else position_needs(state, settings, know))[team.id]
     mind = Mind(team.persona, replay_personas.now(state, team), team.hype, team.fan_of, needs=needed, deep=deep)
     contends = team.persona == "contender" and contending(state, settings, team.id)
+    if team.persona == "contender" and not contends and rebuilding(state, settings, team.id):
+        mind = replace(mind, rebuilding=True)
     wanted = [pid for pid in kept if know.by_id[pid].position in needed]
     if not contends and not wanted:
         return mind
@@ -156,6 +182,13 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
     if felt is not None and felt.kind == "high":
         return max(worth, value.chart) * (1 + (markup(know, mind, player_id) if attach else 0.0))
     return worth
+
+
+def pick_price(mind: Mind, chart: float) -> float:
+    """What he thinks a rookie draft pick worth `chart` on the trade chart is worth (module docstring)."""
+    if mind.contending:
+        return chart * (1 - CONTEND_BENCH)
+    return chart * (1 + CONTEND_START) if mind.rebuilding else chart
 
 
 def need_bonus(know: Knowledge, mind: Mind, sends: Sequence[int], kept_worth: Mapping[int, float],

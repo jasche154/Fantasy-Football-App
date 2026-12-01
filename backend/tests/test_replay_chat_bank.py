@@ -13,7 +13,7 @@ BUCKETS = [(kind, voice) for kind in chat.KINDS for voice in chat.VOICES if voic
 NEW_VOICES = ("fan", "stasher", "haggler", "contender", "dealer", "tilted")
 NEW_KINDS = ("offer_buy_low", "offer_haggle", "offer_haggle_counter", "decline_rival", "decline_room",
              "decline_attached", "decline_need", "decline_value", "decline_close", "decline_rule_traded",
-             "decline_rule_cap", "decline_rule_ir", "decline_rule_lineup")
+             "decline_rule_cap", "decline_rule_ir", "decline_rule_taxi", "decline_rule_lineup")
 NEW_LINES = 5           # the newer styles and kinds have five lines a bucket (the user's choice)
 
 

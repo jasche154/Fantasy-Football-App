@@ -31,10 +31,10 @@ PLAYER_REF = {"id", "name", "position", "team", "injury", "hype"}
 SUMMARY = {"id", "name", "season", "phase", "week", "end_week", "user_team_id", "settings", "teams", "on_the_clock",
            "next_action", "record", "matchup", "pending", "champion", "created_at", "updated_at", "ir_blocked", "has_injuries",
            "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat", "draft", "seasons_played",
-           "next_season"}
+           "next_season", "taxi_blocked"}
 SETTING_KEYS = {"teams", "scoring", "starters", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
                 "regular_season_weeks", "playoff_teams", "trade_deadline_week", "scoring_rules", "ir_slots", "live_only",
-                "mode", "rookie_rounds", "rookie_order", "keepers", "keeper_cost"}
+                "mode", "rookie_rounds", "rookie_order", "keepers", "keeper_cost", "taxi"}
 PAGE = {"total", "limit", "offset", "results"}
 
 
@@ -284,7 +284,8 @@ def test_team_lists_starters_in_slot_order_then_the_bench():
     rows = roster["results"]
     starters = [row for row in rows if row["starting"]]
     assert set(roster) == {"team", "week", "played", "manual_lineup", "projected_total", "actual_total", "record",
-                           "results", "ir", "bench_total", "bench_recorded"} and roster["ir"] == []
+                           "results", "ir", "bench_total", "bench_recorded", "taxi", "taxi_eligible"} and roster["ir"] == []
+    assert (roster["taxi"], roster["taxi_eligible"]) == ([], [])          # a redraft league has no taxi squad
     assert set(rows[0]) == PLAYER_ROW | {"slot", "starting"} and set(rows[0]["player"]) == PLAYER_REF
     assert [row["slot"] for row in starters] == ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DST"]
     assert [row["slot"] for row in rows[9:]] == ["BN"] * 6 and len(rows) == 15
@@ -565,7 +566,8 @@ def test_verdict_is_told_from_the_users_side():
     shown = league.verdict(game(state), found)
 
     assert set(shown) == {"accepted", "reasons", "fair_label", "value_give", "value_get", "percent", "your_gain",
-                          "their_gain", "give", "get", "your_drops", "their_drops", "suggestion", "premium"}
+                          "their_gain", "give", "get", "your_drops", "their_drops", "suggestion", "premium",
+                          "give_picks", "get_picks"}
     assert [row["player"]["id"] for row in shown["give"]] == give and [r["player"]["id"] for r in shown["get"]] == get
     assert shown["give"][0]["value"] == shown["value_give"] and shown["accepted"] == found.accepted
     assert isinstance(shown["reasons"], list) and (shown["accepted"] or shown["reasons"])
@@ -580,9 +582,10 @@ def test_trades_show_pending_offers_with_a_preview_and_the_history_newest_first(
     screen = league.trades(game(declined))
 
     offer = screen["offers"][0]
-    assert set(screen) == {"open", "deadline_week", "max_players", "offers", "results", "shops"}
+    assert set(screen) == {"open", "deadline_week", "max_players", "offers", "results", "shops", "picks"}
     assert set(offer) == {"id", "week", "status", "from_team", "to_team", "give", "get", "counter_to", "message",
-                          "reply", "verdict", "note"}
+                          "reply", "verdict", "note", "give_picks", "get_picks"}
+    assert screen["picks"] == [] and offer["give_picks"] == offer["get_picks"] == []          # a redraft league
     assert (offer["status"], offer["from_team"]["team_id"], offer["to_team"]["is_user"]) == ("pending", 9, True)
     assert [p["id"] for p in offer["give"]] == theirs and [p["id"] for p in offer["get"]] == mine
     assert [row["player"]["id"] for row in offer["verdict"]["give"]] == mine and offer["note"] is None

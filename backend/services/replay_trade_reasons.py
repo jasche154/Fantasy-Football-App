@@ -14,7 +14,8 @@ was offered, decline_value (a lowball) when further apart, naming the best playe
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
-from services import replay_fans, replay_ir, replay_slots, replay_state as rs, replay_styles, replay_trade_value as tv
+from services import replay_fans, replay_ir, replay_slots, replay_state as rs, replay_styles, replay_taxi
+from services import replay_trade_value as tv
 from services import replay_values as rv
 from services.replay_state import Settings, State, Team
 from services.replay_trade_rosters import positions
@@ -23,7 +24,7 @@ from services.replay_values import Knowledge
 VALUE_REASON = "Value is too far apart"     # a value decline starts so ...
 LINEUP_REASON = "It would weaken their starting lineup"    # ... or so, when the lineup loss sank it
 VALUE_REASONS = (VALUE_REASON, LINEUP_REASON)               # a counter-offer answers only these
-RULE_KINDS = ("decline_rule_traded", "decline_rule_cap", "decline_rule_ir", "decline_rule_lineup")
+RULE_KINDS = ("decline_rule_traded", "decline_rule_cap", "decline_rule_taxi", "decline_rule_ir", "decline_rule_lineup")
 DECLINE_KINDS = (*RULE_KINDS, "decline_rival", "decline_room", "decline_attached", "decline_need", "decline_close",
                  "decline_value")                     # first wins
 CLOSE_SHARE = 0.15          # a value decline this close (missing at most 15% of what he was offered) says so
@@ -46,6 +47,8 @@ class Side:
     mind: replay_styles.Mind | None = None  # CPU sides only
     rescore: Callable[..., tv.Tally] | None = None      # its tally again with some inputs changed (CPU sides only)
     just_added: frozenset[int] = frozenset()            # players who count tv.PICKUP_SHARE (tv.fresh)
+    picks_out: tuple[float, ...] = ()       # chart values of the rookie picks it sends (replay_picks; dynasty)
+    picks_in: tuple[float, ...] = ()        # and of those it gets: value on its side, nothing else
 
 
 def names(know: Knowledge, player_ids: Sequence[int]) -> str:
@@ -83,8 +86,8 @@ def shortfall(know: Knowledge, side: Side) -> float:
         return 0.0
     if side.market_ok:
         return max(-counted.score, 0.0)
-    sent = [tv.chart(know, pid, side.just_added) for pid in side.sends]
-    got = tv.depth_counted([tv.chart(know, pid, side.just_added) for pid in side.kept], sent)
+    sent = [*(tv.chart(know, pid, side.just_added) for pid in side.sends), *side.picks_out]
+    got = tv.depth_counted([*(tv.chart(know, pid, side.just_added) for pid in side.kept), *side.picks_in], sent)
     return max(-counted.score, tv.MARKET_GUARD * sum(sent) - got, 0.0)
 
 
@@ -177,8 +180,10 @@ def rule_decline(state: State, settings: Settings, know: Knowledge, receiver: Te
         return "decline_rule_traded", locked[0], None
     if not receiver.is_user and rs.trades_this_week(state, receiver.id) >= rs.MAX_TRADES_PER_WEEK:
         return "decline_rule_cap", None, None
-    if not receiver.is_user and replay_ir.blocked_reason(state, know, receiver.id):
+    if not receiver.is_user and replay_ir.ineligible(state, know, receiver.id):         # IR first, as blocked_reason
         return "decline_rule_ir", None, None
+    if not receiver.is_user and replay_taxi.blocked_reason(state, know, receiver.id):
+        return "decline_rule_taxi", None, None
     if mine.cover is None:
         return "decline_rule_lineup", None, rv.missing_slots(positions(know, mine.roster), settings)[0]
     return None
@@ -212,7 +217,7 @@ def decline(settings: Settings, know: Knowledge, side: Side, fair: bool = False)
     loved = [pid for pid in side.sends if replay_styles.markup(know, mind, pid) > 0]
     if loved and takes(side.rescore(attach=False)):
         return "decline_attached", max(loved, key=lambda pid: (replay_styles.markup(know, mind, pid), -pid)), None
-    if lineup_led(side):
+    if lineup_led(side) and side.sends:                # a side sending only picks has no player to name
         starters = rv.starters(know, side.team.roster, settings)
         return "decline_need", None, know.by_id[best_of(know, [p for p in side.sends if p in starters] or side.sends)].position
     if side.kept and all(know.by_id[pid].position in mind.deep and _deep_now(know, settings, side.team, pid)
@@ -223,4 +228,4 @@ def decline(settings: Settings, know: Knowledge, side: Side, fair: bool = False)
             return "decline_need", None, know.by_id[side.kept[0]].position
     offered = counted.received + max(0.0, counted.premium)
     close = fair or (side.market_ok and -counted.score <= CLOSE_SHARE * max(offered, 1.0))
-    return ("decline_close" if close else "decline_value"), best_of(know, side.sends), None
+    return ("decline_close" if close else "decline_value"), best_of(know, side.sends) if side.sends else None, None

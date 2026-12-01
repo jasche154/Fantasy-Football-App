@@ -26,6 +26,11 @@ A dealer also makes DEALER_ATTEMPTS extra CPU-CPU attempts a week (each with EXT
 pairs that include him. Offer rates and edges come from the state (`replay_personas.edge`: a tilted manager on a
 skid offers more often and gives more; a haggler's opening offer is a lowball, `haggle_deal` his counter).
 Package sums count a player his team picked up this week at his trade discount (`replay_trade_value.fresh`).
+In a dynasty league a deal that fails those cheap checks on its package sums may be tried with one rookie pick added by
+the side that is short (`_sweetener`: the pick worth closest to the gap, only one that narrows it): a CPU sweetens its own side
+or asks for one of the user's. At most one pick a deal and one extra candidate per pair of packages, so the number
+of full evaluations is unchanged; a contender in a playoff spot prices picks low and one out of it high
+(`replay_styles.pick_price`), so contenders give picks and rebuilders ask for them.
 
 How an offer to the user leans (the user's "50/50"): with chance `replay_personas.favours` (FAVOUR_SHARE by persona,
 seeded per offer) it favours him on the chart (a want offer by the persona's edge, a shop offer by SHOP_EDGE); else it
@@ -40,12 +45,14 @@ a new offer. Otherwise the persona rolls above decide. While his shop is open
 a shopped player is the user's to buy: CPU-CPU deals never move him, though they run first.
 An offer to the user is stored as a pending Offer; nothing changes hands until `replay_trades.respond`.
 """
+from bisect import bisect_left
 from collections.abc import Sequence
 from itertools import combinations
 
 import numpy as np
 
-from services import replay_fans, replay_personas, replay_state as rs, replay_trade_value as tv, replay_trades as rt
+from services import (replay_fans, replay_personas, replay_picks, replay_state as rs, replay_styles, replay_trade_value as tv,
+                      replay_trades as rt)
 from services.replay_pool import SKILL
 from services.replay_state import Settings, State, Team
 from services.replay_values import Knowledge, ReplayValue
@@ -55,6 +62,8 @@ EXTRA_ATTEMPT_CHANCE = 0.5      # each attempt after the first
 MAX_PAIRS = 3                   # pairs of CPUs one attempt asks before it gives up
 TOP_SKILL = 8                   # players per team the search may move
 PACKAGE_SIZES = (1, 2)          # 1-for-1, 2-for-1, 1-for-2 and 2-for-2
+PICK_WEEKS = 0.4                # share of a CPU's weeks in which it deals in picks: hand-set to the user's ask
+                                # (about one CPU offer in five carries a pick; 47% measured without it, 74% before the race gate)
 MAX_SCORED = 12                 # deals that get the full evaluation for an offer to the user
 PAIR_SCORED = 8                 # and for each pair of CPUs
 EDGE_SLACK = 0.04                # package sums leave out the star premium: look a little wider before evaluating
@@ -106,6 +115,47 @@ def generous(edge: Edge, value_give: float, value_get: float, slack: float = 0.0
     return value_give > 0 and least - slack <= value_get / value_give - 1.0 <= most + slack
 
 
+def _menu(state: State, settings: Settings, team: Team) -> list[tuple[float, int]]:
+    """(chart value, pick id) of the team's tradeable picks, cheapest first; empty outside dynasty leagues."""
+    return sorted((value, pid) for pid, value in
+                  replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id)).items())
+
+
+def _pays_in_picks(state: State, settings: Settings, team: Team, other: Team) -> bool:
+    """May one of `team`'s picks go into a CPU-built deal with `other`? Only once the race has formed, and only the
+    way real leagues trade them: a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when
+    that CPU is out of one (a rebuilder asks for picks, the user's included). Without this a pick sweetened three
+    CPU offers in four."""
+    gives = team.is_user or replay_styles.in_spot(state, settings, team.id)
+    takes = other.is_user or replay_styles.rebuilding(state, settings, other.id)
+    return gives and takes and not (team.is_user and other.is_user)
+
+
+def _dealing_picks(state: State, cpu: Team) -> bool:
+    """Is this CPU, the one building the deal, dealing in picks this week? A seeded PICK_WEEKS of its weeks (the
+    league's own dice: every CPU's draft chaos comes from the game's seed)."""
+    league = int(sum(team.chaos for team in state.teams) * 1_000_000)
+    return float(rs.rng(league, "pick weeks", state.week, cpu.id).random()) < PICK_WEEKS
+
+
+def _sweetener(menu: Sequence[tuple[float, int]], needed: float) -> tuple[float, int] | None:
+    """The pick worth closest to `needed` (chart points; `menu` cheapest first), if it narrows the gap (worth
+    under twice it)."""
+    if not menu or needed <= 0:
+        return None
+    at = bisect_left(menu, (needed,))
+    found = min(menu[max(at - 1, 0):at + 1], key=lambda item: abs(item[0] - needed))
+    return found if found[0] < 2 * needed else None
+
+
+def _with_pick(package: Package, pick: tuple[float, int]) -> Package:
+    return package[0] + pick[0], (*package[1], pick[1])
+
+
+def _players(ids: tuple[int, ...]) -> int:
+    return sum(pid >= 0 for pid in ids)
+
+
 def _hated(know: Knowledge, team: Team, ids: tuple[int, ...]) -> bool:
     return any(replay_fans.banned(team, know.by_id[pid].team) for pid in ids)
 
@@ -128,23 +178,39 @@ def _candidates(state: State, settings: Settings, know: Knowledge, sender: Team,
     # a fan's rival is checked once per package, not once per pair (the search's hot loop)
     theirs = [get for get in theirs if not _hated(know, sender, get[1])]
     guard, to_user, room = tv.MARKET_GUARD, sender.is_user, settings.roster_size - len(sender.roster)
+    dealing = _dealing_picks(state, receiver)
+    my_picks = _menu(state, settings, sender) if dealing and _pays_in_picks(state, settings, sender, receiver) else []
+    their_picks = _menu(state, settings, receiver) if dealing and _pays_in_picks(state, settings, receiver, sender) else []
     found = []
+
+    def consider(give: Package, get: Package) -> bool:
+        """Keep the deal when it passes the cheap checks (and say whether it did)."""
+        if give[0] < guard * get[0]:                                                  # the receiving CPU's guard
+            return False
+        if to_user:
+            fits = _players(get[1]) - _players(give[1]) <= room
+            looks_right = (generous(want, give[0], get[0], EDGE_SLACK) if want
+                           else fair_for_user(settings, know, give[0], get[0]))
+            if not fits or not looks_right:
+                return False
+        elif get[0] < guard * give[0]:
+            return False
+        size = len(give[1]) + len(get[1])
+        found.append((swaps and size != 4, abs(give[0] * (1 + edge) - get[0]), size, give[1], get[1]))
+        return True
+
     for give in mine:
         if _hated(know, receiver, give[1]):
             continue
         for get in theirs:
-            if give[0] < guard * get[0]:                                              # the receiving CPU's guard
-                continue
-            if to_user:
-                fits = len(get[1]) - len(give[1]) <= room
-                looks_right = (generous(want, give[0], get[0], EDGE_SLACK) if want
-                               else fair_for_user(settings, know, give[0], get[0]))
-                if not fits or not looks_right:
-                    continue
-            elif get[0] < guard * give[0]:
-                continue
-            size = len(give[1]) + len(get[1])
-            found.append((swaps and size != 4, abs(give[0] * (1 + edge) - get[0]), size, give[1], get[1]))
+            if consider(give, get) or not (my_picks or their_picks):
+                continue                                 # a pick only rescues a deal too far apart without one
+            gap = get[0] - give[0] * (1 + edge)          # > 0: the sender's side is short, < 0: the receiver's
+            pick = _sweetener(my_picks, gap / (1 + edge)) if gap > 0 else _sweetener(their_picks, -gap)
+            if pick is not None and gap > 0:
+                consider(_with_pick(give, pick), get)
+            elif pick is not None:
+                consider(give, _with_pick(get, pick))
     return [(give, get) for *_, give, get in sorted(found)]
 
 

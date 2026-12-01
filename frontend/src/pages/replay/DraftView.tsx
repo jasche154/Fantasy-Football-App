@@ -7,7 +7,7 @@ import { Skeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { DraftBoard } from './DraftBoard';
-import { DraftPicks, DraftRoster } from './DraftPicks';
+import { DraftPicks, DraftRoster, UpcomingPicks } from './DraftPicks';
 import { adpSource, ConfirmButton, positionParam, type ReplayPositionTab, type ReplayViewProps } from './shared';
 
 const PAGE_SIZE = 50;
@@ -99,6 +99,7 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
         return (
           <div className="replay-draft">
             <DraftHeading info={game.draft} round={data.round} />
+            <UpcomingPicks draft={data} />
             <Clock draft={data} hasEvenRounds={game.draft?.kind !== 'keeper'} statusRef={statusRef}>
               <button type="button" className="btn btn--ghost" disabled={!canAct} onClick={() => run('auto', () => replayDraftAuto(game.id, undefined, data.overall))}>
                 {isPending('auto') ? 'Picking…' : 'Auto-pick for me'}

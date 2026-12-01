@@ -21,7 +21,7 @@ from dataclasses import replace
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import replay_bracket, replay_pool, replay_state as rs, replay_values as rv
+from services import replay_bracket, replay_picks, replay_pool, replay_state as rs, replay_taxi, replay_values as rv
 from services.replay_keepers import choose_keepers, keeper_options, keeper_order  # noqa: F401 (re-exported)
 from services.replay_pool import PoolPlayer, SeasonData
 from services.replay_rookie_draft import rookie_pool  # noqa: F401 (re-exported)
@@ -71,6 +71,16 @@ def _carried(teams: Sequence[rs.Team], before: Sequence[tuple[int, str, str]], k
     return tuple(sorted(found))
 
 
+def _promote_stale(team: rs.Team, known: SeasonData) -> rs.Team:
+    """A team's taxi players past their second season (or gone from the pool) back on its active roster, so nobody
+    is blocked in the offseason (the cut-down after the rookie draft brings it to the limit). The user's too: no
+    taxi move or drop is possible during the rookie draft, so a stale one would shut him out of its trades with no
+    way to fix it. Taxi players otherwise stay."""
+    stale = tuple(pid for pid in team.taxi
+                  if known.experience.get(pid, replay_taxi.VETERAN) > replay_taxi.MAX_EXPERIENCE)
+    return replace(team, roster=(*team.roster, *stale), taxi=tuple(pid for pid in team.taxi if pid not in stale))
+
+
 def begin(state: State, settings: Settings, known: SeasonData, seed: int, *, old: SeasonData) -> State:
     """The rollover onto `settings.season` (`next_settings`). `known` is the NEW season as of week 0 (nothing later
     is read); `old` the season just finished, as the league held it (names of players the new pool lacks)."""
@@ -80,7 +90,7 @@ def begin(state: State, settings: Settings, known: SeasonData, seed: int, *, old
         raise ValueError("Finish this season before starting the next one.")
     if not state.history or state.history[-1].season != settings.season - 1:
         raise ValueError(f"This league can't move on to the {settings.season} season.")
-    teams = tuple(replace(t, roster=(*t.roster, *t.ir), ir=()) for t in state.teams)
+    teams = tuple(_promote_stale(replace(t, roster=(*t.roster, *t.ir), ir=()), known) for t in state.teams)
     fresh = replace(state, phase="draft", week=rs.draft_week(settings), teams=teams, picks=(), schedule=(),
                     results=(), claims=(), locked=(), lineup=None, offers=(), events=(), traded={}, champion=None,
                     faab_spent={}, counter_searched={}, shops=(), chat=(), slots=(),
@@ -123,7 +133,8 @@ def rookie_slots(state: State, settings: Settings, seed: int) -> tuple[tuple[int
 
 
 def draft_slots(state: State, settings: Settings, seed: int) -> tuple[tuple[int, int], ...]:
-    """The rookie draft's picks as (round, the team making it): `rookie_slots` (the seam traded picks re-map)."""
+    """The rookie draft's picks as (round, ORIGINAL team): `rookie_slots`. Who makes each pick is read live from
+    its owner (`replay_picks.slot_owner` via replay_draft), so a pick traded during the draft moves with it."""
     return rookie_slots(state, settings, seed)
 
 
@@ -168,9 +179,13 @@ def start_season(state: State, settings: Settings, seed: int) -> State:
 
 
 def after_draft(state: State, settings: Settings, know: Knowledge, seed: int) -> State:
-    """A rookie or keeper draft is done: after a rookie draft the CPUs cut down and a user over the limit cuts
-    ("cutdown"); otherwise the season starts (`start_season`)."""
-    if state.draft_kind == "rookie":
+    """A rookie or keeper draft is done: after a rookie draft its picks' owners are forgotten, the CPUs stash eligible
+    players on open taxi spots (replay_taxi.cpu_taxi) and cut down, and a user over the limit cuts ("cutdown");
+    otherwise the season starts (`start_season`)."""
+    if state.draft_kind == "rookie":                  # its trade window closes: offers still pending lapse
+        offers = tuple(replace(o, status="expired") if o.status == "pending" else o for o in state.offers)
+        state = replay_picks.forget(replace(state, offers=offers), settings.season)
+        state = replay_taxi.cpu_taxi(replace(state, phase="cutdown"), settings, know)
         state = cpu_cutdown(state, settings, know)
         if over_limit(state, settings):
             return replace(state, phase="cutdown")

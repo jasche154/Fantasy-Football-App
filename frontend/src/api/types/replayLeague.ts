@@ -11,6 +11,7 @@ import type {
   ReplayPage,
   ReplayPagination,
   ReplayPhase,
+  ReplayPickRef,
   ReplayPlayerRef,
   ReplayPlayerRow,
   ReplayPosition,
@@ -314,6 +315,9 @@ export interface ReplayOffer {
   message: string | null;
   /** The CPU's one line when it turned the user's proposal down; null otherwise. */
   reply: string | null;
+  /** Rookie draft picks beside `give` / `get` (dynasty leagues; empty elsewhere). */
+  give_picks?: ReplayPickRef[];
+  get_picks?: ReplayPickRef[];
 }
 
 /** A player a worried CPU is shopping to the user this week (a little under his usual price), with his message. */
@@ -354,9 +358,11 @@ export interface ReplayTrades {
   results: ReplayOffer[];
   /** Players CPUs are shopping to the user now; empty once trades close. */
   shops: ReplayShop[];
+  /** Every team's tradeable rookie draft picks (dynasty leagues; empty elsewhere). */
+  picks?: ReplayPickRef[];
 }
 
-/** POST trades/evaluate and trades/propose body (player ids). */
+/** POST trades/evaluate and trades/propose body (player ids, and pick ids, which are negative). */
 export interface ReplayTradeBody {
   to_team: number;
   give: number[];

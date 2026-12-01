@@ -14,6 +14,7 @@ import { DEFAULT_SORT, sortDirection, statColumns, visibleSort, type StatsView }
 import { addKey, PlayersTable } from './PlayersTable';
 import { SEASON_STATS, StatsPicker, type StatsChoice } from './StatsPicker';
 import { positionParam, PositionTabs, ReplayIrBlockedNotice, type ReplayPositionTab, type ReplayViewProps } from './shared';
+import { TaxiBlockedNotice } from './TaxiSquad';
 
 const PAGE_SIZE = 25;
 const SEARCH_DELAY_MS = 250;
@@ -150,6 +151,7 @@ export function PlayersView({ game, version, act, isBusy, openPlayer }: ReplayVi
       <p className="hint replay-players__note">{phaseNote(game)}</p>
       {showClaims && <ClaimsPanel gameId={game.id} claims={claims} moves={moves} openPlayer={openPlayer} />}
       <ReplayIrBlockedNotice game={game} />
+      <TaxiBlockedNotice game={game} />
       <div className="weekly-controls replay-players__filters">
         <PositionTabs value={tab} onChange={setTab} withFlex />
         <SelectField label="Show" isInline value={status} options={STATUS_OPTIONS} onChange={(value) => setStatus(value as ReplayStatusFilter)} />

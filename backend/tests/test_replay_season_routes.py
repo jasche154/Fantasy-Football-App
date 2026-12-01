@@ -207,6 +207,85 @@ def test_the_refusals(app, monkeypatch):
     assert get(client, f"/games/{dynasty}")["season"] == FIRST.season                # nothing was saved
 
 
+# ---------------- picks and the taxi squad across a rollover ----------------
+
+def _taken(client: TestClient, game: str, deals: list[dict]) -> dict:
+    """Propose the first deal the CPU would take (asked with /trades/evaluate first, as the screen does)."""
+    for deal in deals:
+        if post(client, game + "/trades/evaluate", deal)["verdict"]["accepted"]:
+            answer = post(client, game + "/trades/propose", deal)
+            assert answer["executed"], answer
+            return deal
+    raise AssertionError("no CPU took any of the deals")
+
+
+def _play_out(client: TestClient, game: str) -> dict:
+    """Every week through the season's end, by the scorebug's button."""
+    summary = get(client, game)
+    while summary["phase"] != "complete":
+        step = summary["next_action"]["step"]
+        summary = post(client, game + "/advance", {"step": step, "week": summary["week"]})["game"]
+    return summary
+
+
+def test_a_dynasty_league_trades_picks_in_season_and_in_its_rookie_draft_then_stashes_a_rookie(app):
+    client, engine = app
+    settings = small(taxi=2)
+    data = _loaded(engine, FIRST.season)
+    game_id = post(client, "/games", {"season": settings.season, "seed": SEED, "teams": settings.teams,
+                                      "mode": "dynasty", "taxi": 2})["game"]["id"]
+    game = f"/games/{game_id}"
+    state = rg.auto_draft(rg.create_game(settings, data, SEED), settings, data, SEED)
+    with Session(engine) as session:
+        rs.save(session, session.get(ReplayLeague, game_id), state, settings)
+    user = rs.user_team(state)
+    cpu_firsts = [p for p in get(client, game + "/trades")["picks"]
+                  if p["season"] == SECOND.season and p["round"] == 1 and not p["owner"]["is_user"]]
+
+    # in season: the user's player for a CPU's first-round pick of next year's rookie draft
+    bought = _taken(client, game, [{"to_team": p["owner"]["team_id"], "give": [pid], "get": [p["id"]], "week": 1}
+                                   for pid in user.roster for p in cpu_firsts])
+    assert get(client, game)["seasons_played"] == 0
+    _play_out(client, game)
+    drafting = post(client, game + "/next-season")["game"]
+    board = get(client, game + "/draft")
+    held = [slot for slot in board["slots"] if slot["team"]["is_user"] and not slot["original_team"]["is_user"]]
+
+    assert drafting["phase"] == "draft" and drafting["draft"]["kind"] == "rookie" and drafting["trades_open"]
+    assert [(slot["round"], slot["original_team"]["team_id"]) for slot in held] == [
+        (1, bought["to_team"])]
+
+    # in the rookie draft: a pick still on the board and a future pick, from one CPU
+    trades = get(client, game + "/trades")
+    assert trades["open"]
+    roster = get(client, game + "/team", week=0)["results"]
+    on_board = [p for p in trades["picks"] if p["season"] == SECOND.season and not p["owner"]["is_user"]]
+    later = {p["owner"]["team_id"]: p for p in trades["picks"]
+             if p["season"] == SECOND.season + 1 and not p["owner"]["is_user"]}
+    assert all(p["label"].startswith(f"{SECOND.season} pick ") for p in on_board)
+    deals = [{"to_team": p["owner"]["team_id"], "give": [row["player"]["id"]],
+              "get": [p["id"], later[p["owner"]["team_id"]]["id"]], "week": 0}
+             for row in roster for p in on_board if p["owner"]["team_id"] in later]
+    got = _taken(client, game, deals)
+    after = get(client, game + "/trades")
+    mine = {p["id"] for p in after["picks"] if p["owner"]["is_user"]}
+    assert set(got["get"]) <= mine                         # the CPUs never make a pick of the user's
+
+    # the draft ends, a rookie goes to the taxi squad in the cut-down, the season starts
+    cutting = post(client, game + "/draft/auto", whole_draft=True)["game"]
+    assert cutting["phase"] == "cutdown" and not cutting["trades_open"]
+    team = get(client, game + "/team", week=0)
+    rookie = next(pid for pid in team["taxi_eligible"] if fakes.is_rookie(pid, SECOND.season))
+    summary = post(client, game + "/taxi/place", {"player_id": rookie, "week": 0})["game"]
+    while summary["phase"] == "cutdown":
+        last = get(client, game + "/team", week=0)["results"][-1]["player"]["id"]
+        summary = post(client, game + "/drop", {"player_id": last, "week": 0})["game"]
+
+    assert (summary["phase"], summary["week"]) == ("open", 1)
+    assert rookie in [row["player"]["id"] for row in get(client, game + "/team", week=1)["taxi"]]
+    assert not [p for p in get(client, game + "/trades")["picks"] if p["season"] == SECOND.season]
+
+
 # ---------------- onto the live season ----------------
 
 # the stand-in simulator and its calendar (fixtures, used by name)

@@ -17,7 +17,7 @@ import { TeamView } from './TeamView';
 import { TradesView } from './TradesView';
 import { GameNav } from './GameNav';
 import { KeepersView } from './KeepersView';
-import { CutdownNotice, NextSeasonNote, SCREEN_PHASES, isScreenPhase } from './Offseason';
+import { CutdownNotice, DraftNav, NextSeasonNote, SCREEN_PHASES, isDraftTrading, isScreenPhase } from './Offseason';
 import { Scorebug } from './Scorebug';
 import { groupEvents, ordinal, REPLAY_VIEWS, viewHash, type MatchupAt, type ReplayView, type ReplayViewProps } from './shared';
 import { useGame } from './useGame';
@@ -129,6 +129,8 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
       await act(() => startReplayNextSeason(game.id));
       return setIsAdvancing(false);
     }
+    // on the Trades screen of a rookie draft the pick is made in the draft room: go there
+    if (step === 'pick' && isDraftTrading(game) && view === 'trades') { window.location.hash = viewHash(game.id, 'team'); return undefined; }
     if (step !== 'wednesday' && step !== 'play') return viewRef.current?.focus();       // "pick", "keepers": go to that screen
     clearRefresh();
     setIsAdvancing(true);
@@ -138,8 +140,10 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   const pendingLabel = step === 'next_season' ? 'Starting the offseason…' : step === 'wednesday' ? 'Running waivers…' : `Playing week ${game.week}…`;
   // "cut" waits for the roster to be legal: the server then starts the season by itself.
   const isStepClosed = step === 'done' || step === 'cut' || (step === 'next_season' && game.next_season?.available === false);
-  const View = screen?.View ?? VIEWS[view];
-  const viewLabel = screen?.label ?? (REPLAY_VIEWS.find((tab) => tab.value === view)?.label ?? '');
+  // During a rookie draft the Trades screen can stand in for the draft room (DraftNav switches between them).
+  const isDraftTrades = isDraftTrading(game) && view === 'trades';
+  const View = isDraftTrades ? TradesView : screen?.View ?? VIEWS[view];
+  const viewLabel = isDraftTrades ? 'Trades' : screen?.label ?? (REPLAY_VIEWS.find((tab) => tab.value === view)?.label ?? '');
 
   return (
     <>
@@ -149,6 +153,7 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
           refreshLabel={refresh.isRunning ? 'Refreshing…' : 'Refresh'}
           onRefresh={game.refresh.allowed && !isRefreshStep ? refresh.run : undefined} />
         {!screen && <GameNav game={game} view={view} />}
+        {isDraftTrading(game) && <DraftNav game={game} view={view} />}
       </header>
       <main id="main-content" className="game-body game-main" tabIndex={-1}>
         <ChampionBanner game={game} />
@@ -163,7 +168,7 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
         <p className="sr-only" role="status">{announce(game, events)}</p>
         {events.length > 0 && <EventsPanel key={events[0].id} events={events} onDismiss={dismissEvents} />}
         {/* A game named in the URL is a new screen: the Matchup tab opens on it (and the plain tab link goes back). */}
-        <section ref={viewRef} key={screen ? game.phase : `${view}:${matchupAt?.week}:${matchupAt?.teamId}`} className="game-view" tabIndex={-1} aria-label={viewLabel} data-game-view>
+        <section ref={viewRef} key={screen ? `${game.phase}:${isDraftTrades}` : `${view}:${matchupAt?.week}:${matchupAt?.teamId}`} className="game-view" tabIndex={-1} aria-label={viewLabel} data-game-view>
           <View game={game} version={version} act={act} isBusy={isBusy || refresh.isRunning} actError={actError} openPlayer={setPlayerId} matchupAt={matchupAt} />
         </section>
       </main>

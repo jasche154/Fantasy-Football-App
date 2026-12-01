@@ -7,6 +7,7 @@ import { DefenseChip } from './gameUi';
 import type { StatColumn } from './playerColumns';
 import type { PlayerMoves } from './PlayersMoves';
 import { irBlockedText, ReplayPlayerCell } from './shared';
+import { taxiBlockedText } from './TaxiSquad';
 
 /** The key of a direct "Add" (the one move a table row sends itself). */
 export function addKey(playerId: number): string {
@@ -45,7 +46,7 @@ function RowAction({ game, row, hasClaim, moves, onAdd, onClaim }: RowActionProp
     return <a href={buildHash(paths.play, { game: game.id, view: 'trades', with: owner.team_id, want: player.id })}>Trade{' '}<span className="sr-only">for {player.name}</span></a>;
   }
   // The server refuses adds and claims while an IR player has lost his tag; the banner says why.
-  const blocked = irBlockedText(game) ?? undefined;
+  const blocked = irBlockedText(game) ?? taxiBlockedText(game) ?? undefined;
   if (game.phase === 'waivers') {
     if (hasClaim) return <span className="muted">Claim in</span>;
     return <button type="button" className="btn btn--primary btn--sm" disabled={moves.isBusy || !!blocked} title={blocked} onClick={() => onClaim(row)}>Claim{name}</button>;

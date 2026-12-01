@@ -366,7 +366,7 @@ const EVENT_GROUPS: readonly { title: string; kinds: readonly ReplayEventKind[] 
   { title: 'Results', kinds: ['result', 'playoffs', 'champion'] },
   { title: 'Waiver results', kinds: ['claim'] },
   { title: 'Trades', kinds: ['trade'] },
-  { title: 'Adds and drops', kinds: ['add', 'drop', 'ir'] },
+  { title: 'Adds and drops', kinds: ['add', 'drop', 'ir', 'taxi'] },
   { title: 'Draft picks', kinds: ['draft'] },
 ];
 

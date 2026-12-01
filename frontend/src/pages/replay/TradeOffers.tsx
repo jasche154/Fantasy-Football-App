@@ -3,7 +3,7 @@ import { errorMessage } from '../../api/client';
 import { evaluateReplayTrade, respondReplayOffer } from '../../api/replay';
 import type { ReplayPendingOffer, ReplayRosterRow, ReplaySummary } from '../../api/types';
 import { useAsync } from '../../hooks/useAsync';
-import { DropPicker, overLimit, playerIds, TradeSide, TradeVerdictView, type TradeActions } from './TradeParts';
+import { DropPicker, overLimit, pickIds, playerIds, TradeSide, TradeVerdictView, type TradeActions } from './TradeParts';
 
 function sameIds(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -32,14 +32,17 @@ function OfferCard({ game, version, offer, roster, isOpen, actions, openPlayer, 
   const sends = playerIds(offer.get);                      // the offer is written from the CPU's side
   const receives = playerIds(offer.give);
   // A verdict from the server means the deal fits the roster as it is: only an unpriced offer can need drops.
-  const over = offer.verdict ? 0 : overLimit(roster, sends.length, receives.length, game.settings.roster_size);
+  // (nor one answered during a rookie draft: nobody is dropped in a trade there, the cut-down follows)
+  const over = offer.verdict || game.phase === 'draft' ? 0 : overLimit(roster, sends.length, receives.length, game.settings.roster_size);
   const spare = roster.filter((row) => !sends.includes(row.player.id));
   const drops = over > 0 ? picked.filter((id) => spare.some((row) => row.player.id === id)) : [];
   const hasDrops = drops.length === Math.max(over, 0);
   // The list can't price an offer that needs drops: ask once the user has chosen them.
   const priced = useAsync(
     over > 0 && hasDrops
-      ? (signal) => evaluateReplayTrade(game.id, { to_team: offer.from_team.team_id, give: sends, get: receives, drops }, signal)
+      ? (signal) => evaluateReplayTrade(game.id, {
+        to_team: offer.from_team.team_id, give: [...sends, ...pickIds(offer.get_picks)], get: [...receives, ...pickIds(offer.give_picks)], drops,
+      }, signal)
       : null,
     [game.id, offer.id, drops.join(','), over, version],
   );
@@ -72,8 +75,10 @@ function OfferCard({ game, version, offer, roster, isOpen, actions, openPlayer, 
         </blockquote>
       )}
       <div className="replay-trade__sides">
-        <TradeSide title="You give" players={verdict?.give ?? offer.get.map((player) => ({ player }))} onOpen={openPlayer} />
-        <TradeSide title="You get" players={verdict?.get ?? offer.give.map((player) => ({ player }))} onOpen={openPlayer} />
+        <TradeSide title="You give" players={verdict?.give ?? offer.get.map((player) => ({ player }))}
+          picks={verdict?.give_picks ?? (offer.get_picks ?? []).map((pick) => ({ pick }))} onOpen={openPlayer} />
+        <TradeSide title="You get" players={verdict?.get ?? offer.give.map((player) => ({ player }))}
+          picks={verdict?.get_picks ?? (offer.give_picks ?? []).map((pick) => ({ pick }))} onOpen={openPlayer} />
       </div>
       {offer.note && <p className="notice">{offer.note}</p>}
       {over > 0 && <DropPicker rows={spare} count={over} value={drops} onChange={setPicked} />}

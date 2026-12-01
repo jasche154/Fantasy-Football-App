@@ -9,6 +9,7 @@ import { Chooser, DIALOG_KEY } from './PlayersDropDialog';
 import { EDIT_PHASES, ReplayDrawer, ReplayIrBlockedNotice, TeamSelect, useKeyedAct, type ReplayViewProps } from './shared';
 import { BENCH_NOT_SAVED, lineupSpots, lineupWarnings, swappedLineup, weekOptions, type LineupSpot } from './teamLineup';
 import { TeamRosterTable } from './TeamRosterTable';
+import { TaxiBlockedNotice, useTaxiMoves } from './TaxiSquad';
 
 interface RosterProps extends Omit<ReplayViewProps, 'version' | 'actError'> {
   team: ReplayTeam;
@@ -38,6 +39,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
   const warnings = isCurrent && !isCutdown ? lineupWarnings(spots) : [];
   // the player a move to IR swaps with: none while a spot is free (the league's ir_slots, 1 to 3)
   const onIr = team.ir.length >= game.settings.ir_slots ? team.ir[0]?.player ?? null : null;
+  const taxiMoves = useTaxiMoves({ game, team, moves: keyed, send, onDone: (text) => setDone({ text }), isDisabled: isBusy || isStale, canEdit });
 
   useEffect(() => {
     if (movingKey === null) return undefined;
@@ -51,7 +53,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     if (done) statusRef.current?.focus({ preventScroll: true });
   }, [done]);
 
-  const nameOf = (playerId: number) => [...team.results, ...team.ir].find((row) => row.player.id === playerId)?.player.name;
+  const nameOf = (playerId: number) => [...team.results, ...team.ir, ...(team.taxi ?? [])].find((row) => row.player.id === playerId)?.player.name;
 
   const drop = async (playerId: number) => {
     const name = nameOf(playerId);
@@ -94,12 +96,14 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
       const player = team.ir.find((row) => row.player.id === playerId)?.player;
       if (player) void activate(player);
     },
+    taxi: taxiMoves.taxi,
     isDropOnly: isCutdown,
   } : undefined;
 
   return (
     <>
       {team.team.is_user && isCurrent && <ReplayIrBlockedNotice game={game} />}
+      {team.team.is_user && isCurrent && <TaxiBlockedNotice game={game} />}
       {isCurrent && !game.has_injuries && (
         <p className="notice" role="status">
           Injury reports are not loaded for the {game.season} season, so no tags are shown and the IR slot can&apos;t be used.
@@ -130,13 +134,16 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent} irSlots={game.settings.ir_slots} />
+      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent}
+        irSlots={game.settings.ir_slots} taxiSpots={game.settings.taxi ?? 0} />
       <p className="hint">
         {team.played
           ? `Week ${team.week} as it was played, with the real points. A dash means he did not play.${team.bench_recorded ? '' : ` ${BENCH_NOT_SAVED}`}`
           : 'Proj is this week’s pre-game projection; Pts fills in once the week is played.'}
         {isCurrent && !isCutdown && ' A player tagged O, IR or PUP can go on IR, which frees his roster spot.'}
+        {isCurrent && (game.settings.taxi ?? 0) > 0 && ' A rookie or second-year player can go on the taxi squad: it frees his roster spot, but he can’t start from there.'}
       </p>
+      {taxiMoves.drawer}
       {activating && (
         <ReplayDrawer eyebrow="Injured reserve" title={`Activate ${activating.name}`} onClose={() => setActivating(null)}>
           <Chooser target={{ row: { player: activating }, kind: 'activate' }} game={game} roster={team} earlierNoDrop={0} moves={keyed}

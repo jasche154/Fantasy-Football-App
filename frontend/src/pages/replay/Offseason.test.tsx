@@ -32,6 +32,17 @@ describe('draft titles', () => {
     expect(screen.getByText('The order is the same every round.')).toBeInTheDocument();
   });
 
+  it('lists the user\'s picks still to make in a rookie draft, a traded one with the team it came from', async () => {
+    const slot = (overall: number, owner: number, original: number) => ({
+      overall, round: Math.ceil(overall / TEAMS.length), team: teamRef(owner), original_team: teamRef(original) });
+    const board = { ...BOARD, slots: [slot(15, 1, 1), slot(16, USER_TEAM_ID, 2), slot(17, 3, USER_TEAM_ID), slot(20, USER_TEAM_ID, USER_TEAM_ID)] };
+    mockFetch([META_ROUTE, { path: `${GAME_PATH}/draft`, reply: json(board) }]);
+    renderWithProviders(<DraftView {...viewProps({ game: draftSummary({ draft: { kind: 'rookie', rounds: 4, linear: true } }) })} />);
+    const n = TEAMS.length;
+    const label = (overall: number) => `2.${String(overall - n).padStart(2, '0')}`;
+    expect(await screen.findByText(`Your picks: ${label(16)} (via ${teamRef(2).name}), ${label(20)}.`)).toBeInTheDocument();
+  });
+
   it('names a keeper draft', async () => {
     renderDraft({ kind: 'keeper', rounds: 15, linear: false });
     expect(await screen.findByRole('heading', { level: 2, name: 'Keeper draft' })).toBeInTheDocument();

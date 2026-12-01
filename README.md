@@ -1549,6 +1549,37 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   season. **History** (`GET .../history`) lists your place and record in every finished season; the keepers
   screen is `GET/POST .../keepers`. Everything between seasons reads the new season as of before week 1, so it
   shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`).
+- **Trading rookie draft picks** (dynasty, `services/replay_picks.py`): every team owns one pick per round of
+  each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
+  players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
+  `python -m services.replay_picks --fit`: what FantasyFootballCalculator dynasty startup drafts paid, on the
+  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft: the
+  next draft's slot from the standings so far (worst record first; the middle of the round before any game), a
+  later draft's at mid-round and 0.8 times a year further out (a hand-set rule of thumb: no market prices
+  those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
+  CPU out of the race asks more for them.
+- **Trades during the rookie draft**: while it runs you can trade with the CPUs (players and picks, including
+  the draft's own picks not yet made, labelled by round and pick number, "2027 pick 1.03"); the draft room has a
+  **Trades** link and back. A CPU accepts, declines with its reason or counters as in season; CPUs make no offers
+  of their own then, and nobody is cut in such a trade (the cut-down after the draft does that). The draft reads
+  each pick's owner when it comes up, so a pick traded mid-draft moves at once: trade for the pick on the clock
+  and you are on the clock; trade yours away and the CPUs pick on. A CPU's position in the race during the draft
+  is last season's finish. Trades are closed in a startup or keeper draft, while choosing keepers and in the
+  cut-down. After the draft the used season's picks are gone and pending offers lapse. A pick still on the board
+  is worth no more than the rookie it can still become (the k-th pick from now, the k-th best rookie left), and
+  a CPU pays nothing for a throw-in it would cut right after the draft. The window is your picks' doing: if you
+  hold none in a draft the CPUs run it at once, and it ends with your last pick.
+- **How often CPUs deal in picks**: a CPU reaches for a pick only in a seeded 2 of its 5 weeks
+  (`replay_trade_ai.PICK_WEEKS`, set by hand), and only as the race says once it has formed (league week 4):
+  a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when it is out of one. Measured on
+  the test league: about one CPU offer in six carries a pick (three in four before these rules).
+- **Taxi squad** (dynasty, 0-5 spots, `services/replay_taxi.py`): a rookie or second-year player can sit on it,
+  freeing his roster spot; he never starts and counts against no limit, and can be traded (he lands on the
+  receiver's taxi squad when it has room). He stays there over a rollover, except one who is now past his second season: he
+  comes up to the active roster then (yours too: nothing can be activated or dropped during the rookie draft).
+  In season, a taxi player who can no longer sit there blocks his team's adds, claims and trades until it
+  activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
+  your cut-down you can do the same (only the active roster counts), and an activation there needs no drop.
 
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be
