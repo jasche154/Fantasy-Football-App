@@ -71,7 +71,7 @@ def test_a_contender_persona_keeps_its_own_pick_terms_and_never_stacks_the_outlo
 
 
 def test_a_rebuilder_feels_a_lineup_loss_at_half_weight():
-    know = fakes.fake_knowledge(1)
+    know = replace(fakes.fake_knowledge(1), age={})      # no ages: the outlook's age prices stay out of it
     sends = (know.values[0].player_id,)
     plain = tv.tally(know, st.plain("balanced"), sends, (), (), -5.0, 1.0, False)
     rebuild = tv.tally(know, replace(st.plain("balanced"), outlook=ro.REBUILD), sends, (), (), -5.0, 1.0, False)

@@ -27,7 +27,9 @@ def ages(monkeypatch):
 
 
 def dynasty(week: int = 1):
-    return league(week, DYNASTY)
+    """The league with no ages on record (the record alone decides); `aged` gives a test the ages it is about."""
+    state, know = league(week, DYNASTY)
+    return state, replace(know, age={})
 
 
 def aged(state, know, team_id: int, age: int):

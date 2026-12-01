@@ -10,7 +10,7 @@ import pytest
 
 from services import (
     replay_chat, replay_counter, replay_game as rg, replay_personas as rp, replay_picks as picks,
-    replay_state as rs, replay_styles as st, replay_trade_ai as ai, replay_trades as rt, replay_views as views,
+    replay_rebuild, replay_state as rs, replay_styles as st, replay_trade_ai as ai, replay_trades as rt, replay_views as views,
     replay_views_league as league_views,
 )
 from services.replay_pool import SKILL
@@ -168,6 +168,7 @@ def test_accepting_a_cpu_offer_with_picks_moves_them():
 
 def test_a_contender_in_a_playoff_spot_prices_picks_low_and_one_out_of_it_high():
     state, know = dynasty_league()
+    know = replace(know, age={})                         # the record alone: a young roster would hold, not rebuild
     contender = with_persona(state, CPU, "contender")
     winning, losing = results(contender, CPU, [True] * 3), results(contender, CPU, [False] * 9)
 
@@ -233,7 +234,8 @@ def test_cpus_put_picks_in_some_of_their_deals_and_offers():
     carried = [offer for offer in offers if picks.split((*offer.give, *offer.get))[1]]
 
     assert carried and len(carried) < len(offers)
-    assert all(len(picks.split((*o.give, *o.get))[1]) == 1 for o in carried)
+    # one pick in a deal the trade AI builds; a rebuilder's veteran sale pays up to replay_rebuild.MAX_PICKS
+    assert all(len(picks.split((*o.give, *o.get))[1]) <= replay_rebuild.MAX_PICKS for o in carried)
 
 
 # ---------------- no pumping value out of a CPU ----------------
