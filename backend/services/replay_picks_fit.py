@@ -1,0 +1,120 @@
+"""The rookie pick value curve (replay_picks.json): what dynasty startup drafts pay for the rookie taken at each pick.
+
+FantasyFootballCalculator publishes, per season, a 12-team rookie-draft ADP list (meta type "Dynasty Rookie") and a
+dynasty startup ADP list ("Dynasty"); both carry FFC's own `player_id`, so they join exactly. For each season the
+rookie list's k-th player (by rookie ADP) is looked up on the startup list and his startup pick turned into chart
+points (`replay_chart.pick_value`, the curve every trade value is on); a rookie the startup list leaves out is
+priced one pick past its last (a few points: the market drafted him in no startup). The curve is the mean over
+seasons by rookie rank (a season counts for the ranks it lists), made non-increasing (a running minimum: a later
+pick is never worth more). `leave_one_out` refits without each season and scores it on that season's values.
+
+The raw lists are cached in backend/data/cache/ffc_rookie_dynasty.json (git-ignored), so a refit needs no network
+(`--refresh` downloads them again). Run as `python -m services.replay_picks --fit`.
+"""
+import json
+import logging
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from integrations.adp_history import FFC_URL, HistoryClient, HistoryError
+from services.replay_chart import pick_value
+from services.replay_league_size import compact_json
+
+log = logging.getLogger(__name__)
+
+CURVE_PATH = Path(__file__).with_name("replay_picks.json")
+CACHE_PATH = Path(__file__).resolve().parents[1] / "data" / "cache" / "ffc_rookie_dynasty.json"
+FIT_SEASONS = tuple(range(2018, 2026))
+LISTS = {"rookie": "Dynasty Rookie", "dynasty": "Dynasty"}     # FFC path -> the meta type it must answer with
+LEAGUE_TEAMS = 12
+REPORT_PICKS = (1, 6, 12, 24, 36, 48)
+
+
+def _fetch(client: HistoryClient, path: str, season: int) -> list[dict]:
+    payload = client.get_json(f"FFC {path} ADP {season}", FFC_URL.format(format=path),
+                              params={"teams": LEAGUE_TEAMS, "year": season})
+    meta = payload.get("meta") if isinstance(payload, dict) else None
+    if not isinstance(meta, dict) or meta.get("type") != LISTS[path] or not isinstance(payload.get("players"), list):
+        raise HistoryError(f"FFC {path} ADP {season} is not a {LISTS[path]} list.")
+    return [{"player_id": int(row["player_id"]), "adp": float(row["adp"])} for row in payload["players"]
+            if isinstance(row, dict) and row.get("player_id") is not None and row.get("adp") is not None]
+
+
+def lists(seasons: Sequence[int], refresh: bool = False) -> dict[str, dict[str, list[dict]]]:
+    """{"rookie" | "dynasty": {season: [{player_id, adp}]}}, from the cache, downloading what it lacks."""
+    cached = {} if refresh or not CACHE_PATH.exists() else json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+    found = {path: dict(cached.get(path, {})) for path in LISTS}
+    missing = [(path, s) for path in LISTS for s in seasons if str(s) not in found[path]]
+    if missing:
+        client = HistoryClient()
+        try:
+            for path, season in missing:
+                found[path][str(season)] = _fetch(client, path, season)
+        finally:
+            client.close()
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_text(json.dumps(found), encoding="utf-8")
+    return found
+
+
+def season_values(rookies: Sequence[Mapping], startup: Sequence[Mapping]) -> list[float]:
+    """Chart points of the rookie list's players in rookie ADP order, priced at their startup ADP."""
+    picks = {row["player_id"]: row["adp"] for row in startup}
+    past_last = max(picks.values(), default=0.0) + 1.0
+    ordered = sorted(rookies, key=lambda row: (row["adp"], row["player_id"]))
+    return [pick_value(picks.get(row["player_id"], past_last)) for row in ordered]
+
+
+def curve(per_season: Sequence[Sequence[float]]) -> list[float]:
+    """The mean by rookie rank over the seasons that list it, made non-increasing by isotonic regression (pool
+    adjacent violators, each rank weighted by the seasons that list it)."""
+    blocks: list[list[float]] = []                       # [mean, weight, ranks pooled]
+    for k in range(max(map(len, per_season), default=0)):
+        listed = [values[k] for values in per_season if len(values) > k]
+        blocks.append([sum(listed) / len(listed), float(len(listed)), 1.0])
+        while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
+            (m1, w1, n1), (m2, w2, n2) = blocks.pop(-2), blocks.pop()
+            blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
+    return [mean for mean, _, count in blocks for _ in range(int(count))]
+
+
+def at(points: Sequence[float], pick: float) -> float:
+    """The curve at a (fractional, 1-based) rookie pick: linear between ranks, the last value past the end."""
+    if not points:
+        return 0.0
+    x = min(max(pick, 1.0), float(len(points))) - 1.0
+    low = int(x)
+    high = min(low + 1, len(points) - 1)
+    return points[low] + (x - low) * (points[high] - points[low])
+
+
+def leave_one_out(per_season: Mapping[int, Sequence[float]]) -> dict[int, float]:
+    """{season: RMSE (chart points) of the curve fitted without it, on its own values}."""
+    errors = {}
+    for season, values in per_season.items():
+        fitted = curve([v for s, v in per_season.items() if s != season])
+        errors[season] = math.sqrt(sum((at(fitted, k) - v) ** 2 for k, v in enumerate(values, start=1)) / len(values))
+    return errors
+
+
+def fit(seasons: Sequence[int] = FIT_SEASONS, refresh: bool = False) -> dict:
+    raw = lists(seasons, refresh)
+    per_season = {s: season_values(raw["rookie"][str(s)], raw["dynasty"][str(s)]) for s in seasons
+                  if raw["rookie"].get(str(s)) and raw["dynasty"].get(str(s))}
+    if not per_season:
+        raise ValueError("No season has both FFC's rookie and dynasty lists: nothing written.")
+    errors = leave_one_out(per_season)
+    return {"seasons": sorted(per_season), "teams": LEAGUE_TEAMS,
+            "leave_one_out_rmse": {str(s): round(e, 1) for s, e in sorted(errors.items())},
+            "curve": [round(v, 1) for v in curve(list(per_season.values()))]}
+
+
+def main(refresh: bool = False) -> None:
+    found = fit(refresh=refresh)
+    CURVE_PATH.write_text(compact_json(found), encoding="utf-8")
+    points = found["curve"]
+    log.info("Wrote %s from seasons %s", CURVE_PATH.name, found["seasons"])
+    log.info("Pick values: %s", {k: round(at(points, k), 1) for k in REPORT_PICKS})
+    errors = found["leave_one_out_rmse"]
+    log.info("Leave-one-season-out RMSE: %s (mean %.1f)", errors, sum(errors.values()) / len(errors))

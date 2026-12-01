@@ -376,7 +376,7 @@ def test_responses_have_the_documented_keys(story):
     assert set(final["players"]["results"][0]) == WIRE_ROW and final["players"]["week"] == 16
     assert set(final["claims"]) == {"phase", "can_claim", "priority", "waiver_order", "results", "faab"}
     assert final["claims"]["faab"] is None                     # a "wednesday" league
-    assert set(final["trades"]) == {"open", "deadline_week", "max_players", "offers", "results", "shops"}
+    assert set(final["trades"]) == {"open", "deadline_week", "max_players", "offers", "results", "shops", "picks"}
     assert set(final["draft"]["picks"][0]) == {"overall", "round", "team", "player"}
 
 

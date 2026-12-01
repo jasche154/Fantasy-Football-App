@@ -232,6 +232,26 @@ export interface ReplayPricedPlayer {
   note?: string | null;
 }
 
+/** A rookie draft pick (dynasty leagues only). Its id is negative and goes in a trade body's give / get beside player ids. */
+export interface ReplayPickRef {
+  id: number;
+  season: number;
+  round: number;
+  /** The team whose standings place the pick. */
+  original_team: ReplayTeamRef;
+  /** The team that can trade it now. */
+  owner: ReplayTeamRef;
+  /** "2027 round 1 (CPU 9)", "2027 round 1 (via CPU 9)" once traded. */
+  label: string;
+  /** On the 0-1000 trade chart. */
+  value: number;
+}
+
+export interface ReplayPricedPick {
+  pick: ReplayPickRef;
+  value: number;
+}
+
 export type ReplayFairLabel = 'fair' | 'slight_win' | 'big_win' | 'slight_loss' | 'big_loss';
 
 /** A trade judged from the user's side: "give" is always what the USER sends. */
@@ -253,6 +273,9 @@ export interface ReplayVerdict {
   suggestion: string | null;
   /** The best-player premium in the totals: above 0 it is in what you get, below 0 in what you give. */
   premium?: number;
+  /** Rookie draft picks in the deal (dynasty leagues), priced like the players. */
+  give_picks?: ReplayPricedPick[];
+  get_picks?: ReplayPricedPick[];
 }
 
 /** Usage averaged over `games` games: snap_pct 0-100, targets and carries per game, target_share a 0-1 fraction. */

@@ -15,7 +15,8 @@ counters at most once a week.
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
-from services import replay_personas, replay_state as rs, replay_trade_ai, replay_trades as rt, replay_values as rv
+from services import (replay_personas, replay_picks, replay_state as rs, replay_trade_ai, replay_trades as rt,
+                      replay_values as rv)
 from services.replay_state import Offer, Settings, State, Team
 from services.replay_values import Knowledge
 
@@ -27,11 +28,13 @@ def _candidates(state: State, know: Knowledge, owner: Team, give: tuple[int, ...
     user = rs.user_team(state)
     if len(give) < rt.MAX_PLAYERS_PER_SIDE:
         yield from ((give + (pid,), get) for pid in user.roster if pid not in give)
+    asked_players = replay_picks.players(get)        # a rookie pick (dynasty) has no lesser swap, only the drop
     for asked in get:
-        wanted = know.by_id[asked]
-        yield from ((give, tuple(pid if p == asked else p for p in get)) for pid in rs.held(owner)
-                    if pid not in get and know.by_id[pid].position == wanted.position
-                    and know.by_id[pid].chart < wanted.chart)
+        if asked in asked_players:
+            wanted = know.by_id[asked]
+            yield from ((give, tuple(pid if p == asked else p for p in get)) for pid in rs.held(owner)
+                        if pid not in get and know.by_id[pid].position == wanted.position
+                        and know.by_id[pid].chart < wanted.chart)
         if len(get) > 1:
             yield give, tuple(p for p in get if p != asked)
 

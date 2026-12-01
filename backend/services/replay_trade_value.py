@@ -26,6 +26,9 @@ guard on neutral chart values, with the same depth discount, whatever the person
 Just picked up (`fresh`, from `replay_state.pickups`): a player his team added this week and worth
 under PICKUP_CHART_MAX counts PICKUP_SHARE of his value everywhere a trade is priced (both sides, the guard, the
 premium and the user's verdict), so a free-agent pickup can't be flipped for value the week he arrives.
+Rookie draft picks (dynasty, replay_picks) are value on a side: `picks_out` / `picks_in` are their chart values,
+priced by `replay_styles.pick_price` for its Mind; they count as pieces in the depth discount and in `out`, and have no
+lineup effect, roster spot, premium or position.
 Pure: takes a Knowledge and the players, no state.
 """
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -98,13 +101,14 @@ def depth_counted(worth: Sequence[float], sent: Sequence[float]) -> float:
 def tally(know: Knowledge, persona: str | Mind, sends: Sequence[int], kept: Sequence[int], drops: Sequence[int],
           gain_per_week: float, multiple: float, to_user: bool, hype: float = 1.0,
           markdown: Mapping[int, float] | None = None, just_added: Collection[int] = (),
-          offered: bool = False, attach: bool = True, floor: bool = True) -> Tally:
+          offered: bool = False, attach: bool = True, floor: bool = True,
+          picks_out: Sequence[float] = (), picks_in: Sequence[float] = ()) -> Tally:
     """The CPU sends `sends`, keeps `kept` of what it receives and cuts `drops` (its own players).
     `persona`: its Mind (replay_styles.mind_for), or a persona name priced with `hype` and no state.
     `markdown`: {player id: discount} it is shopping to the user (only applied when `to_user`); `just_added`:
     players who count PICKUP_SHARE (`fresh`); `offered`: its own offer to the user (no shark margin); `attach`
     False leaves out its "high on" mark-ups (replay_trade_reasons asks whether they alone sank a deal), `floor`
-    False its OUT_SELL_SHARE floor (likewise)."""
+    False its OUT_SELL_SHARE floor (likewise). `picks_out` / `picks_in`: chart values of the picks it sends and gets."""
     mind = persona if isinstance(persona, Mind) else replay_styles.plain(persona, hype)
     cut = (markdown or {}) if to_user else {}
 
@@ -119,16 +123,19 @@ def tally(know: Knowledge, persona: str | Mind, sends: Sequence[int], kept: Sequ
 
     kept_worth = {pid: private(pid) for pid in kept}
     own_cut = sum(private(pid, True, attach) for pid in drops)
-    received = depth_counted(list(kept_worth.values()), [private(pid, True, attach) for pid in sends]) - own_cut
+    pick_out = [replay_styles.pick_price(mind, v) for v in picks_out]
+    pick_in = [replay_styles.pick_price(mind, v) for v in picks_in]
+    received = depth_counted([*kept_worth.values(), *pick_in],
+                             [*(private(pid, True, attach) for pid in sends), *pick_out]) - own_cut
     bonus = premium(know, mind.persona, sends, kept, just_added)
     spot = SPOT_VALUE * max(0, len(sends) - len(kept))
-    cap = LINEUP_CAP * sum(sell(pid, attach=attach) for pid in sends)    # undiscounted: a shop moves his price by its discount only
+    cap = LINEUP_CAP * (sum(sell(pid, attach=attach) for pid in sends) + sum(pick_out))    # undiscounted: a shop moves his price by its discount only
     lineup = min(max(LINEUP_PER_WEEK * gain_per_week, -cap), cap)
     if lineup < 0 and any(pid in cut for pid in sends):
         lineup = 0.0                   # he chose to shop him: losing him from the lineup is no cost to him
     weight = LINEUP_WEIGHT if lineup > 0 else LINEUP_LOSS_WEIGHT
 
-    sent = sum(sell(pid, cut.get(pid, 0.0), attach) for pid in sends)
+    sent = sum(sell(pid, cut.get(pid, 0.0), attach) for pid in sends) + sum(pick_out)
     out = sent + max(0.0, -bonus)
     room = max(0.0, replay_styles.NEED_CAP * out - max(0.0, weight * lineup))
     sent_worth = {pid: private(pid, True, attach) for pid in sends}
@@ -141,11 +148,10 @@ def tally(know: Knowledge, persona: str | Mind, sends: Sequence[int], kept: Sequ
 
 
 def market_ok(know: Knowledge, sends: Sequence[int], kept: Sequence[int], drops: Sequence[int],
-              just_added: Collection[int] = ()) -> bool:
-    """The anti-stupid guard: on neutral chart values it gets back at least MARKET_GUARD of what it sends."""
-    def worth(ids: Sequence[int]) -> list[float]:
-        return [chart(know, pid, just_added) for pid in ids]
-
-    got = depth_counted(worth(kept), worth(sends)) - sum(worth(drops))
-    return got >= MARKET_GUARD * sum(worth(sends))
-
+              just_added: Collection[int] = (), picks_out: Sequence[float] = (),
+              picks_in: Sequence[float] = ()) -> bool:
+    """The anti-stupid guard: on neutral chart values (picks at theirs) it gets back at least MARKET_GUARD of what
+    it sends."""
+    sent = [*(chart(know, pid, just_added) for pid in sends), *picks_out]
+    got = depth_counted([*(chart(know, pid, just_added) for pid in kept), *picks_in], sent)
+    return got - sum(chart(know, pid, just_added) for pid in drops) >= MARKET_GUARD * sum(sent)

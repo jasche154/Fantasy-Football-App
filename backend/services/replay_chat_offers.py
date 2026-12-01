@@ -10,11 +10,13 @@ turns the user's proposal down (`decline_reply`). Re-exported by replay_chat; li
   definition the trade value uses too); else a plain value pitch.
 - `decline_reply`: the line for `Verdict.decline` (replay_trades.DECLINE_KINDS), posted to the user and stored on
   the declined Offer (`Offer.reply`), so the trade history shows it. Neither shows in the league chat feed.
-Feelings are read with the persona his prices follow now (`replay_personas.now`). Pure.
+Feelings are read with the persona his prices follow now (`replay_personas.now`). A rookie pick in an offer
+(dynasty, replay_picks) has no feelings, position or form: the reasons read its players only, and a line about an
+offer or a decline that names no player names the pick it asks for or was asked for (`_pick_named`). Pure.
 """
 from dataclasses import replace
 
-from services import replay_fans, replay_mood, replay_personas, replay_state as rs, replay_styles, replay_trades
+from services import replay_fans, replay_mood, replay_personas, replay_picks, replay_state as rs, replay_styles, replay_trades
 from services.replay_chat import PROMISE, post
 from services.replay_mood import might_be_hurt
 from services.replay_pool import SeasonData
@@ -37,29 +39,38 @@ def _offer_kind(state: State, settings: Settings, know: Knowledge, played: Seaso
     cpu = rs.team(state, offer.from_team)
     persona = replay_personas.now(state, cpu)
     shopped = rs.markdowns(state, cpu.id)
-    worried = [pid for pid in offer.give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
+    give, get = replay_picks.players(offer.give), replay_picks.players(offer.get)
+    worried = [pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
         (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype)) and felt.kind == "worried"
         and not might_be_hurt(know, played, pid, state.week - 1)))]
     if worried:     # the player he is shopping first, so the offer names the one his shop message did
         return "offer_worried", min(worried, key=lambda pid: pid not in shopped)
+    if not get:                                   # he asks for picks only: a plain value pitch, naming the pick
+        return "offer_value", None
     if offer.counter_to is not None:
         answered = next((o for o in state.offers if o.id == offer.counter_to), None)
         haggled = cpu.persona == "haggler" and answered is not None and answered.from_team == cpu.id
-        return ("offer_haggle_counter", best_of(know, offer.get)) if haggled else ("offer_counter", None)
+        return ("offer_haggle_counter", best_of(know, get)) if haggled else ("offer_counter", None)
     if cpu.persona == "haggler":
-        return "offer_haggle", best_of(know, offer.get)
-    loved = [pid for pid in offer.get if (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype))
+        return "offer_haggle", best_of(know, get)
+    loved = [pid for pid in get if (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype))
              and felt.kind == "high"]
     if loved:
         return "offer_high", loved[0]
-    cheap = [pid for pid in offer.get if buying_low(know.by_id[pid])]
+    cheap = [pid for pid in get if buying_low(know.by_id[pid])]
     if cheap:
         return "offer_buy_low", best_of(know, tuple(cheap))
     needs = replay_styles.position_needs(state, settings, know)[cpu.id][0]
-    wanted = [pid for pid in offer.get if know.by_id[pid].position in needs]
+    wanted = [pid for pid in get if know.by_id[pid].position in needs]
     if wanted:
         return "offer_need", best_of(know, tuple(wanted))
-    return "offer_value", best_of(know, offer.get)
+    return "offer_value", best_of(know, get)
+
+
+def _pick_named(state: State, ids: tuple[int, ...]) -> str:
+    """The label of the first pick among `ids` ("" when none): what a line names when it names no player."""
+    picks = replay_picks.split(ids)[1]
+    return replay_picks.label(state, picks[0]) if picks else ""
 
 
 def label_offers(state: State, know: Knowledge, seed: int, played: SeasonData, settings: Settings) -> State:
@@ -77,7 +88,7 @@ def label_offers(state: State, know: Knowledge, seed: int, played: SeasonData, s
         except ValueError:
             honest = PROMISE
         named = know.by_id[pid] if pid is not None else None
-        values = {"me": cpu.name, "you": user.name, "player": named.name if named else "",
+        values = {"me": cpu.name, "you": user.name, "player": named.name if named else _pick_named(state, offer.get),
                   "position": named.position if named else ""}
         posted = post(state, cpu, kind, values, seed, to_team=user.id, player_ids=() if pid is None else (pid,),
                       avoid=honest)
@@ -96,7 +107,8 @@ def decline_reply(state: State, know: Knowledge, seed: int, offer_id: int, verdi
         return state
     cpu, user = rs.team(state, offer.to_team), rs.user_team(state)
     pid = verdict.decline_player
-    values = {"me": cpu.name, "you": user.name, "player": know.by_id[pid].name if pid is not None else "",
+    values = {"me": cpu.name, "you": user.name,
+              "player": know.by_id[pid].name if pid is not None else _pick_named(state, offer.get),
               "position": verdict.decline_position or "",
               "team": replay_fans.nickname(replay_fans.rival(cpu))}
     posted = post(state, cpu, verdict.decline, values, seed, to_team=user.id, player_ids=() if pid is None else (pid,))

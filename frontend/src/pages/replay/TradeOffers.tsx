@@ -3,7 +3,7 @@ import { errorMessage } from '../../api/client';
 import { evaluateReplayTrade, respondReplayOffer } from '../../api/replay';
 import type { ReplayPendingOffer, ReplayRosterRow, ReplaySummary } from '../../api/types';
 import { useAsync } from '../../hooks/useAsync';
-import { DropPicker, overLimit, playerIds, TradeSide, TradeVerdictView, type TradeActions } from './TradeParts';
+import { DropPicker, overLimit, pickIds, playerIds, TradeSide, TradeVerdictView, type TradeActions } from './TradeParts';
 
 function sameIds(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((id) => b.includes(id));
@@ -39,7 +39,9 @@ function OfferCard({ game, version, offer, roster, isOpen, actions, openPlayer, 
   // The list can't price an offer that needs drops: ask once the user has chosen them.
   const priced = useAsync(
     over > 0 && hasDrops
-      ? (signal) => evaluateReplayTrade(game.id, { to_team: offer.from_team.team_id, give: sends, get: receives, drops }, signal)
+      ? (signal) => evaluateReplayTrade(game.id, {
+        to_team: offer.from_team.team_id, give: [...sends, ...pickIds(offer.get_picks)], get: [...receives, ...pickIds(offer.give_picks)], drops,
+      }, signal)
       : null,
     [game.id, offer.id, drops.join(','), over, version],
   );
@@ -72,8 +74,10 @@ function OfferCard({ game, version, offer, roster, isOpen, actions, openPlayer, 
         </blockquote>
       )}
       <div className="replay-trade__sides">
-        <TradeSide title="You give" players={verdict?.give ?? offer.get.map((player) => ({ player }))} onOpen={openPlayer} />
-        <TradeSide title="You get" players={verdict?.get ?? offer.give.map((player) => ({ player }))} onOpen={openPlayer} />
+        <TradeSide title="You give" players={verdict?.give ?? offer.get.map((player) => ({ player }))}
+          picks={verdict?.give_picks ?? (offer.get_picks ?? []).map((pick) => ({ pick }))} onOpen={openPlayer} />
+        <TradeSide title="You get" players={verdict?.get ?? offer.give.map((player) => ({ player }))}
+          picks={verdict?.get_picks ?? (offer.give_picks ?? []).map((pick) => ({ pick }))} onOpen={openPlayer} />
       </div>
       {offer.note && <p className="notice">{offer.note}</p>}
       {over > 0 && <DropPicker rows={spare} count={over} value={drops} onChange={setPicked} />}

@@ -323,6 +323,8 @@ class State(_Record):
                                               # at the rollover (replay_offseason.with_carried puts them back)
     kept: tuple[int, ...] = ()                # keeper leagues: the players kept into this season (each further year
                                               # kept costs a round earlier)
+    pick_owners: Mapping[str, int] = field(default_factory=dict, hash=False)  # dynasty: "{season}:{round}:{team}" ->
+                                              # the rookie pick's owner now, only picks that moved (replay_picks)
 
 
 # ---------------- JSON ----------------

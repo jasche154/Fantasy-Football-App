@@ -72,7 +72,7 @@ Shared pieces
   Page       {total, limit, offset, results: [...]}
   Verdict    {accepted, reasons: string[], fair_label, value_give, value_get, percent, your_gain, their_gain,
               give: [{player: PlayerRef, value}], get: [same], your_drops: PlayerRef[], their_drops: PlayerRef[],
-              suggestion: string | null}
+              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same]}
       value_give / value_get and each player's value are chart numbers (1 decimal); the UI shows them as whole
       numbers, rounded half up like PlayerRow.value (`whole`), so a player reads the same on every screen.
       "give" is always what the USER sends. percent: (get - give) / the larger, a fraction; above 0 the
@@ -187,11 +187,17 @@ GET  .../claims                   {phase, can_claim, priority, waiver_order: Tea
       bid: the claim's whole-dollar bid (0 outside FAAB). faab: null unless waiver_mode is faab; left is the
       user's budget left, teams every team's (current waiver order). Other teams' pending bids are never shown.
 GET  .../trades                   {open, deadline_week, max_players, offers: [Offer + {verdict, note}],
-                                   results: Offer[], shops: [{team: TeamRef, player: PlayerRef, message}]}
+                                   results: Offer[], shops: [{team: TeamRef, player: PlayerRef, message}],
+                                   picks: PickRef[]}
       open          Summary.trades_open
       Offer {id, week, status: pending | accepted | declined | expired | countered, from_team: TeamRef,
              to_team: TeamRef, give: PlayerRef[] (what from_team sends), get: PlayerRef[], counter_to: id | null,
-             message: string | null, reply: string | null}
+             message: string | null, reply: string | null, give_picks: PickRef[], get_picks: PickRef[]}
+      PickRef {id, season, round, original_team: TeamRef, owner: TeamRef, label, value}: a rookie draft pick
+                    (dynasty leagues only, services/replay_picks.py). Its id is negative and goes in a trade body's
+                    give / get beside player ids; give / get above list players only, give_picks / get_picks the
+                    picks. picks: every team's tradeable picks now (owner = the team that can trade it); [] outside
+                    dynasty leagues, where a pick id in a request is a 422.
       counter_to    the offer this one answers (a counter), else null
       message       a CPU offer's one line to the user in his voice (why he offers it); null otherwise
       reply         the CPU's one line when it turned the user's proposal down (POST trades/propose returns it too
