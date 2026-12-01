@@ -29,7 +29,7 @@ from database.models import ReplayLeague, ReplaySeasonData
 from database.models.base import utc_now
 from services import replay_adp_format, replay_scoring
 from services.replay_scoring import ScoringRules
-from services.replay_slots import SLOTS, STANDARD as DEFAULT_STARTERS  # noqa: F401 (re-exported)
+from services.replay_slots import DYNASTY_BENCH_MAX, SLOTS, STANDARD as DEFAULT_STARTERS  # noqa: F401 (re-exported)
 from services.scoring import POINTS_PER_RECEPTION
 
 WAIVER_MODES = ("wednesday", "faab", "none")
@@ -146,6 +146,8 @@ def _validate(s: Settings) -> None:
          f"Playoff teams must be between {PLAYOFF_TEAMS_RANGE[0]} and {min(PLAYOFF_TEAMS_RANGE[1], s.teams)}."),
         (not unknown, f"Unknown lineup slots {unknown}. Valid: {list(SLOTS)}"),
         (s.bench >= 0 and min(s.starters.values(), default=0) >= 0, "Starter and bench counts can't be negative."),
+        # a league's own bound by mode (replay_slots.bench_max) is the create body's: engine tests use other benches
+        (s.bench <= DYNASTY_BENCH_MAX, f"A league has at most {DYNASTY_BENCH_MAX} bench spots."),
         (s.scoring_rules is None or not replay_scoring.problem(s.scoring_rules),
          s.scoring_rules and replay_scoring.problem(s.scoring_rules)),
         (s.adp_format in replay_adp_format.FORMATS,
@@ -271,8 +273,27 @@ class Chat(_Record):                          # one line in the league chat (rep
 
 
 @dataclass(frozen=True)
+class Standing(_Record):                      # one team's line in a finished season (replay_offseason.summary)
+    team_id: int
+    place: int                                # final place, 1 = champion
+    wins: int
+    losses: int
+    ties: int
+    points_for: float
+
+
+@dataclass(frozen=True)
+class SeasonSummary(_Record):                 # a finished season of a dynasty or keeper league
+    season: int
+    champion: int | None
+    standings: tuple[Standing, ...]           # by place
+
+
+@dataclass(frozen=True)
 class State(_Record):
-    phase: str                                # "draft" | "waivers" | "open" | "complete"
+    phase: str                                # "draft" | "waivers" | "open" | "complete", and between seasons of a
+                                              # dynasty or keeper league "keepers" (choosing) or "cutdown" (the user
+                                              # is over the roster limit after the rookie draft)
     week: int                                 # the next (real NFL) week to be played; draft_week() during the draft
     teams: tuple[Team, ...]
     draft_order: tuple[int, ...]              # team ids in round-1 order (snake reverses on even rounds)
@@ -292,6 +313,16 @@ class State(_Record):
     counter_searched: Mapping[int, int] = field(default_factory=dict, hash=False)  # CPU id -> week it last looked
     shops: tuple[Shop, ...] = ()              # players CPUs are shopping to the user (replay_mood); old saves: none
     chat: tuple[Chat, ...] = ()               # the league chat, oldest first (replay_chat); old saves: empty
+    draft_kind: str = "startup"               # the draft running or last held: "startup" | "rookie" | "keeper"
+    slots: tuple[tuple[int, int], ...] = ()   # every pick of the current draft as (round, team id); () = the
+                                              # snake over settings.rounds (a startup draft, old saves)
+    history: tuple[SeasonSummary, ...] = ()   # finished seasons, oldest first (dynasty and keeper leagues)
+    draft_round: Mapping[int, int] = field(default_factory=dict, hash=False)   # keeper leagues: player -> the round
+                                              # he was last drafted or kept in; none = a pickup (the last round)
+    carried: tuple[tuple[int, str, str], ...] = ()   # (id, name, position) of held players this season's pool lacked
+                                              # at the rollover (replay_offseason.with_carried puts them back)
+    kept: tuple[int, ...] = ()                # keeper leagues: the players kept into this season (each further year
+                                              # kept costs a round earlier)
 
 
 # ---------------- JSON ----------------
@@ -372,6 +403,15 @@ def _word(value: int | str) -> int:
     return zlib.crc32((f"s:{value}" if isinstance(value, str) else f"i:{int(value)}").encode())
 
 
+def season_seed(seed: int, settings: Settings, state: State) -> int:
+    """The seed a season of the league plays on: the game's own for its first season (every redraft league), a
+    stable draw from it for each later one, so a dynasty's schedules and draws differ from year to year."""
+    first = state.history[0].season if state.history else settings.season
+    if settings.season == first:
+        return seed
+    return int(rng(seed, "season", settings.season - first).integers(2 ** 31 - 1))
+
+
 def rng(seed: int, *stream: int | str) -> np.random.Generator:
     """The generator for one decision, e.g. rng(seed, "draft", pick): same inputs, same numbers, in any process."""
     return np.random.default_rng([_word(part) for part in (seed, *stream)])
@@ -394,7 +434,8 @@ def user_team(state: State) -> Team:
 
 
 def held(team: Team) -> tuple[int, ...]:
-    """Everyone the team owns: its active roster, then its IR, then its taxi squad."""
+    """Everyone the team owns: its active roster, then its IR, then its taxi squad. Walk a team's players
+    through this."""
     return (*team.roster, *team.ir, *team.taxi)
 
 
@@ -494,6 +535,8 @@ def release(state: State, settings: Settings, team_id: int, player_id: int, name
                       taxi=tuple(pid for pid in owner.taxi if pid != player_id))
     dropped = expire_offers(replace(with_team(state, smaller), locked=(*(p for p in state.locked if p != player_id),
                                                                        player_id)), (player_id,))
+    if player_id in state.draft_round:          # a keeper league: whoever picks him up keeps him at the last round
+        dropped = replace(dropped, draft_round={k: v for k, v in state.draft_round.items() if k != player_id})
     if not log:
         return dropped
     return add_event(dropped, "drop", team_id, f"{owner.name} dropped {name or 'a player'}", (player_id,))

@@ -23,7 +23,8 @@ Ids = Field(default_factory=list, max_length=MAX_LISTED)
 
 
 class AtWeek(BaseModel):
-    week: int | None = Field(None, ge=1, le=MAX_WEEK)       # the week the page is showing: 409 when the league moved on
+    # the week the page is showing: 409 when the league moved on (0: between seasons, a cut-down's drops)
+    week: int | None = Field(None, ge=0, le=MAX_WEEK)
 
 
 class PickBody(AtWeek):

@@ -175,7 +175,7 @@ def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: 
           used: frozenset[int] = frozenset(), just_added: frozenset[int] = frozenset(),
           offered: bool = False, counter: bool = False,
           needs: replay_styles.Needs | None = None) -> _Side:
-    after, ir = _landing(team, other, sends, receives, settings.taxi)
+    after, ir = _landing(team, other, sends, receives, settings.ir_slots, settings.taxi)
     if team.is_user:
         cut = _user_drops(team, settings, after, drops)
     elif drops:
@@ -233,7 +233,8 @@ def _suggestion(state: State, settings: Settings, know: Knowledge, mine: _Side, 
     if len(mine.sends) >= MAX_PLAYERS_PER_SIDE:
         return _points_text(missing)
     def worth(receives: tuple[int, ...]) -> float:  # what they count receiving these for, net of cuts, spots freed
-        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.taxi)   # as _side lands it
+        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.ir_slots,
+                             settings.taxi)                     # as _side lands it
         drops = _cpu_drops(settings, know, after, ir, rs.counted(theirs.team)) or ()
         kept = [worth_of(pid) for pid in receives if pid not in drops]
         return (tv.depth_counted(kept, sent_charts) + tv.SPOT_VALUE * max(0, len(theirs.sends) - len(kept))
@@ -316,7 +317,7 @@ def _apply(state: State, settings: Settings, know: Knowledge, from_team: int, to
     other pending offer naming a player who moved "expired", event, forced drops."""
     sender, receiver = rs.team(state, from_team), rs.team(state, to_team)
     for team, other, sends, receives in ((sender, receiver, give, get), (receiver, sender, get, give)):
-        roster, ir = _landing(team, other, sends, receives, settings.taxi)
+        roster, ir = _landing(team, other, sends, receives, settings.ir_slots, settings.taxi)
         taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
         state = rs.with_team(state, replace(team, roster=roster, ir=ir, taxi=taxi))
     state = replace(state, traded={**state.traded, **dict.fromkeys((*give, *get), state.week)})

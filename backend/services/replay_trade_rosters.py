@@ -18,14 +18,15 @@ def positions(know: Knowledge, player_ids: Sequence[int]) -> list[str]:
 
 
 def landing(team: Team, other: Team, sends: tuple[int, ...], receives: tuple[int, ...],
-            taxi_slots: int = 0) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """(active roster, IR) after the deal, before drops: a player from `other`'s IR slot takes a free IR slot, one
-    from its taxi squad an open taxi spot (`taxi_landing`, not in either)."""
+            slots: int = replay_ir.IR_SLOTS, taxi_slots: int = 0) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """(active roster, IR) after the deal, before drops: a player from `other`'s IR slot takes a free IR slot
+    (`slots`: the league's Settings.ir_slots), one from its taxi squad an open taxi spot (`taxi_landing`, not in
+    either)."""
     roster = [pid for pid in team.roster if pid not in sends]
     ir = [pid for pid in team.ir if pid not in sends]
     taxi = taxi_landing(team, other, sends, receives, taxi_slots)
     for pid in (pid for pid in receives if pid not in taxi):
-        (ir if pid in other.ir and len(ir) < replay_ir.IR_SLOTS else roster).append(pid)
+        (ir if pid in other.ir and len(ir) < slots else roster).append(pid)
     return tuple(roster), tuple(ir)
 
 

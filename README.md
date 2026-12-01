@@ -1512,6 +1512,44 @@ and the API sends no result of an unplayed week. The look ("Game Night", `styles
   `replay_views_players.py` (the players list and player card; `replay_views_league` re-exports them).
   Bad `sort`, `dir`, `stats` or `stat_week` values on the players endpoint answer 422.
 
+### Dynasty and keeper leagues (Replay League)
+A Replay league is one season (**redraft**, the default) or a league that goes on from season to season:
+
+- **Dynasty**: a startup draft in any season, then every player is kept for good. Benches go up to 18 spots
+  (27-man rosters; other leagues stop at 10), and each team has 1-3 IR spots (a setting of every league,
+  default 1). Each year a **rookie draft** follows: linear (the same order every round), 3-5 rounds (default 4),
+  rookies only (`SeasonData.experience` 0: a player in his first NFL season, a preseason fact), the board ranked
+  by that year's rookie-draft ADP. Its order comes from last season's final places: the teams that missed the
+  playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
+  next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
+  season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by rookie ADP
+  with its usual draft noise and position taste, and no roster-building rules. Rosters may run over the limit
+  during it; afterwards every CPU **cuts down** at once (lowest chart value first, never a player it needs to
+  field a lineup), and if you are over the limit the league waits in a **cut** step (Drop on your roster) until
+  you are within it, then week 1 starts.
+- **Keeper**: each team keeps 1-6 players (a setting, default 3); everyone else goes back into the pool (no
+  waivers) and a full snake draft follows, without each team's keeper rounds, worst team first by last season's
+  places. A keeper's **cost**: **free** (a team's keepers take its first rounds, in the order chosen) or **round**
+  (the round he was drafted in, one round earlier for each further year he is kept; a player picked up off
+  waivers costs the last round; two keepers of one team at the same round: the second costs the round before,
+  and a clash at round 1 takes the earliest free round after it). A CPU keeps the players worth most over what
+  their cost round usually buys (the chart value of that round's middle pick in the pool now), only while that
+  is positive, and never a set that leaves too few picks to fill its lineup (yours are checked the same way).
+- **What carries over** (`services/replay_offseason.py`): teams, names, rosters and CPU personalities. IR
+  players come back to the roster. Results, the schedule, offers, claims, waivers, the chat, shops, trade locks
+  and FAAB start fresh; each season has its own schedule and draws (`replay_state.season_seed`). A player you
+  hold whom the new season's player pool lacks (retired, or on no list before week 1) stays on the roster, listed
+  with no ADP and a 0.0 week-1 projection, whether or not he plays later.
+- **Between seasons**: when a dynasty or keeper season ends, **Start the &lt;season&gt; offseason**
+  (`POST /api/replay/games/{id}/next-season`) moves the league on: a past season replays (it must be prepared:
+  503 until it is), the live season is built and frozen as a new live league's is (real through its last final
+  week, simulated after; it can refresh like any live league), the future season is simulated whole, and the
+  season after that is not there yet ("has not been played or simulated yet": the league pauses until it is).
+  A league that jumped in mid-season plays full seasons afterwards; a live-only league stays one only on a live
+  season. **History** (`GET .../history`) lists your place and record in every finished season; the keepers
+  screen is `GET/POST .../keepers`. Everything between seasons reads the new season as of before week 1, so it
+  shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`).
+
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be
 played on two seasons that have not happened yet, or not all of it: the **live** season (the one in
@@ -2249,8 +2287,12 @@ League parameters accepted by every valuation endpoint: `scoring=ppr|half|std`,
 | GET | `/api/replay/seasons` | Which past seasons can be replayed (readiness per season, with its `last_week`), the simulated ones (`simulated`: the live and future season, `through`, `ready`, `can_start_now`, `reason`) and the running data import |
 | POST | `/api/replay/seasons/{season}/prepare?force=` | Import that season's results, ADP, pre-game projections and injury tags in the background |
 | GET | `/api/replay/games` | Saved replay leagues, most recently played first |
-| POST | `/api/replay/games` | Body `{"season": 2019, "teams": 12, "scoring": "half", "draft_slot": 6, "waiver_mode": "wednesday", "difficulty": "normal", "playoff_end_week": 17, "playoff_teams": 6, "name": "...", "seed": 1}` (only `season` is required; it may be `"random"`; teams 4/6/8/10/12/14/16; `playoff_end_week` 16/17/18 (default 17; 422 when the season is shorter; a random season is drawn from the ready seasons that long), `playoff_teams` 4-8 (default by league size), the regular season is what the playoff rounds leave before the final; `waiver_mode` `"wednesday"`, `"faab"` (blind bids from $100) or `"none"` (free agency only); `difficulty` `"hard"`; `start` `"full"` (default) or `"now"`, the live season only: draft today and play from the next week); `season` may also be the live or future season, whose simulated season is built and saved with the league; a new league, drafted up to your first pick |
+| POST | `/api/replay/games` | Body `{"season": 2019, "teams": 12, "scoring": "half", "draft_slot": 6, "waiver_mode": "wednesday", "difficulty": "normal", "playoff_end_week": 17, "playoff_teams": 6, "name": "...", "seed": 1}` (only `season` is required; it may be `"random"`; teams 4/6/8/10/12/14/16; `playoff_end_week` 16/17/18 (default 17; 422 when the season is shorter; a random season is drawn from the ready seasons that long), `playoff_teams` 4-8 (default by league size), the regular season is what the playoff rounds leave before the final; `waiver_mode` `"wednesday"`, `"faab"` (blind bids from $100) or `"none"` (free agency only); `difficulty` `"hard"`; `start` `"full"` (default) or `"now"`, the live season only: draft today and play from the next week; `mode` `"redraft"` (default), `"dynasty"` or `"keeper"` with `rookie_rounds` 3-5, `rookie_order` `"standings"`/`"lottery"`, `keepers` 1-6, `keeper_cost` `"free"`/`"round"`; `ir_slots` 1-3; `bench` 1-10, up to 18 in a dynasty league); `season` may also be the live or future season, whose simulated season is built and saved with the league; a new league, drafted up to your first pick |
 | GET | `/api/replay/games/{id}` | Game summary: phase, week, your record and matchup, what to do next, champion |
+| POST | `/api/replay/games/{id}/next-season` | A finished dynasty or keeper league moves on to its next season (the rookie draft up to your first pick, or the keepers step); 422 for a redraft league, a season not over, or a season not played or simulated yet; 503 until a past season is prepared |
+| GET | `/api/replay/games/{id}/keepers` | A keeper league between seasons: your players with what each costs to keep and the league's limit |
+| POST | `/api/replay/games/{id}/keepers` | Body `{"player_ids": [1, 2]}` (in order of preference): your keepers; the CPUs choose theirs and the keeper draft runs to your first pick |
+| GET | `/api/replay/games/{id}/history` | Your place and record in each finished season, newest first |
 | POST | `/api/replay/games/{id}/delete` | Delete the league |
 | GET | `/api/replay/games/{id}/draft?position=&search=&sort=&direction=&limit=&offset=` | Draft room: picks, order, your roster, players left by preseason rank (`sort` `rank`, `adp` or `projection`; `direction` `asc`/`desc`, default asc, desc for projection; unknowns last), each with the round his rank implies |
 | POST | `/api/replay/games/{id}/draft/pick` | Body `{"player_id": 1, "overall": 6}`; your pick, then the CPUs pick up to your next turn. `overall` is optional: the pick number the page shows; 409 if the draft is at another pick, so a double click never picks twice |

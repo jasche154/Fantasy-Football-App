@@ -22,8 +22,9 @@ from api.deps import DbId, Scoring
 from database.db import get_session
 from database.models import ReplayLeague
 from services import (
-    replay_adp_format, replay_blob, replay_data, replay_game as rg, replay_live, replay_pool, replay_scoring, replay_slots,
-    replay_state as rs, replay_views as views, replay_views_league as league_views, sim_setup,
+    replay_adp_format, replay_blob, replay_data, replay_dynasty, replay_game as rg, replay_live, replay_offseason,
+    replay_pool, replay_scoring, replay_slots, replay_state as rs, replay_views as views,
+    replay_views_league as league_views, sim_setup,
 )
 from services.replay_pool import SeasonData
 from services.replay_state import Settings, State
@@ -66,23 +67,55 @@ def errors() -> Iterator[None]:
         raise HTTPException(422, str(exc)) from exc
 
 
-def _season_data(session: Session, settings: Settings, league_id: int) -> SeasonData:
-    """The season as this league sees it: a simulated league's frozen season (replay_blob), else the past season
-    with its scoring and its ADP list (replay_adp_format)."""
+def _raw_season(session: Session, settings: Settings, league_id: int) -> SeasonData:
+    """The season as stored: a simulated league's frozen season (replay_blob), else the past season with its
+    scoring and its ADP list (replay_adp_format)."""
     if settings.sim_from is not None:
         return replay_blob.load(session, league_id)
     return replay_pool.load_season_data(session, settings.season, settings.scoring, settings.scoring_rules,
                                         settings.adp_format)
 
 
-def _game(row: ReplayLeague, settings: Settings, state: State, data: SeasonData) -> views.Game:
-    return views.Game(row.id, row.name, settings, state, data, row.updated_at.isoformat(), row.seed,
-                      row.created_at.isoformat())
+def league_season(data: SeasonData, settings: Settings, carried: tuple = ()) -> SeasonData:
+    """The season as this league plays it: priced its way (replay_dynasty.for_league), with the players it carried
+    over from earlier seasons (replay_offseason.with_carried)."""
+    return replay_offseason.with_carried(replay_dynasty.for_league(data, settings), carried)
+
+
+def _season_data(session: Session, settings: Settings, league_id: int, carried: tuple = ()) -> SeasonData:
+    """The season as this league sees it (`league_season` of `_raw_season`)."""
+    return league_season(_raw_season(session, settings, league_id), settings, carried)
+
+
+def next_status(session: Session, settings: Settings, state: State) -> dict | None:
+    """Summary.next_season: {season, available, reason} for a complete dynasty or keeper league, else None."""
+    if state.phase != "complete" or settings.mode not in replay_offseason.MULTI_SEASON:
+        return None
+    season = settings.season + 1
+    try:
+        kind, through = sim_setup.kind_of(session, season)
+    except ValueError:
+        return {"season": season, "available": False, "reason": replay_offseason.not_played(season)}
+    if kind == sim_setup.FUTURE:
+        reason = sim_setup.future_problem(session, season)
+    else:
+        ready = replay_pool.readiness(session, season, through or None)["ready"]
+        reason = None if ready else f"Prepare the {season} season first."
+    return {"season": season, "available": reason is None, "reason": reason}
+
+
+def _game(row: ReplayLeague, settings: Settings, state: State, data: SeasonData,
+          session: Session | None = None) -> views.Game:
+    """The views' Game; with a `session`, a complete dynasty or keeper league knows whether its next season can
+    start (Summary.next_season)."""
+    following = next_status(session, settings, state) if session is not None else None
+    return views.Game(row.id, row.name, settings, state, data, row.updated_at.isoformat(),
+                      rs.season_seed(row.seed, settings, state), row.created_at.isoformat(), following)
 
 
 def open_game(session: Session, game_id: int) -> views.Game:
     row, settings, state = rs.load(session, game_id)
-    return _game(row, settings, state, _season_data(session, settings, row.id))
+    return _game(row, settings, state, _season_data(session, settings, row.id, state.carried), session)
 
 
 def show(session: Session, game_id: int, build: Callable[[views.Game], dict]) -> dict:
@@ -105,13 +138,14 @@ class Turn:
 
     @property
     def seed(self) -> int:
-        return self.row.seed
+        """The season's seed (rs.season_seed: the game's own in its first season)."""
+        return rs.season_seed(self.row.seed, self.settings, self.state)
 
     def done(self, state: State, **extras) -> dict:
         """Save the new state and answer {game, events, ...extras}; a callable extra gets the new Game."""
         if state is not self.state:
             rs.save(self.session, self.row, state)
-        game = _game(self.row, self.settings, state, self.data)
+        game = _game(self.row, self.settings, state, self.data, self.session)
         return {"game": views.summary(game), "events": views.new_events(game, self.state),
                 **{key: value(game) if callable(value) else value for key, value in extras.items()}}
 
@@ -128,7 +162,7 @@ def turn(session: Session, game_id: int, week: int | None = None, overall: int |
             raise HTTPException(409, f"This league is in week {state.week}, not week {week}. Reload it.")
         if overall is not None and overall != len(state.picks) + 1:
             raise HTTPException(409, f"The draft is at pick {len(state.picks) + 1}, not pick {overall}. Reload it.")
-        data = _season_data(session, settings, row.id)
+        data = _season_data(session, settings, row.id, state.carried)
         yield Turn(session, row, settings, state, data)
 
 
@@ -228,8 +262,14 @@ class CreateBody(BaseModel):
     starters: dict[str, int] | None = Field(None, max_length=len(replay_slots.SLOTS))   # slot -> count; None: standard
     scoring_rules: RulesBody | None = None              # None: the `scoring` preset as is
     start: Literal["full", "now"] = "full"              # "now": the live season, drafted today, from the next week
-    bench: int = Field(6, ge=replay_slots.BENCH_RANGE[0], le=replay_slots.BENCH_RANGE[1])
+    bench: int = Field(6, ge=replay_slots.BENCH_RANGE[0], le=replay_slots.DYNASTY_BENCH_MAX)   # 10 unless dynasty
     live: bool = False                                  # the live season only: never play a simulated week
+    mode: Literal["redraft", "dynasty", "keeper"] = "redraft"
+    rookie_rounds: int = Field(4, ge=rs.ROOKIE_ROUNDS_RANGE[0], le=rs.ROOKIE_ROUNDS_RANGE[1])
+    rookie_order: Literal["standings", "lottery"] = "standings"
+    keepers: int = Field(3, ge=rs.KEEPERS_RANGE[0], le=rs.KEEPERS_RANGE[1])
+    keeper_cost: Literal["free", "round"] = "free"
+    ir_slots: int = Field(1, ge=rs.IR_SLOTS_RANGE[0], le=rs.IR_SLOTS_RANGE[1])
     taxi: int = Field(0, ge=rs.TAXI_RANGE[0], le=rs.TAXI_RANGE[1])   # taxi squad spots (dynasty leagues only)
 
 
@@ -290,23 +330,28 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
     seed = body.seed if body.seed is not None else secrets.randbelow(MAX_SEED + 1)
     with errors():
         starters, scoring, rules = _lineup_and_scoring(body)        # 422 before any season lookup
+        if body.bench > replay_slots.bench_max(body.mode):
+            raise ValueError(f"A {body.mode} league has at most {replay_slots.bench_max(body.mode)} bench spots.")
         season, kind, through = _season(session, body.season, seed, body.playoff_end_week)
         slot = body.draft_slot or int(rs.rng(seed, "slot").integers(1, body.teams + 1))
         settings = Settings(season=season, teams=body.teams, scoring=scoring, draft_slot=slot,
                             waiver_mode=body.waiver_mode, difficulty=body.difficulty, starters=starters,
-                            bench=body.bench, taxi=body.taxi,
-                            scoring_rules=rules, adp_format=replay_adp_format.wanted(scoring, rules, starters),
+                            bench=body.bench, mode=body.mode, rookie_rounds=body.rookie_rounds,
+                            rookie_order=body.rookie_order, keepers=body.keepers, keeper_cost=body.keeper_cost,
+                            ir_slots=body.ir_slots, taxi=body.taxi, scoring_rules=rules,
+                            adp_format=replay_adp_format.wanted(scoring, rules, starters),
                             **_window(body, kind, through))
         simulated = settings.sim_from is not None
-        blob, data = (_build(session, settings, _sim_seed()) if simulated else
-                      (None, replay_pool.load_season_data(session, season, scoring, rules, settings.adp_format)))
+        blob, raw = (_build(session, settings, _sim_seed()) if simulated else
+                     (None, replay_pool.load_season_data(session, season, scoring, rules, settings.adp_format)))
+        data = league_season(raw, settings)
         state = rg.create_game(settings, data, seed)
         name = (body.name or "").strip() or f"{season} {'Sim' if simulated else 'Replay'}"
         row = rs.create(session, name, settings, state, seed, commit=not simulated)
         if simulated:                               # never a league without its season
             replay_blob.store(session, row.id, kind, through, blob)
             session.commit()
-            replay_blob.remember(session, row.id, data)
+            replay_blob.remember(session, row.id, raw)
         game = _game(row, settings, state, data)
         return {"game": views.summary(game), "events": views.new_events(game, None)}
 
