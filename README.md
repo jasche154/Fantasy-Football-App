@@ -940,6 +940,27 @@ that week's games on; only scoring a week reads its real points.
   (rather than failing to answer) the format is remembered as having none and not asked for again until
   a forced Prepare. While MyFantasyLeague is down, a format with nothing stored is saved from FFC alone
   (its tail comes on the next run) and every stored format stays exactly as it is.
+  **Dynasty lists and experience** (`services/replay_dynasty_data.py`, steps "dynasty_adp" and "draft_picks"):
+  `replay_adp` also holds FFC's dynasty startup list (format `dynasty`) and rookie-draft list (`rookie`), stored
+  exactly as published: no MyFantasyLeague tail and nobody borrowed from another list, matched by name (2018-2025:
+  85-216 dynasty players a season, every one matched; 30-45 rookies, 1-2 a season unmatched; FFC has no 2024 rookie
+  list and no 2026 list of either, December 2026). No league drafts "from" them (`replay_adp_format.DYNASTY_LISTS`,
+  outside `Settings.adp_format`'s choices), a season without them is still ready (the readiness row says
+  `dynasty_adp` / `rookie_adp`), and "no list" is remembered like the draft lists'. They reach the season as
+  `SeasonData.dynasty_adp` / `rookie_adp`, beside `experience` (NFL seasons before this one, 0 = rookie): a drafted
+  player counts from his draft year (nflverse draft picks 2000 on, downloaded by Prepare into the git-ignored
+  `backend/data/cache/draft_picks.json`; a season build only reads it), an undrafted one from the first stored
+  rookie list naming him; anyone else (an undrafted veteran from before 2018) is unknown. Never from the season's
+  own games. A season simulated whole ages every real player one season and makes its simulated rookies rookies,
+  ranked for the rookie draft by the market's ADP; it has no dynasty list.
+  **Dynasty prices** (`services/replay_dynasty.py`, a dynasty league's season via `for_league`): each player's
+  ADP is his dynasty pick; the players the list lacks follow in their redraft order after its last pick; kickers
+  and defenses keep their redraft pick; a superflex league gets the board as its 1-QB list, so its QBs are placed
+  as the 2-QB list places them. The chart reads it like any ADP (the value curve per position, the preseason
+  order, `star`). `python -m services.replay_chart_eval --dynasty` scores the preseason chart against real points
+  over replacement summed over that season and the next two: Spearman 0.602 on the dynasty view against 0.578 on
+  the redraft chart (2018-2023 mean; better at RB and WR, worse at QB and TE); taking the preseason expert ranks
+  from the dynasty board as well scored 0.595 and was left out. A season without a dynasty list prices as redraft.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
