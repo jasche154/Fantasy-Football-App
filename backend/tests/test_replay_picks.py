@@ -100,14 +100,16 @@ def test_only_owned_picks_in_the_window_can_be_traded(state, pick, message):
         picks.check(state, DYNASTY, rs.team(state, USER), (pick,))
 
 
-def test_the_rookie_draft_order_is_re_mapped_to_each_picks_owner(state):
-    """owned_slots reads the season being drafted (settings.season after the rollover moved it on)."""
-    rolled = replace(DYNASTY, season=NEXT)
-    traded = picks.transfer(picks.transfer(state, picks.pick_id(NEXT, 1, 12), USER), picks.pick_id(NEXT, 2, 3), CPU)
+def test_a_running_rookie_drafts_picks_are_made_by_their_owners_now(state):
+    """slot_owner reads the draft running (the season after the last finished one); outside one, the slot's team."""
     slots = ((1, 12), (1, 3), (2, 12), (2, 3))
+    history = (rs.SeasonSummary(DYNASTY.season, 1, ()),)
+    drafting = replace(state, phase="draft", draft_kind="rookie", slots=slots, history=history)
+    traded = picks.transfer(picks.transfer(drafting, picks.pick_id(NEXT, 1, 12), USER), picks.pick_id(NEXT, 2, 3), CPU)
 
-    assert picks.owned_slots(traded, rolled, slots) == ((1, USER), (1, 3), (2, 12), (2, CPU))
-    assert picks.owned_slots(state, rolled, slots) == slots
+    assert [picks.slot_owner(traded, *slot) for slot in slots] == [USER, 3, 12, CPU]
+    assert [picks.slot_owner(drafting, *slot) for slot in slots] == [12, 3, 12, 3]
+    assert [picks.slot_owner(replace(traded, phase="open"), *slot) for slot in slots] == [12, 3, 12, 3]
 
 
 def test_a_state_with_traded_picks_round_trips_and_an_old_save_has_none(state):

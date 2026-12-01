@@ -119,7 +119,7 @@ GET  /games/{id}                  Summary
       ir_blocked    the USER's IR players who lost their tag (non-empty = adds, claims and trades refused)
       has_injuries  injury tags are loaded for this season
       trades_open   trades can be made now: through the deadline week, and its waiver phase (the deadline
-                    passes at "Sim to Wednesday" after the deadline week's games)
+                    passes at "Sim to Wednesday" after the deadline week's games), and during a dynasty rookie draft
       rank_source   what this week's chart values lean on: "experts" (expert ranks) or "model" (none loaded)
       waiver_mode   wednesday | faab | none (faab: blind bids from a $100 budget, see claims)
 Every POST under /games answers {game: Summary, events: Event[], ...extras}: `events` is what the action
