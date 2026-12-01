@@ -13,6 +13,7 @@ BUCKETS = [(kind, voice) for kind in chat.KINDS for voice in chat.VOICES if voic
 NEW_VOICES = ("fan", "stasher", "haggler", "contender", "dealer", "tilted")
 NEW_KINDS = ("offer_buy_low", "offer_haggle", "offer_haggle_counter", "decline_rival", "decline_room",
              "decline_attached", "decline_need", "decline_value", "decline_close", "decline_rule_traded",
+             "offer_rebuild", "for_sale",
              "decline_rule_cap", "decline_rule_ir", "decline_rule_taxi", "decline_rule_lineup")
 NEW_LINES = 5           # the newer styles and kinds have five lines a bucket (the user's choice)
 
@@ -48,7 +49,8 @@ def test_every_bucket_has_enough_distinct_clean_lines(kind, voice):
 
 @pytest.mark.parametrize("kind", ["boom", "bust", "shop", "offer_worried", "offer_high", "offer_buy_low",
                                   "offer_haggle", "offer_haggle_counter", "decline_attached", "decline_rival",
-                                  "decline_close", "decline_value", "decline_rule_traded"])
+                                  "decline_close", "decline_value", "decline_rule_traded",
+                                  "offer_rebuild", "for_sale"])
 def test_a_line_about_one_player_names_him(kind):
     # The chat shows only the text: "5.2. A bad game is one game." leaves the league guessing who.
     unnamed = [line for lines in chat.bank()[kind].values() for line in lines if "{player}" not in line]

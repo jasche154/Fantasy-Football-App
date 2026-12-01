@@ -265,6 +265,15 @@ describe('TradesView builder', () => {
     expect(api.callsTo(`${PATH}/team`).map((call) => call.url.searchParams.get('team_id'))).toEqual(['4', '2']);
   });
 
+  it('says beside the partner picker when that manager is rebuilding, and nothing for one who holds', async () => {
+    const teams = summary().teams.map((ref) => ({ ...ref, outlook: ref.team_id === 2 ? 'rebuild' as const : null }));
+    const { user } = renderTrades(trades(), [], { props: { game: summary({ teams }) }, hash: `#/replay?game=${GAME_ID}&view=trades&with=2` });
+    const picker = await screen.findByRole('combobox', { name: 'Trade with' });
+    expect(picker.closest('.weekly-controls')).toHaveTextContent('Rebuilding: selling veterans for draft picks');
+    await user.selectOptions(picker, 'Hail Marys');
+    expect(screen.queryByText('Rebuilding')).not.toBeInTheDocument();
+  });
+
   it('loads the other roster when the partner changes', async () => {
     const { api, user } = renderTrades(trades());
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Trade with' }), 'Hail Marys');

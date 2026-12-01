@@ -52,6 +52,9 @@ export interface ReplayTeamRef {
   needs: string[];
   /** Positions where a CPU has a starter to spare; empty for the user. */
   deep: string[];
+  /** A dynasty CPU's public read of its season (standings and roster ages): selling veterans or buying for now. Null
+   * when it holds, for the user and outside dynasty leagues. */
+  outlook?: 'rebuild' | 'contend' | null;
 }
 
 export interface ReplayPlayerRef {

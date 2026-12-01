@@ -2,10 +2,11 @@
 turns the user's proposal down (`decline_reply`). Re-exported by replay_chat; lines come from its bank.
 
 - `label_offers`: every new CPU offer to the user gets his one-line reason (Offer.message), the first that fits:
-  worried about a player he sends (one he is shopping, or one he feels worried about who nobody could think was
-  hurt; never a fan's own team's player); a counter (a haggler answering the user declining his own opening offer: offer_haggle_counter, else
-  offer_counter); a haggler's opening offer (offer_haggle: it says it is an opening offer); high on a player
-  he asks for; buying low (offer_buy_low: a player he asks for is slumping, or out with a return date); short at
+  a rebuilder's veteran-for-picks offer (offer_rebuild, naming the veteran; a contender's picks for the user's
+  veteran reads like any other offer); worried about a player he sends (one he is shopping, or one he feels worried
+  about who nobody could think was hurt; never a fan's own team's player); a counter (a haggler answering the user
+  declining his own opening offer: offer_haggle_counter, else offer_counter); a haggler's opening offer
+  (offer_haggle: it says it is an opening offer); high on a player he asks for; buying low (offer_buy_low: a player he asks for is slumping, or out with a return date); short at
   a position (offer_need: he asks for a player at a position he needs, `replay_styles.position_needs`, the one
   definition the trade value uses too); else a plain value pitch.
 - `decline_reply`: the line for `Verdict.decline` (replay_trades.DECLINE_KINDS), posted to the user and stored on
@@ -40,7 +41,9 @@ def _offer_kind(state: State, settings: Settings, know: Knowledge, played: Seaso
     persona = replay_personas.now(state, cpu)
     shopped = rs.markdowns(state, cpu.id)
     give, get = replay_picks.players(offer.give), replay_picks.players(offer.get)
-    worried = [pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
+    if offer.kind == "rebuild" and give:          # a rebuilder selling his veteran (replay_rebuild; never a shopped one)
+        return "offer_rebuild", give[0]
+    worried =[pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
         (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype)) and felt.kind == "worried"
         and not might_be_hurt(know, played, pid, state.week - 1)))]
     if worried:     # the player he is shopping first, so the offer names the one his shop message did
