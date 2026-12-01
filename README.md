@@ -1579,7 +1579,9 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   comes up to the active roster then (yours too: nothing can be activated or dropped during the rookie draft).
   In season, a taxi player who can no longer sit there blocks his team's adds, claims and trades until it
   activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
-  your cut-down you can do the same (only the active roster counts), and an activation there needs no drop.
+  your cut-down you can do the same (only the active roster counts), and an activation there needs no drop. When the
+  taxi squad is full, "Swap to taxi" sends an eligible player down and brings a taxi player up in one move (no drop),
+  as a CPU does when a taxi player is worth more than its least valuable eligible bench player.
 
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be

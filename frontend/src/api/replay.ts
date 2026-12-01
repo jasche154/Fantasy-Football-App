@@ -211,9 +211,10 @@ export function replayIrActivate(gameId: number, playerId: number, options: { dr
   return post(`${game(gameId)}/ir/activate`, { player_id: playerId, ...options });
 }
 
-/** Moves a rookie or second-year player from the active roster to an open taxi spot (dynasty leagues). */
-export function replayTaxiPlace(gameId: number, playerId: number, week?: number): Promise<ReplayActionResult> {
-  return post(`${game(gameId)}/taxi/place`, { player_id: playerId, ...at(week) });
+/** Moves a rookie or second-year player from the active roster to an open taxi spot (dynasty leagues); `swap`, a
+ * taxi player, comes up in his place (a full taxi squad). */
+export function replayTaxiPlace(gameId: number, playerId: number, options: { swap?: number; week?: number } = {}): Promise<ReplayActionResult> {
+  return post(`${game(gameId)}/taxi/place`, { player_id: playerId, ...options });
 }
 
 /** Brings a player up from the taxi squad; `drop` makes room on a full roster. */
