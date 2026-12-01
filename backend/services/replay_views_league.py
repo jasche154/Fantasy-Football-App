@@ -32,6 +32,7 @@ def listing(row: ReplayLeague, last_week: int = 0) -> dict:
     return {"id": row.id, "name": row.name, "season": row.season, "phase": state["phase"], "week": state["week"],
             "teams": settings["teams"], "scoring": settings["scoring"], "champion": champion,
             "kind": league_kind(None if sim_from and 0 < last_week < sim_from else sim_from),
+            "mode": settings.get("mode", "redraft"),            # old saves: redraft
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
 
 

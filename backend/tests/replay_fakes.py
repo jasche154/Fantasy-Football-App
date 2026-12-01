@@ -562,4 +562,9 @@ def seed_db(session: Session, data: SeasonData, scores: bool = False, players: b
     for model, rows in tables.items():
         if rows:
             session.execute(insert(model), rows)
+    # The season's rookie-draft list (its own replay_adp format): what replay_pool reads the rookie class from.
+    rookies = [{"season": data.season, "player_id": pid, "adp": adp, "source": "ffc", "format": "rookie"}
+               for pid, adp in data.rookie_adp.items()]
+    if rookies:
+        session.execute(insert(ReplayAdp), rookies)
     session.commit()

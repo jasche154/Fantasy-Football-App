@@ -94,7 +94,7 @@ GET  /seasons                     {results: Readiness[], simulated: Simulated[],
                     step may be "results" (a refresh's download) | "game_results" | "snaps" | "adp" | "projections" | "injuries" | "experts"
 POST /seasons/{season}/prepare?force=    PrepareStatus of the import now running (maybe another season's)
 GET  /games                       {results: [{id, name, season, phase, week, teams, scoring, champion: name | null,
-                                              kind, created_at, updated_at}]}, most recently played first
+                                              kind, mode: redraft | dynasty | keeper, created_at, updated_at}]}, most recently played first
                                   kind: as Summary.kind
 GET  /games/{id}                  Summary
       Summary {id, name, season, phase: draft | waivers | open | complete, week, end_week, user_team_id,

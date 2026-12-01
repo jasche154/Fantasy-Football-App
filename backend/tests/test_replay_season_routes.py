@@ -2,8 +2,8 @@
 the live one (the stand-in simulator of test_replay_sim_leagues), keepers, history, and the refusals.
 
 A complete season is written into the league's row from the engine (a six-team, three-week season), so a test does not
-play a whole season through the API. Seasons loaded from the tables carry no rookie class (`experience` is builder
-A's), so the rookie draft here has nobody to take and the season starts at once."""
+play a whole season through the API. The tables hold each season's rookie-draft list (replay_fakes.seed_db), which is
+where a loaded season's rookie class comes from."""
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -90,7 +90,7 @@ def test_a_dynasty_league_moves_on_to_the_next_replay_season(app):
     answer = post(client, f"/games/{game_id}/next-season")
 
     summary = answer["game"]
-    assert summary["season"] == SECOND.season and summary["phase"] in ("open", "cutdown")
+    assert summary["season"] == SECOND.season and summary["phase"] == "draft" and summary["draft"]["kind"] == "rookie"
     assert summary["kind"] == "replay" and summary["seasons_played"] == 1 and summary["next_season"] is None
     with Session(engine) as session:
         row = session.get(ReplayLeague, game_id)
@@ -99,6 +99,31 @@ def test_a_dynasty_league_moves_on_to_the_next_replay_season(app):
     history = get(client, f"/games/{game_id}/history")["results"]
     assert [line["season"] for line in history] == [FIRST.season]
     assert refused(client, f"/games/{game_id}/next-season")[0] == 422
+
+
+def test_a_dynasty_offseason_over_http_is_a_rookie_draft_then_a_cut_down(app):
+    client, engine = app
+    settings = small()
+    game_id = finished(client, engine, settings, _loaded(engine, FIRST.season))
+    game = f"/games/{game_id}"
+
+    drafting = post(client, game + "/next-season")["game"]
+    board = get(client, game + "/draft", limit=200)["results"]
+    cutting = post(client, game + "/draft/auto", whole_draft=True)["game"]
+    mine = get(client, game + "/team", week=cutting["week"])
+    over = len(mine["results"]) - settings.roster_size
+    listed = next(row["mode"] for row in get(client, "/games")["results"] if row["id"] == game_id)
+    for row in mine["results"][-over:]:                          # the screen's Drop buttons, with the week it shows
+        answer = post(client, game + "/drop", {"player_id": row["player"]["id"], "week": mine["week"]})
+
+    assert drafting["phase"] == "draft" and drafting["week"] == 0 and drafting["matchup"] is None
+    assert drafting["draft"] == {"kind": "rookie", "rounds": settings.rookie_rounds, "linear": True}
+    assert board and all(fakes.is_rookie(row["player"]["id"], SECOND.season) for row in board)
+    assert (cutting["phase"], cutting["next_action"]) == ("cutdown", {"step": "cut", "label": f"Cut {over} players"})
+    assert cutting["matchup"] is None and mine["week"] == cutting["week"] == 0 and over == settings.rookie_rounds
+    assert listed == "dynasty"
+    assert (answer["game"]["phase"], answer["game"]["week"], answer["game"]["draft"]) == ("open", 1, None)
+    assert answer["game"]["seasons_played"] == 1 and answer["game"]["matchup"] is not None
 
 
 def test_a_keeper_league_chooses_keepers_then_drafts(app):
