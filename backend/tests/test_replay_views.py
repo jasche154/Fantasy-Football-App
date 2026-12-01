@@ -27,7 +27,7 @@ WIRE_ROW = PLAYER_ROW | {"status", "after_games", "owner", "season_points", "las
 TEAM_REF = {"team_id", "name", "is_user", "tendency", "mood", "needs", "deep"}
 SIDE = TEAM_REF | {"projected", "points", "record"}
 RECORD = {"wins", "losses", "ties", "rank", "points_for", "points_against", "place"}
-PLAYER_REF = {"id", "name", "position", "team", "injury", "hype"}
+PLAYER_REF = {"id", "name", "position", "team", "injury", "hype", "age", "experience"}
 SUMMARY = {"id", "name", "season", "phase", "week", "end_week", "user_team_id", "settings", "teams", "on_the_clock",
            "next_action", "record", "matchup", "pending", "champion", "created_at", "updated_at", "ir_blocked", "has_injuries",
            "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat", "draft", "seasons_played",

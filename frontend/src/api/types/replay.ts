@@ -64,6 +64,10 @@ export interface ReplayPlayerRef {
   injury: ReplayInjury | null;
   /** The trade market is hyping him (an opportunity shock lifted his value that week); null otherwise. */
   hype: ReplayHype | null;
+  /** A dynasty league only (null elsewhere, or unknown): his age on September 1 of the season. */
+  age?: number | null;
+  /** A dynasty league only: NFL seasons before this one (0 = a rookie, 1 = his second year), else null. */
+  experience?: number | null;
 }
 
 /** reason: public words for why his role jumped, e.g. "Puka Nacua went out for the season", "he won the backfield". */

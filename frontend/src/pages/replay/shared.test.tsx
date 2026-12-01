@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { event, MOSTERT, NINERS, OPPONENT_TEAM_ID, playerRow, RESULT_EVENTS, summary, tagged, TUCKER, USER_TEAM_ID } from './fixtures';
 import {
-  canGoOnIr, ConfirmButton, EventList, formatPoints, formatRecord, groupEvents, injuryLabel, isHardTag, ordinal, OUT_REASON, PositionTabs, positionParam,
+  ageNote, canGoOnIr, ConfirmButton, EventList, formatPoints, formatRecord, groupEvents, injuryLabel, isHardTag, ordinal, OUT_REASON, PositionTabs, positionParam,
   ReplayDrawer, ReplayInjuryBadge, ReplayIrBlockedNotice, ReplayPlayerCell, TeamSelect, viewHash,
 } from './shared';
 
@@ -97,6 +97,25 @@ describe('ReplayPlayerCell', () => {
     expect(screen.queryByText(/vs/)).not.toBeInTheDocument();
     expect(screen.getByText('K')).toHaveClass('pos-chip--k');
     expect(screen.getByText('DST')).toHaveClass('pos-chip--dst');
+  });
+
+  it("shows a dynasty league's age and rookie year beside the team, and nothing when the league sends none", () => {
+    render(<>
+      <ReplayPlayerCell player={{ ...MOSTERT, age: 22, experience: 0 }} />
+      <ReplayPlayerCell player={{ ...TUCKER, age: 34, experience: null }} />
+      <ReplayPlayerCell player={NINERS} />
+    </>);
+    expect(screen.getByText('Age 22 · Rookie')).toBeInTheDocument();
+    expect(screen.getByText('Age 34')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Age /)).toHaveLength(2);
+  });
+
+  it('words the age line by experience', () => {
+    expect(ageNote({ age: 23, experience: 1 })).toBe('Age 23 · 2nd year');
+    expect(ageNote({ age: null, experience: 0 })).toBe('Rookie');
+    expect(ageNote({ age: 27, experience: 5 })).toBe('Age 27');
+    expect(ageNote({ age: null, experience: null })).toBeNull();
+    expect(ageNote({})).toBeNull();
   });
 });
 
