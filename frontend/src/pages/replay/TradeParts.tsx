@@ -1,6 +1,6 @@
 /** Replay League trades: the pieces the offers, the builder and the history share. */
 import { Fragment, useState } from 'react';
-import type { ReplayPlayerRef, ReplayPricedPlayer, ReplayRosterRow, ReplayTeamRef, ReplayVerdict } from '../../api/types';
+import type { ReplayPickRef, ReplayPlayerRef, ReplayPricedPlayer, ReplayRosterRow, ReplayTeamRef, ReplayVerdict } from '../../api/types';
 import { formatInteger, formatNumber, formatSigned, pluralize } from '../../lib/format';
 import { BalanceMeter } from '../trade/BalanceMeter';
 import { VERDICT_COPY } from '../trade/TradeResultView';
@@ -36,6 +36,22 @@ export function playerIds(players: readonly ReplayPlayerRef[]): number[] {
   return players.map((player) => player.id);
 }
 
+/** Rookie draft pick ids (negative; dynasty leagues only, so often none). */
+export function pickIds(picks: readonly ReplayPickRef[] | undefined): number[] {
+  return (picks ?? []).map((pick) => pick.id);
+}
+
+/** Players' names that open the player drawer, then the picks' labels ("2027 round 1 (via CPU 9)"). */
+export function DealNames({ players, picks, onOpen }: { players: readonly ReplayPlayerRef[]; picks?: readonly ReplayPickRef[]; onOpen: (playerId: number) => void }) {
+  const labels = (picks ?? []).map((pick) => pick.label);
+  return (
+    <>
+      <PlayerNames players={players} onOpen={onOpen} />
+      {labels.length > 0 && `${players.length > 0 ? ', ' : ''}${labels.join(', ')}`}
+    </>
+  );
+}
+
 /** How many players the user must drop after sending `sends` and receiving `receives` (0 or less: none). */
 export function overLimit(roster: readonly ReplayRosterRow[], sends: number, receives: number, rosterSize: number): number {
   return roster.length - sends + receives - rosterSize;
@@ -60,11 +76,17 @@ interface TradeSideProps {
   title: string;
   /** `value` is left out when there is no verdict to price him. */
   players: readonly (Pick<ReplayPricedPlayer, 'player'> & { value?: number })[];
+  /** Rookie draft picks on this side (dynasty leagues), each with its value when there is a verdict. */
+  picks?: readonly { pick: ReplayPickRef; value?: number }[];
   onOpen: (playerId: number) => void;
 }
 
-/** One side of a deal: each player and what he counts for. */
-export function TradeSide({ title, players, onOpen }: TradeSideProps) {
+function TradeValue({ value }: { value: number | undefined }) {
+  return value === undefined ? null : <span className="replay-trade__value">{formatInteger(value)}<span className="sr-only"> value</span></span>;
+}
+
+/** One side of a deal: each player and what he counts for, then any picks. */
+export function TradeSide({ title, players, picks = [], onOpen }: TradeSideProps) {
   return (
     <div>
       <h3 className="replay-trade__title">{title}</h3>
@@ -72,7 +94,13 @@ export function TradeSide({ title, players, onOpen }: TradeSideProps) {
         {players.map(({ player, value }) => (
           <li key={player.id}>
             <ReplayPlayerCell player={player} onOpen={onOpen} />
-            {value !== undefined && <span className="replay-trade__value">{formatInteger(value)}<span className="sr-only"> value</span></span>}
+            <TradeValue value={value} />
+          </li>
+        ))}
+        {picks.map(({ pick, value }) => (
+          <li key={pick.id}>
+            <span>{pick.label}</span>
+            <TradeValue value={value} />
           </li>
         ))}
       </ul>
@@ -102,7 +130,9 @@ function sumValues(players: readonly { value: number }[]): number {
 /** Names what the totals add to the players' own values: the best-player premium and the drops. */
 export function totalsNote(verdict: ReplayVerdict): string | null {
   const premium = verdict.premium ?? 0;
-  const dropped = sumValues(verdict.get) + Math.max(0, premium) - verdict.value_get;
+  const given = sumValues(verdict.give) + sumValues(verdict.give_picks ?? []);
+  const got = sumValues(verdict.get) + sumValues(verdict.get_picks ?? []);
+  const dropped = got + Math.max(0, premium) - verdict.value_get;
   const parts = [
     premium > 0.5 && `what you get includes +${formatInteger(premium)} for the best player in the deal`,
     premium < -0.5 && `what you give includes +${formatInteger(-premium)} for the best player in the deal`,
@@ -110,8 +140,7 @@ export function totalsNote(verdict: ReplayVerdict): string | null {
   ].filter(Boolean);
   if (parts.length > 0) return `The totals: ${parts.join('; ')}.`;
   if (verdict.premium !== undefined) return null;          // named above whenever it matters
-  const isAdjusted = Math.abs(sumValues(verdict.give) - verdict.value_give) > 0.1
-    || Math.abs(sumValues(verdict.get) - verdict.value_get) > 0.1;
+  const isAdjusted = Math.abs(given - verdict.value_give) > 0.1 || Math.abs(got - verdict.value_get) > 0.1;
   return isAdjusted ? 'The totals count the best player in the deal a little extra and take off anyone you would drop.' : null;
 }
 
