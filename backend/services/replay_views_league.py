@@ -6,7 +6,7 @@ documented at the top of services/replay_views.py; the same no-hindsight rule ho
 import json
 
 from database.models import ReplayLeague
-from services import replay_chat, replay_season, replay_state as rs, replay_trade_value, replay_trades
+from services import replay_chat, replay_picks, replay_season, replay_state as rs, replay_trade_value, replay_trades
 from services.replay_state import Chat, Offer, Team
 from services.replay_trades import Verdict
 from services.replay_views import (
@@ -125,14 +125,32 @@ def verdict(game: Game, found: Verdict) -> dict:
 
     def priced(pairs: tuple[tuple[int, float], ...]) -> list[dict]:
         return [{"player": player_ref(by_id[pid]), "value": value,
-                 "note": PICKUP_NOTE if value < by_id[pid].chart else None} for pid, value in pairs]
+                 "note": PICKUP_NOTE if value < by_id[pid].chart else None} for pid, value in pairs if pid >= 0]
+
+    def picks(pairs: tuple[tuple[int, float], ...]) -> list[dict]:
+        return [{"pick": pick_ref(game, pid), "value": value} for pid, value in pairs if pid < 0]
 
     return {"accepted": found.accepted, "reasons": list(found.reasons), "fair_label": found.fair_label,
             "value_give": round(found.value_give, 1), "value_get": round(found.value_get, 1),
             "percent": found.percent, "your_gain": found.your_gain, "their_gain": found.their_gain,
             "give": priced(found.give_values), "get": priced(found.get_values),
+            "give_picks": picks(found.give_values), "get_picks": picks(found.get_values),
             "your_drops": refs(game, found.your_drops), "their_drops": refs(game, found.their_drops),
             "suggestion": found.suggestion, "premium": round(found.premium, 1)}
+
+
+def pick_ref(game: Game, pick_id: int) -> dict:
+    """PickRef: a rookie draft pick (dynasty), its value on the trade chart now (replay_picks.value)."""
+    state, pick = game.state, replay_picks.parse(pick_id)
+    return {"id": pick_id, "season": pick.season, "round": pick.round,
+            "original_team": team_ref(game, rs.team(state, pick.team)),
+            "owner": team_ref(game, rs.team(state, replay_picks.owner(state, pick_id))),
+            "label": replay_picks.label(state, pick_id),
+            "value": replay_picks.value(state, game.settings, game.know, pick_id)}
+
+
+def pick_refs(game: Game, ids: tuple[int, ...]) -> list[dict]:
+    return [pick_ref(game, pid) for pid in replay_picks.split(ids)[1]]
 
 
 def offer_row(game: Game, offer: Offer) -> dict:
@@ -141,7 +159,8 @@ def offer_row(game: Game, offer: Offer) -> dict:
             "from_team": team_ref(game, rs.team(state, offer.from_team)),
             "to_team": team_ref(game, rs.team(state, offer.to_team)),
             "give": refs(game, offer.give), "get": refs(game, offer.get), "counter_to": offer.counter_to,
-            "message": offer.message or None, "reply": offer.reply}
+            "message": offer.message or None, "reply": offer.reply,
+            "give_picks": pick_refs(game, offer.give), "get_picks": pick_refs(game, offer.get)}
 
 
 def _preview(game: Game, offer: Offer) -> dict:
@@ -162,7 +181,8 @@ def trades(game: Game) -> dict:
             "deadline_week": settings.trade_deadline_week, "max_players": replay_trades.MAX_PLAYERS_PER_SIDE,
             "offers": [{**offer_row(game, offer), **_preview(game, offer)} for offer in pending],
             "results": [offer_row(game, offer) for offer in reversed(state.offers) if offer.id not in waiting],
-            "shops": _shops(game)}
+            "shops": _shops(game),
+            "picks": [pick_ref(game, pid) for team in state.teams for pid in replay_picks.owned(state, settings, team.id)]}
 
 
 def _shops(game: Game) -> list[dict]:

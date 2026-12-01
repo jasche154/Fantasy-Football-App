@@ -46,6 +46,8 @@ class Side:
     mind: replay_styles.Mind | None = None  # CPU sides only
     rescore: Callable[..., tv.Tally] | None = None      # its tally again with some inputs changed (CPU sides only)
     just_added: frozenset[int] = frozenset()            # players who count tv.PICKUP_SHARE (tv.fresh)
+    picks_out: tuple[float, ...] = ()       # chart values of the rookie picks it sends (replay_picks; dynasty)
+    picks_in: tuple[float, ...] = ()        # and of those it gets: value on its side, nothing else
 
 
 def names(know: Knowledge, player_ids: Sequence[int]) -> str:
@@ -83,8 +85,8 @@ def shortfall(know: Knowledge, side: Side) -> float:
         return 0.0
     if side.market_ok:
         return max(-counted.score, 0.0)
-    sent = [tv.chart(know, pid, side.just_added) for pid in side.sends]
-    got = tv.depth_counted([tv.chart(know, pid, side.just_added) for pid in side.kept], sent)
+    sent = [*(tv.chart(know, pid, side.just_added) for pid in side.sends), *side.picks_out]
+    got = tv.depth_counted([*(tv.chart(know, pid, side.just_added) for pid in side.kept), *side.picks_in], sent)
     return max(-counted.score, tv.MARKET_GUARD * sum(sent) - got, 0.0)
 
 
@@ -223,4 +225,4 @@ def decline(settings: Settings, know: Knowledge, side: Side, fair: bool = False)
             return "decline_need", None, know.by_id[side.kept[0]].position
     offered = counted.received + max(0.0, counted.premium)
     close = fair or (side.market_ok and -counted.score <= CLOSE_SHARE * max(offered, 1.0))
-    return ("decline_close" if close else "decline_value"), best_of(know, side.sends), None
+    return ("decline_close" if close else "decline_value"), best_of(know, side.sends) if side.sends else None, None

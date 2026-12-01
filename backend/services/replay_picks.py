@@ -136,13 +136,12 @@ def check(state: State, settings: Settings, team: rs.Team, ids: Sequence[int]) -
             raise ValueError(f"{team.name} doesn't own the {label(state, item_id)} pick.")
 
 
-def slot(state: State, settings: Settings, team_id: int) -> float:
-    """The team's place within each round of the next draft as the standings imply now: worst record first;
+def slots(state: State, settings: Settings) -> dict[int, float]:
+    """{team id: its place within each round of the next draft} as the standings imply now: worst record first;
     before any regular-season game, the middle of the round."""
     if not any(not result.playoff for result in state.results):
-        return (settings.teams + 1) / 2
-    rank = next(row["rank"] for row in rs.standings(state) if row["team_id"] == team_id)
-    return float(settings.teams + 1 - rank)
+        return {team.id: (settings.teams + 1) / 2 for team in state.teams}
+    return {row["team_id"]: float(settings.teams + 1 - row["rank"]) for row in rs.standings(state)}
 
 
 @lru_cache(maxsize=1)
@@ -154,11 +153,20 @@ def curve() -> tuple[float, ...]:
 def value(state: State, settings: Settings, know, item_id: int) -> float:
     """The pick's worth on the 0-1000 trade chart (module docstring). Reads the standings so far, nothing later;
     `know` (the week's player values) is the signature every trade value shares and is not needed here."""
-    pick = parse(item_id)
-    years = pick.season - (settings.season + 1)
-    place = slot(state, settings, pick.team) if years == 0 else (settings.teams + 1) / 2
-    overall = (pick.round - 1) * settings.teams + place
-    return round(replay_picks_fit.at(curve(), overall) * YEAR_DISCOUNT ** max(years, 0), 1)
+    return values(state, settings, (item_id,))[item_id]
+
+
+def values(state: State, settings: Settings, ids: Sequence[int]) -> dict[int, float]:
+    """{pick id: value} for several picks, the standings read once."""
+    places = slots(state, settings) if ids else {}
+    found = {}
+    for item_id in ids:
+        pick = parse(item_id)
+        years = pick.season - (settings.season + 1)
+        place = places[pick.team] if years == 0 else (settings.teams + 1) / 2
+        overall = (pick.round - 1) * settings.teams + place
+        found[item_id] = round(replay_picks_fit.at(curve(), overall) * YEAR_DISCOUNT ** max(years, 0), 1)
+    return found
 
 
 def owned_slots(state: State, settings: Settings,
