@@ -389,6 +389,29 @@ describe('TeamView injuries and IR', () => {
     }
   });
 
+  it('uses every IR spot of a league with more than one: a free spot takes the player, and each can be activated', async () => {
+    const two = summary({ settings: { ...summary().settings, ir_slots: 2 } });
+    const { api, user } = renderTeam(injured('O', [irRow()]), { game: two }, [
+      { method: 'POST', path: PLACE_PATH, reply: json(actionResult()) },
+      { method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) },
+    ]);
+    await table();
+    expect(within(await table()).getAllByText('IR', { selector: '.replay-slot' })).toHaveLength(2);     // one taken, one empty
+    await user.click(screen.getByRole('button', { name: 'Move to IR Chris Olave' }));                   // not a swap: a spot is free
+    expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: OLAVE.id, week: 5 });
+    expect(api.callsTo(ACTIVATE_PATH, 'POST')).toHaveLength(0);
+  });
+
+  it('activates the IR player whose button was pressed, not the first one', async () => {
+    const two = summary({ settings: { ...summary().settings, ir_slots: 2 } });
+    const second = tagged(COOK, 'IR', null, 'Ankle');
+    const roster = team({ results: team().results.filter((row) => row.player.id !== COOK.id), ir: [irRow(), irRow(second)] });
+    const { api, user } = renderTeam(roster, { game: two }, [{ method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) }]);
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Activate James Cook' }));
+    expect(api.callsTo(ACTIVATE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, week: 5 });
+  });
+
   it('activates at once when the roster has room', async () => {
     const { api, user } = renderTeam(injured('O', [irRow()]), {}, [{ method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) }]);
     await table();

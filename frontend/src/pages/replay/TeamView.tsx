@@ -36,7 +36,8 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
   const spots = lineupSpots(team.results, game.settings.starters);
   const source = (canEdit && spots.find((spot) => spot.key === movingKey && spot.row)) || null;
   const warnings = isCurrent && !isCutdown ? lineupWarnings(spots) : [];
-  const onIr = team.ir[0]?.player ?? null;
+  // the player a move to IR swaps with: none while a spot is free (the league's ir_slots, 1 to 3)
+  const onIr = team.ir.length >= game.settings.ir_slots ? team.ir[0]?.player ?? null : null;
 
   useEffect(() => {
     if (movingKey === null) return undefined;
@@ -89,7 +90,10 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     onPick: (spot: LineupSpot | null) => setMovingKey(spot?.key ?? null),
     onDrop: (playerId: number) => void drop(playerId),
     onIr: (playerId: number) => void toIr(playerId),
-    onActivate: () => { if (onIr) void activate(onIr); },
+    onActivate: (playerId: number) => {
+      const player = team.ir.find((row) => row.player.id === playerId)?.player;
+      if (player) void activate(player);
+    },
     isDropOnly: isCutdown,
   } : undefined;
 
@@ -126,7 +130,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent} />
+      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent} irSlots={game.settings.ir_slots} />
       <p className="hint">
         {team.played
           ? `Week ${team.week} as it was played, with the real points. A dash means he did not play.${team.bench_recorded ? '' : ` ${BENCH_NOT_SAVED}`}`

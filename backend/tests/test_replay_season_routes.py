@@ -6,6 +6,7 @@ play a whole season through the API. The tables hold each season's rookie-draft 
 where a loaded season's rookie class comes from."""
 from collections.abc import Iterator
 from dataclasses import replace
+from types import MappingProxyType
 
 import pytest
 from fastapi.testclient import TestClient
@@ -124,6 +125,40 @@ def test_a_dynasty_offseason_over_http_is_a_rookie_draft_then_a_cut_down(app):
     assert listed == "dynasty"
     assert (answer["game"]["phase"], answer["game"]["week"], answer["game"]["draft"]) == ("open", 1, None)
     assert answer["game"]["seasons_played"] == 1 and answer["game"]["matchup"] is not None
+
+
+def test_a_dynasty_league_is_not_rolled_over_without_its_rookie_class(app, monkeypatch):
+    """No rookie list and no draft picks on record: the rookie draft would have no picks and pass unseen."""
+    client, engine = app
+    game_id = finished(client, engine, small(), _loaded(engine, FIRST.season))
+    real = replay_pool.load_season_data
+
+    def no_rookies(session, season, *args, **kwargs):
+        data = real(session, season, *args, **kwargs)
+        return replace(data, experience=MappingProxyType({})) if season == SECOND.season else data
+
+    monkeypatch.setattr(replay_pool, "load_season_data", no_rookies)
+    status, detail = refused(client, f"/games/{game_id}/next-season")
+
+    assert (status, detail) == (503, f"The {SECOND.season} rookie class is not loaded: prepare the {SECOND.season} season again.")
+    assert get(client, f"/games/{game_id}")["phase"] == "complete"          # nothing moved
+
+
+def test_the_frozen_season_row_is_added_replaced_and_deleted(app):
+    """Every way a rollover leaves the league's one frozen season: onto a simulated season, onto another, onto a
+    plain replay (and a replay onto a replay: nothing to delete)."""
+    client, engine = app
+    game_id = finished(client, engine, small(), _loaded(engine, FIRST.season))
+    seen = []
+    with Session(engine) as session:
+        for kind, through, blob in (("live", 5, b"one"), ("future", 0, b"two"), ("replay", 0, None), ("replay", 0, None)):
+            replay_season_routes._store(session, game_id, kind, through, blob)
+            session.commit()
+            session.expire_all()
+            row = session.get(ReplaySeasonData, game_id)
+            seen.append(None if row is None else (row.kind, row.known_through, row.blob))
+
+    assert seen == [("live", 5, b"one"), ("future", 0, b"two"), None, None]
 
 
 def test_a_keeper_league_chooses_keepers_then_drafts(app):

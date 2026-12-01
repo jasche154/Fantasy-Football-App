@@ -124,6 +124,7 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   const press = async () => {
     if (isRefreshStep) return refresh.run();
     if (step === 'next_season') {
+      clearRefresh();
       setIsAdvancing(true);
       await act(() => startReplayNextSeason(game.id));
       return setIsAdvancing(false);

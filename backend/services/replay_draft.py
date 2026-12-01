@@ -269,7 +269,9 @@ def _candidates(state: State, known: SeasonData, allowed: Sequence[str], round_:
         return pool[:1], False
     rounds = REACH_ROUNDS[_band(round_)]
     reach = REACH_LIMIT if rounds is None else min(REACH_LIMIT, round(rounds * len(state.draft_order)))
-    return [p for p in ranked if p.adp <= overall + reach] or ranked, True
+    # the pick's place among all players: the kept ones count (a keeper draft starts well down the ADP list; in a
+    # startup draft this is `overall`)
+    return [p for p in ranked if p.adp <= len(taken) + 1 + reach] or ranked, True
 
 
 def _candidates_or_fallback(state: State, known: SeasonData, mine: Sequence[str], round_: int, overall: int,
