@@ -378,7 +378,7 @@ def test_the_stats_load_names_the_downloads_that_failed_and_forgets_them_next_ti
     feed = populate_stats.Feed("player_stats", populate_stats.PlayerStatsWeekly, lambda seasons: 1 / 0, "", "", "", "")
     monkeypatch.setattr(populate_stats, "engine", engine)
     monkeypatch.setattr(populate_stats, "FEEDS", [feed])
-    for step in ("apply_latest_teams", "sync_crosswalk", "load_snap_counts", "load_schedules", "load_injury_reports",
+    for step in ("ensure_schema", "apply_latest_teams", "sync_crosswalk", "load_snap_counts", "load_schedules", "load_injury_reports",
                  "load_depth_charts", "load_expert_rankings", "load_advanced_stats", "record_load",
                  "learn_source_weights"):
         monkeypatch.setattr(populate_stats, step, lambda *args: None)
@@ -397,8 +397,14 @@ def test_a_prepare_asked_for_during_a_rebuild_is_told_to_wait_not_that_it_is_don
 
     with replay_data.exclusive() as free:                       # a refresh's rebuild holds the import lock
         answer = replay_data.start_prepare(LIVE, bind=engine)
+        polled = get(app[0], "/seasons")["prepare"]             # what the setup page reads next
 
-    assert free and (answer["season"], answer["status"]) == (LIVE, "running")
+    with Session(engine) as session:
+        stored = system_status.read(session, replay_data.STATUS_KEY)
+    assert free and (answer["season"], answer["status"], answer["step"]) == (LIVE, "running", None)
+    assert polled["status"] == "running"                        # not the old "done": the page keeps polling
+    assert (stored["season"], stored["status"]) == (2019, "done")           # the record itself is untouched
+    assert get(app[0], "/seasons")["prepare"]["status"] == "done"           # and reads as itself once the lock is free
     assert not replay_data._prepare_lock.locked()               # and nothing was started
 
 
