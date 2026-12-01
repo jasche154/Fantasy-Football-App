@@ -1,6 +1,7 @@
 """The draft driven by State.slots (rookie and keeper drafts), the rookie draft's rules and a deep dynasty startup."""
 from collections import Counter
 from dataclasses import replace
+from types import MappingProxyType
 
 import pytest
 
@@ -77,6 +78,26 @@ def test_cpus_take_the_best_rookies_by_rookie_adp_give_or_take_their_chaos():
     taken = [pick.player_id for pick in done.picks]
     assert set(taken) <= set(pool[:len(taken) + 2 * settings.teams])
     assert sum(pool.index(pid) for pid in taken) < sum(range(len(taken))) + 3 * len(taken)
+
+
+def test_cpus_take_every_listed_rookie_before_an_unlisted_one():
+    """Real rookie lists are shorter than a 4-round draft: the unlisted rookies come after the listed ones."""
+    full = DATA.as_of(0)
+    settings = fakes.fake_settings(teams=6, mode="dynasty", rookie_rounds=3)
+    state = replace(fakes.drafted_state(settings), phase="draft", draft_kind="rookie", picks=(),
+                    slots=tuple((round_, team) for round_ in (1, 2, 3) for team in range(1, 7)))
+    listed = {p.player_id: full.rookie_adp[p.player_id] for p in rookies.rookie_pool(state, full)[:8]}
+    known = replace(full, rookie_adp=MappingProxyType(listed))
+
+    taken: list[int] = []
+    for _ in range(12):
+        team = rs.team(state, rd.on_the_clock(state, settings))
+        pid = rookies.cpu_pick(state, settings, known, 5, replace(team, is_user=False, chaos=0.4), len(taken) + 1)
+        state = rs.with_team(replace(state, picks=(*state.picks, rs.Pick(len(taken) + 1, 1, team.id, pid))),
+                             replace(team, roster=(*team.roster, pid)))
+        taken.append(pid)
+
+    assert set(listed) <= set(taken[:10]) and len(set(taken)) == 12
 
 
 def test_the_rookie_pool_is_unrostered_rookies_by_rookie_adp():

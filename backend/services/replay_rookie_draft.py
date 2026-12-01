@@ -42,7 +42,10 @@ def cpu_pick(state: State, settings: Settings, known: SeasonData, seed: int, tea
 
     def score(index: int) -> float:
         player = window[index]
-        rank = known.rookie_adp.get(player.player_id) or float(index + 1)
+        # His place in the draft, for listed and unlisted rookies alike (the pool is in rookie-ADP order, the
+        # unlisted after): a listed rookie's fixed ADP beside an unlisted one's shrinking place in the pool had
+        # CPUs pass over listed rookies once half the list was gone.
+        rank = float(overall + index)
         draw = max(MIN_DRAW, rank + float(noise[index]) * (SIGMA_BASE + SIGMA_PER_PICK * rank) * chaos)
         return draw * team.lean.get(player.position, 1.0)
     return window[min(range(len(window)), key=lambda i: (score(i), i))].player_id
