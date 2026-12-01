@@ -313,6 +313,21 @@ def test_buying_a_pick_and_selling_it_back_never_leaves_the_user_ahead(persona):
     assert trips, persona
 
 
+def test_a_decline_is_explained_when_the_cpu_would_send_only_a_pick():
+    """A side that sends no player has nobody to name in a lineup decline (it used to raise: max() of nothing)."""
+    state, know = dynasty_league()
+    mine = [p for p in rs.user_team(state).roster if know.by_id[p].position in SKILL]
+    deals = [(team.id, (a, b)) for team in state.teams if not team.is_user
+             for n, a in enumerate(mine) for b in mine[n + 1:]]
+
+    verdicts = [rt.evaluate(state, DYNASTY, know, USER, cpu, give, (picks.pick_id(NEXT, 1, cpu),), explain=True)
+                for cpu, give in deals]
+
+    declined = [v for v in verdicts if not v.accepted]
+    assert declined and all(v.decline for v in declined)
+    assert any(v.decline[0] != "decline_need" for v in declined)      # a lineup-led one among them is the case
+
+
 # ---------------- counters and chat ----------------
 
 def test_a_counter_to_a_declined_deal_with_picks_never_looks_a_pick_up_as_a_player(monkeypatch):

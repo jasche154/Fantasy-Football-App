@@ -270,7 +270,7 @@ def _suggestion(state: State, settings: Settings, know: Knowledge, mine: _Side, 
         return None
     if got < _chart(know, theirs.kept, just_added) + sum(theirs.picks_in):      # the depth discount bit: more pieces count little, ask for better ones
         return DEPTH_HINT
-    if len(mine.sends) >= MAX_PLAYERS_PER_SIDE:
+    if len(mine.sends) + len(mine.picks_out) >= MAX_PLAYERS_PER_SIDE:
         return _points_text(missing)
     def worth(receives: tuple[int, ...]) -> float:  # what they count receiving these for, net of cuts, spots freed
         after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.ir_slots,

@@ -180,10 +180,10 @@ def rule_decline(state: State, settings: Settings, know: Knowledge, receiver: Te
         return "decline_rule_traded", locked[0], None
     if not receiver.is_user and rs.trades_this_week(state, receiver.id) >= rs.MAX_TRADES_PER_WEEK:
         return "decline_rule_cap", None, None
+    if not receiver.is_user and replay_ir.ineligible(state, know, receiver.id):         # IR first, as blocked_reason
+        return "decline_rule_ir", None, None
     if not receiver.is_user and replay_taxi.blocked_reason(state, know, receiver.id):
         return "decline_rule_taxi", None, None
-    if not receiver.is_user and replay_ir.blocked_reason(state, know, receiver.id):
-        return "decline_rule_ir", None, None
     if mine.cover is None:
         return "decline_rule_lineup", None, rv.missing_slots(positions(know, mine.roster), settings)[0]
     return None
@@ -217,7 +217,7 @@ def decline(settings: Settings, know: Knowledge, side: Side, fair: bool = False)
     loved = [pid for pid in side.sends if replay_styles.markup(know, mind, pid) > 0]
     if loved and takes(side.rescore(attach=False)):
         return "decline_attached", max(loved, key=lambda pid: (replay_styles.markup(know, mind, pid), -pid)), None
-    if lineup_led(side):
+    if lineup_led(side) and side.sends:                # a side sending only picks has no player to name
         starters = rv.starters(know, side.team.roster, settings)
         return "decline_need", None, know.by_id[best_of(know, [p for p in side.sends if p in starters] or side.sends)].position
     if side.kept and all(know.by_id[pid].position in mind.deep and _deep_now(know, settings, side.team, pid)
