@@ -4,6 +4,7 @@ import { DefenseChip } from './gameUi';
 import { canGoOnIr, ConfirmButton, formatPoints, ReplayPlayerCell } from './shared';
 import { canSwap, slotLabel, spotState, type LineupSpot } from './teamLineup';
 import { lineupDragProps } from './useLineupDrag';
+import { TaxiPlaceButton, TaxiRows, type TaxiEditing } from './TaxiSquad';
 
 /** Lineup editing, passed only when the user may change this roster. */
 export interface RosterEditing {
@@ -19,6 +20,8 @@ export interface RosterEditing {
   /** Moves an active player to IR (swapping him with the player there, if any). */
   onIr: (playerId: number) => void;
   onActivate: (playerId: number) => void;
+  /** The taxi squad's controls (a dynasty league with taxi spots). */
+  taxi?: TaxiEditing;
 }
 
 interface TeamRosterTableProps {
@@ -28,6 +31,8 @@ interface TeamRosterTableProps {
   editing?: RosterEditing;
   /** Show the IR slot (the current, unplayed week only). */
   showIr?: boolean;
+  /** The league's taxi spots, shown under the IR slot with `showIr` (0: none). */
+  taxiSpots?: number;
 }
 
 /** The row's lineup button: the Move toggle (`pressed` set), or a place to put the player being moved. */
@@ -80,6 +85,7 @@ function Actions({ spot, editing, irName }: { spot: LineupSpot; editing: RosterE
         </button>
       )}
       {player && !source && canGoOnIr(player.injury) && <IrButton name={player.name} playerId={player.id} irName={irName} editing={editing} />}
+      {player && !source && <TaxiPlaceButton player={player} taxi={editing.taxi} />}
       {player && !source && <DropButton key={player.id} playerId={player.id} name={player.name} editing={editing} />}
     </td>
   );
@@ -153,7 +159,7 @@ function IrRow({ row, openPlayer, editing }: { row: ReplayPlayerRow | undefined;
 }
 
 /** Yahoo-style roster: starters in slot order with their total, then the bench, then the IR slot (current week). */
-export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = false }: TeamRosterTableProps) {
+export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = false, taxiSpots = 0 }: TeamRosterTableProps) {
   const starters = spots.filter((spot) => spot.slot !== 'BN');
   const bench = spots.filter((spot) => spot.slot === 'BN');
   const irName = team.ir[0]?.player.name;
@@ -197,6 +203,11 @@ export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = fal
           </tbody>
         )}
         {showIr && <tbody><IrRow row={team.ir[0]} openPlayer={openPlayer} editing={editing} /></tbody>}
+        {showIr && taxiSpots > 0 && (
+          <TaxiRows rows={team.taxi ?? []} spots={taxiSpots} hasActions={!!editing} taxi={editing?.taxi} isMoving={!!editing?.source}
+            renderCells={(taxiRow) => rowCells(taxiRow, editing?.source ? undefined : openPlayer)}
+            renderDrop={(player) => editing && <DropButton key={player.id} playerId={player.id} name={player.name} editing={editing} />} />
+        )}
       </table>
     </div>
   );
