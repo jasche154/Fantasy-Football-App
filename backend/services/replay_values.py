@@ -87,6 +87,8 @@ class ReplayValue:
     shock: str | None = None       # its kind: teammate_out, teammate_left, starter_back, role_won, role_lost
     hype_reason: str | None = None  # why his role jumped (replay_shocks.reason), when a shock lifts him STAR_MIN+
     fill_in: float | None = None   # a fill-in QB: the share of his team's games left he is expected to start
+    age: int | None = None         # a dynasty league only (SeasonData.age; None elsewhere or unknown): shown on rows
+    experience: int | None = None  # a dynasty league only: NFL seasons before this one (0 = a rookie), else None
 
 
 @dataclass(frozen=True, eq=False)
@@ -167,7 +169,8 @@ def _base(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
     live: dict[int, float] = {}
     charts, parts, source = replay_chart.base_charts(chart_data, rows, priors, week, end_week, drafted,
                                                      regular if two_qb else None, frozen, live, since, board)
-    rows = [{**row, **charts[row["player_id"]]} for row in rows]
+    shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid)}) if chart_data.dynasty         else (lambda pid: {})
+    rows = [{**row, **charts[row["player_id"]], **shown(row["player_id"])} for row in rows]
     replacement = replacement_levels(((r["position"], r["ros_ppg"]) for r in rows if r["position"] in SKILL), league)
     return _Base(MappingProxyType({r["player_id"]: _valued(r, replacement) for r in rows}), chart_data, parts,
                  MappingProxyType(replacement), source, MappingProxyType(live), regular)

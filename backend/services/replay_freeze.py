@@ -4,13 +4,15 @@ Re-exported by replay_values.
 
 `chart_view(data, league)`: (the 1-QB season, the season the chart's value curve reads, the season whose ADP
 sets the preseason picks): the superflex view for a superflex lineup, then under 12 teams
-replay_league_size.sized for the curve only."""
+replay_league_size.sized for the curve only. A dynasty league's season is read before its ADP moved to the dynasty
+board (replay_dynasty.redraft): its chart is the one-season chart x what the dynasty market pays for age, plus the
+rookie floor (replay_dynasty_value), while the draft and the ADP shown follow the dynasty board."""
 from collections import defaultdict
 from collections.abc import Mapping
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import replay_chart, replay_league_size, replay_pool, replay_slots, replay_superflex
+from services import replay_chart, replay_dynasty, replay_league_size, replay_pool, replay_slots, replay_superflex
 from services.league import LeagueSettings
 from services.replay_pool import SeasonData
 from services.replay_rows import _priors, _row
@@ -18,7 +20,8 @@ from services.replay_rows import _priors, _row
 
 def chart_view(data: SeasonData, league: LeagueSettings) -> tuple[SeasonData, SeasonData, SeasonData]:
     """(regular, curve, board) for `data` as `league` values it (module docstring)."""
-    regular = replay_superflex.one_qb(data)                     # superflex: non-QBs as in a 1-QB league
+    data = replay_dynasty.redraft(data)                         # a dynasty league's chart: one-season list x age
+    regular = replay_superflex.one_qb(data)                   # superflex: non-QBs as in a 1-QB league
     board = replay_chart.superflex_view(data) if replay_slots.two_qb(league.starters) else regular
     return regular, replay_league_size.sized(board, league), board
 

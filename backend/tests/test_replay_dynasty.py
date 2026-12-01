@@ -53,15 +53,16 @@ def test_the_dynasty_eval_scores_a_season_only_on_games_played_and_never_below_z
     assert evaluation.summarize([report])["dynasty"]["all"] == report["dynasty"]["all"]
 
 
-def test_the_chart_reads_the_dynasty_board_for_its_value_curve():
+def test_the_chart_reads_the_one_season_list_not_the_dynasty_board():
     view = replay_dynasty.view(DATA)
     league = rv.league_settings(fakes.fake_settings())
     first_rb = min(DYNASTY[pid] for pid in LISTED if BASE.players[pid].position == "RB")
 
     assert replay_chart.slot_curve(view)["RB"][0] == first_rb != replay_chart.slot_curve(DATA)["RB"][0]
-    assert replay_chart.slot_curve(view)["K"] == replay_chart.slot_curve(DATA)["K"]
-    assert rv.knowledge(view, league, 1, 17).by_id[LISTED[0]].chart != rv.knowledge(DATA, league, 1, 17).by_id[
-        LISTED[0]].chart
+    assert replay_dynasty.redraft(view).players == DATA.players and replay_dynasty.redraft(view).dynasty
+    plain = {v.player_id: v.chart for v in rv.knowledge(DATA, league, 1, 17).values}
+    priced = {v.player_id: v.chart for v in rv.knowledge(view, league, 1, 17).values}
+    assert all(priced[pid] == plain[pid] for pid in plain if pid not in BASE.age and pid not in BASE.rookie_pick)
 
 
 def test_one_view_per_season_and_its_as_of_copies_are_the_seasons_own():
@@ -73,8 +74,10 @@ def test_one_view_per_season_and_its_as_of_copies_are_the_seasons_own():
     assert view.as_of(0).dynasty_adp == DYNASTY                    # preseason facts: kept whole
 
 
-def test_without_a_dynasty_list_every_league_gets_the_season_itself():
-    assert replay_dynasty.view(BASE) is BASE
+def test_without_a_dynasty_list_a_dynasty_league_gets_the_season_marked_and_others_the_season_itself():
+    marked = replay_dynasty.view(BASE)
+    assert marked.dynasty and not BASE.dynasty and marked.players is BASE.players
+    assert replay_dynasty.redraft(marked) is marked and replay_dynasty.view(BASE.as_of(3)) is marked.as_of(3)
     for mode in ("redraft", "keeper"):
         assert replay_dynasty.for_league(DATA, fakes.fake_settings(mode=mode)) is DATA
     assert replay_dynasty.for_league(DATA, fakes.fake_settings(mode="dynasty")) is replay_dynasty.view(DATA)
@@ -118,4 +121,4 @@ def test_a_simulated_future_season_ages_everyone_and_ranks_its_rookies_by_the_ma
 
     assert dict(found.experience) == {1: 1, 2: 7, rookie_a: 0, rookie_b: 0, rookie_c: 0}
     assert dict(found.rookie_adp) == {rookie_b: 1.0, rookie_a: 2.0} and found.dynasty_adp == {}
-    assert replay_dynasty.view(found) is found                      # no list: redraft prices
+    assert replay_dynasty.view(found).players is found.players     # no list: the redraft board
