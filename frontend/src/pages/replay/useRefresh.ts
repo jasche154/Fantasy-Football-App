@@ -56,9 +56,11 @@ async function downloaded(start: ReplayPrepareStatus, signal: AbortSignal, onPro
   while (status.status === 'running') {
     await wait(REFRESH_POLL_MS, signal);
     try {
-      // No import on record any more, or another season's: this one is over, so ask the league.
+      // No import on record any more: this one is over, so ask the league. Another season's on record: this one
+      // is over too, but how it ended was overwritten, so say that rather than pass it off as clean.
       const next = (await getReplaySeasons(signal)).prepare;
-      status = next && next.season === start.season ? next : { ...status, status: 'done' };
+      if (next && next.season === start.season) status = next;
+      else status = { ...status, status: 'done', error: next ? 'its result was not seen' : null };
       failed = 0;
       onProgress(status);
     } catch (error) {

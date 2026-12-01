@@ -118,10 +118,10 @@ describe('GameHub live refresh', () => {
     const message = "Week 12's games are final, but its projections or injury reports are not loaded yet. Try again.";
     const { user } = renderHub(LOCKED, [
       refreshRoute(answer(LOCKED, { download: running(), started: true }), answer(LOCKED, { message })),
-      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'done', step: null, error: 'results download failed' } })) },
+      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'done', step: null, error: 'downloads failed: player_stats 2026' } })) },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
-    expect(await screen.findByText(`${message} The download reported: results download failed.`)).toBeInTheDocument();
+    expect(await screen.findByText(`${message} The download reported: downloads failed: player_stats 2026.`)).toBeInTheDocument();
   });
 
   it('says when the download failed, with its error, and does not refresh', async () => {
@@ -170,6 +170,29 @@ describe('GameHub live refresh', () => {
 
     expect(await screen.findByText('Week 12 is in.')).toBeInTheDocument();
     expect(api.callsTo(REFRESH_PATH, 'POST').map((call) => call.body)).toEqual([{ download: true }, { download: true }, { download: false }]);
+  });
+
+  it("asks for its own download after one it did not start, even for the same season", async () => {
+    const replies = [answer(LOCKED, { download: running('adp') }), answer(LOCKED, { download: running(), started: true }),
+      answer(AFTER, { refreshed: { from_week: 12, through: 12 } })];
+    const { api, user } = renderHub(LOCKED, [
+      { method: 'POST', path: REFRESH_PATH, reply: () => replies.shift() as MockReply },
+      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'done', step: null, error: null } })) },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
+
+    expect(await screen.findByText('Week 12 is in.')).toBeInTheDocument();
+    expect(api.callsTo(REFRESH_PATH, 'POST').map((call) => call.body)).toEqual([{ download: true }, { download: true }, { download: false }]);
+  });
+
+  it('says so when its own download was overwritten by another season\u2019s before it was seen', async () => {
+    const message = "Week 12's NFL games are not final yet.";
+    const { user } = renderHub(LOCKED, [
+      refreshRoute(answer(LOCKED, { download: running(), started: true }), answer(LOCKED, { message })),
+      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2019, status: 'running', step: 'adp', error: null } })) },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
+    expect(await screen.findByText(`${message} The download reported: its result was not seen.`)).toBeInTheDocument();
   });
 
   it('gives up when the progress checks keep failing', async () => {
