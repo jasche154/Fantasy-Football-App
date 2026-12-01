@@ -194,7 +194,7 @@ def clear_cache() -> None:
 
 
 def _pick_values(state: State, settings: Settings, know: Knowledge, picks: Sequence[int]) -> tuple[float, ...]:
-    found = replay_picks.values(state, settings, picks)
+    found = replay_picks.values(state, settings, picks, know)
     return tuple(found[pid] for pid in picks)
 
 
@@ -224,6 +224,9 @@ def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: 
                  - _season(settings, know, rs.counted(team)), 2)
     taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
     kept = tuple(pid for pid in receives if pid in roster or pid in ir or pid in taxi)   # a throw-in it cuts is worth nothing
+    if free and not team.is_user:       # nobody is cut in a draft trade, but the cut-down follows: only who survives it
+        stays = set(sorted(roster, key=lambda pid: (-know.by_id[pid].chart, pid))[:settings.roster_size])
+        kept = tuple(pid for pid in kept if pid in stays or pid in ir or pid in taxi)
     side = _Side(team, sends, receives, cut, roster, kept, filled, gain, just_added=just_added,
                  picks_out=values_out, picks_in=values_in)
     if team.is_user:

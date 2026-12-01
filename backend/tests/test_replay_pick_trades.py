@@ -188,7 +188,27 @@ def test_a_sweetener_is_the_pick_closest_to_the_gap_and_only_one_that_narrows_it
     assert ai._sweetener(menu, 4.0) is None and ai._sweetener([], 50.0) is None and ai._sweetener(menu, -5.0) is None
 
 
-def test_cpu_built_deals_carry_at_most_one_pick_and_only_in_a_dynasty_league():
+def test_a_cpu_reaches_for_a_pick_only_in_its_pick_weeks_and_as_the_race_says(monkeypatch):
+    """Contenders pay with picks and rebuilders ask for them (the user's included); nobody before the race forms."""
+    state, know = dynasty_league()
+    cpu, other, user = rs.team(state, CPU), rs.team(state, 2), rs.user_team(state)
+    race = {"spot": set(), "out": set()}
+    monkeypatch.setattr(ai.replay_styles, "in_spot", lambda state, settings, team: team in race["spot"])
+    monkeypatch.setattr(ai.replay_styles, "rebuilding", lambda state, settings, team: team in race["out"])
+
+    assert not ai._pays_in_picks(state, DYNASTY, cpu, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    race.update(spot={cpu.id}, out={other.id})
+    assert ai._pays_in_picks(state, DYNASTY, cpu, other) and ai._pays_in_picks(state, DYNASTY, cpu, user)
+    assert not ai._pays_in_picks(state, DYNASTY, other, cpu)      # a rebuilder keeps his picks
+    assert ai._pays_in_picks(state, DYNASTY, user, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    weeks = [ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]
+    assert 0.3 < sum(weeks) / len(weeks) < 0.5 and weeks == [
+        ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]     # seeded: the same again
+
+
+def test_cpu_built_deals_carry_at_most_one_pick_and_only_in_a_dynasty_league(monkeypatch):
+    monkeypatch.setattr(ai, "_dealing_picks", lambda state, cpu: True)       # a pick week, both sides in the right race
+    monkeypatch.setattr(ai, "_pays_in_picks", lambda state, settings, team, other: True)
     state, know = dynasty_league()
     sender, receiver = rs.team(state, 2), rs.team(state, CPU)
 
@@ -257,7 +277,10 @@ def test_selling_a_pick_and_buying_it_back_never_leaves_the_user_ahead(persona):
             if sold is None or not sold.accepted:
                 continue
             swapped = replace(rt._apply(state, DYNASTY, know, USER, CPU, (pick,), get, sold), traded={})
-            backs = [b for b in _packages(list(get)) if (found := _verdict(swapped, know, b, (pick,))) and found.accepted]
+            # with what he received or with any of his own best players: whatever he pays, he keeps `get` less that
+            own = [p for p in _skill(swapped, know, USER, 6) if p not in get]
+            backs = [b for b in (*_packages(list(get)), *((p,) for p in own))
+                     if (found := _verdict(swapped, know, b, (pick,))) and found.accepted]
             kept = max((_chart(know, get) - _chart(know, b) for b in backs), default=None)
             if kept is not None:
                 assert kept <= TRIP_CEILING[style] * start + 0.5, (persona, pick, get, backs)

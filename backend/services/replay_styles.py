@@ -77,6 +77,11 @@ def rebuilding(state: State, settings: Settings, team_id: int) -> bool:
     return _in_race(state) and not _in_spot(state, settings, team_id)
 
 
+def in_spot(state: State, settings: Settings, team_id: int) -> bool:
+    """Is he in a playoff spot, from league week CONTEND_FROM on? (Before it nobody is in or out.)"""
+    return _in_race(state) and _in_spot(state, settings, team_id)
+
+
 def _in_race(state: State) -> bool:
     """During a rookie draft (week 0, no games yet) the race is last season's: on when there was one."""
     if rs.rookie_draft(state):

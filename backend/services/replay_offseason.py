@@ -72,11 +72,10 @@ def _carried(teams: Sequence[rs.Team], before: Sequence[tuple[int, str, str]], k
 
 
 def _promote_stale(team: rs.Team, known: SeasonData) -> rs.Team:
-    """A CPU's taxi players past their second season (or gone from the pool) back on its active roster, so no CPU is
-    blocked in the offseason (the cut-down after the rookie draft brings it to the limit); the user's stay, and
-    block his trades until he activates or drops them (replay_taxi.blocked_reason). Taxi players otherwise stay."""
-    if team.is_user:
-        return team
+    """A team's taxi players past their second season (or gone from the pool) back on its active roster, so nobody
+    is blocked in the offseason (the cut-down after the rookie draft brings it to the limit). The user's too: no
+    taxi move or drop is possible during the rookie draft, so a stale one would shut him out of its trades with no
+    way to fix it. Taxi players otherwise stay."""
     stale = tuple(pid for pid in team.taxi
                   if known.experience.get(pid, replay_taxi.VETERAN) > replay_taxi.MAX_EXPERIENCE)
     return replace(team, roster=(*team.roster, *stale), taxi=tuple(pid for pid in team.taxi if pid not in stale))

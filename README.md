@@ -1565,12 +1565,20 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   each pick's owner when it comes up, so a pick traded mid-draft moves at once: trade for the pick on the clock
   and you are on the clock; trade yours away and the CPUs pick on. A CPU's position in the race during the draft
   is last season's finish. Trades are closed in a startup or keeper draft, while choosing keepers and in the
-  cut-down. After the draft the used season's picks are gone and pending offers lapse.
+  cut-down. After the draft the used season's picks are gone and pending offers lapse. A pick still on the board
+  is worth no more than the rookie it can still become (the k-th pick from now, the k-th best rookie left), and
+  a CPU pays nothing for a throw-in it would cut right after the draft. The window is your picks' doing: if you
+  hold none in a draft the CPUs run it at once, and it ends with your last pick.
+- **How often CPUs deal in picks**: a CPU reaches for a pick only in a seeded 2 of its 5 weeks
+  (`replay_trade_ai.PICK_WEEKS`, set by hand), and only as the race says once it has formed (league week 4):
+  a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when it is out of one. Measured on
+  the test league: about one CPU offer in six carries a pick (three in four before these rules).
 - **Taxi squad** (dynasty, 0-5 spots, `services/replay_taxi.py`): a rookie or second-year player can sit on it,
   freeing his roster spot; he never starts and counts against no limit, and can be traded (he lands on the
-  receiver's taxi squad when it has room). He stays there over a rollover; one who is now past his second season
-  blocks his team's adds, claims and trades until it activates or drops him (CPUs bring theirs up at the
-  rollover). After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
+  receiver's taxi squad when it has room). He stays there over a rollover, except one who is now past his second season: he
+  comes up to the active roster then (yours too: nothing can be activated or dropped during the rookie draft).
+  In season, a taxi player who can no longer sit there blocks his team's adds, claims and trades until it
+  activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
   your cut-down you can do the same (only the active roster counts), and an activation there needs no drop.
 
 ### Simulated seasons (Replay League)

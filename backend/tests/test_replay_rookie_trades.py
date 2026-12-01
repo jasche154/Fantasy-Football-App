@@ -247,23 +247,60 @@ def _with_taxi(settings: rs.Settings) -> tuple[rs.State, dict[int, tuple[int, in
     return done, moved
 
 
-def test_taxi_players_stay_over_a_rollover_and_stale_cpu_ones_come_up():
+def test_taxi_players_stay_over_a_rollover_and_everyones_stale_ones_come_up():
+    """The user's too: nothing can be activated or dropped during the rookie draft, so a stale taxi player would
+    shut him out of its trades with no way out."""
     settings = small(taxi=2)
     done, moved = _with_taxi(settings)
     new, state = rolled(settings, state=done)
     know = know_of(state, new)
     user = rs.user_team(state)
 
-    assert user.taxi == moved[user.id] and replay_taxi.ineligible(state, know, user.id) == (moved[user.id][1],)
     assert user.id in moved and len(moved) >= 3
-    for team in (t for t in state.teams if not t.is_user and t.id in moved):
+    for team in (t for t in state.teams if t.id in moved):
         young, old = moved[team.id]
         assert team.taxi == (young,) and old in team.roster
         assert not replay_taxi.blocked_reason(state, know, team.id)
     cpu = next(t for t in state.teams if not t.is_user)
-    with pytest.raises(ValueError, match="taxi squad"):
-        rg.propose_trade(state, new, data_of(state), seed_of(new, state), cpu.id,
-                         picks.owned(state, new, user.id)[:1], picks.owned(state, new, cpu.id)[:1])
+    rt.evaluate(state, new, know, user.id, cpu.id, picks.owned(state, new, user.id)[:1],
+                picks.owned(state, new, cpu.id)[:1])              # no "activate him first": the user can trade
+
+
+def test_a_pick_on_the_board_is_worth_no_more_than_the_rookie_it_can_still_become():
+    new, state = rolled(small())
+    know = know_of(state, new)
+    board = [pid for team in state.teams for pid in picks.owned(state, new, team.id) if picks.draft_place(state, pid)]
+    left = sorted((v.chart for pid, v in know.by_id.items()
+                   if know.experience.get(pid) == 0 and pid not in rs.rostered(state)), reverse=True)
+
+    curve, capped = picks.values(state, new, board), picks.values(state, new, board, know)
+
+    assert board and all(capped[pid] <= curve[pid] for pid in board) and any(capped[pid] < curve[pid] for pid in board)
+    for pid in board:
+        ahead = picks.draft_place(state, pid) - len(state.picks)
+        assert capped[pid] <= (left[ahead - 1] if ahead <= len(left) else 0.0) + 0.05
+
+
+def test_a_cpu_does_not_pay_for_players_it_will_cut_right_after_the_draft():
+    """Nobody is cut in a draft trade, but the cut-down follows: a throw-in below the CPU's cut line adds nothing."""
+    new, state = rolled(small())
+    know = know_of(state, new)
+    user = rs.user_team(state)
+    pick = tuple(picks.owned(state, new, user.id)[:1])
+    scrubs = sorted(user.roster, key=lambda p: (know.by_id[p].chart, p))[:3]
+    chart = lambda pid: (-know.by_id[pid].chart, pid)             # noqa: E731
+    checked = 0
+    for cpu in (t for t in state.teams if not t.is_user):
+        asked = (min(cpu.roster, key=lambda p: (abs(know.by_id[p].chart - picks.value(state, new, know, pick[0])), p)),)
+        after = [p for p in cpu.roster if p not in asked] + scrubs
+        stays = [p for p in scrubs if p in sorted(after, key=chart)[:new.roster_size]]
+        if len(stays) == len(scrubs):
+            continue                                              # every throw-in would make this roster
+        padded = rt.evaluate(state, new, know, user.id, cpu.id, (*pick, *scrubs), asked)
+        kept_only = rt.evaluate(state, new, know, user.id, cpu.id, (*pick, *stays), asked)
+        assert padded.score == pytest.approx(kept_only.score, abs=0.05), cpu.name      # the CPU's own score
+        checked += 1
+    assert checked
 
 
 def test_cpus_stash_rookies_on_open_taxi_spots_before_cutting():

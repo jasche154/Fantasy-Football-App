@@ -199,13 +199,22 @@ def curve() -> tuple[float, ...]:
 def value(state: State, settings: Settings, know, item_id: int) -> float:
     """The pick's worth on the 0-1000 trade chart (module docstring). Reads the standings so far, nothing later;
     `know` (the week's player values) is the signature every trade value shares and is not needed here."""
-    return values(state, settings, (item_id,))[item_id]
+    return values(state, settings, (item_id,), know)[item_id]
 
 
-def values(state: State, settings: Settings, ids: Sequence[int]) -> dict[int, float]:
+def _rookies_left(state: State, know) -> list[float]:
+    """Chart values of the rookies still on the board, best first (public: everyone sees the board)."""
+    taken = rs.rostered(state)
+    return sorted((value.chart for pid, value in know.by_id.items()
+                   if know.experience.get(pid) == 0 and pid not in taken), reverse=True)
+
+
+def values(state: State, settings: Settings, ids: Sequence[int], know=None) -> dict[int, float]:
     """{pick id: value} for several picks, the standings read once; a pick of the running rookie draft at its own
-    overall place."""
+    overall place, and (with `know`) never above the rookie it can still become: the k-th pick from now takes at
+    best the k-th best rookie left, so once the good ones are gone a pick is not sold at the curve's price."""
     places = slots(state, settings) if ids else {}
+    left: list[float] | None = None
     found = {}
     for item_id in ids:
         pick, now = parse(item_id), draft_place(state, item_id)
@@ -213,6 +222,10 @@ def values(state: State, settings: Settings, ids: Sequence[int]) -> dict[int, fl
         place = places[pick.team] if years == 0 else (settings.teams + 1) / 2
         overall = now if now is not None else (pick.round - 1) * settings.teams + place
         found[item_id] = round(replay_picks_fit.at(curve(), overall) * YEAR_DISCOUNT ** max(years, 0), 1)
+        if now is not None and know is not None:
+            left = _rookies_left(state, know) if left is None else left
+            ahead = now - len(state.picks)                      # 1 = the pick on the clock
+            found[item_id] = min(found[item_id], round(left[ahead - 1], 1) if 0 < ahead <= len(left) else 0.0)
     return found
 
 

@@ -51,7 +51,7 @@ from itertools import combinations
 
 import numpy as np
 
-from services import (replay_fans, replay_personas, replay_picks, replay_state as rs, replay_trade_value as tv,
+from services import (replay_fans, replay_personas, replay_picks, replay_state as rs, replay_styles, replay_trade_value as tv,
                       replay_trades as rt)
 from services.replay_pool import SKILL
 from services.replay_state import Settings, State, Team
@@ -62,6 +62,8 @@ EXTRA_ATTEMPT_CHANCE = 0.5      # each attempt after the first
 MAX_PAIRS = 3                   # pairs of CPUs one attempt asks before it gives up
 TOP_SKILL = 8                   # players per team the search may move
 PACKAGE_SIZES = (1, 2)          # 1-for-1, 2-for-1, 1-for-2 and 2-for-2
+PICK_WEEKS = 0.4                # share of a CPU's weeks in which it deals in picks: hand-set to the user's ask
+                                # (about one CPU offer in five carries a pick; 47% measured without it, 74% before the race gate)
 MAX_SCORED = 12                 # deals that get the full evaluation for an offer to the user
 PAIR_SCORED = 8                 # and for each pair of CPUs
 EDGE_SLACK = 0.04                # package sums leave out the star premium: look a little wider before evaluating
@@ -119,6 +121,23 @@ def _menu(state: State, settings: Settings, team: Team) -> list[tuple[float, int
                   replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id)).items())
 
 
+def _pays_in_picks(state: State, settings: Settings, team: Team, other: Team) -> bool:
+    """May one of `team`'s picks go into a CPU-built deal with `other`? Only once the race has formed, and only the
+    way real leagues trade them: a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when
+    that CPU is out of one (a rebuilder asks for picks, the user's included). Without this a pick sweetened three
+    CPU offers in four."""
+    gives = team.is_user or replay_styles.in_spot(state, settings, team.id)
+    takes = other.is_user or replay_styles.rebuilding(state, settings, other.id)
+    return gives and takes and not (team.is_user and other.is_user)
+
+
+def _dealing_picks(state: State, cpu: Team) -> bool:
+    """Is this CPU, the one building the deal, dealing in picks this week? A seeded PICK_WEEKS of its weeks (the
+    league's own dice: every CPU's draft chaos comes from the game's seed)."""
+    league = int(sum(team.chaos for team in state.teams) * 1_000_000)
+    return float(rs.rng(league, "pick weeks", state.week, cpu.id).random()) < PICK_WEEKS
+
+
 def _sweetener(menu: Sequence[tuple[float, int]], needed: float) -> tuple[float, int] | None:
     """The pick worth closest to `needed` (chart points; `menu` cheapest first), if it narrows the gap (worth
     under twice it)."""
@@ -159,7 +178,9 @@ def _candidates(state: State, settings: Settings, know: Knowledge, sender: Team,
     # a fan's rival is checked once per package, not once per pair (the search's hot loop)
     theirs = [get for get in theirs if not _hated(know, sender, get[1])]
     guard, to_user, room = tv.MARKET_GUARD, sender.is_user, settings.roster_size - len(sender.roster)
-    my_picks, their_picks = _menu(state, settings, sender), _menu(state, settings, receiver)
+    dealing = _dealing_picks(state, receiver)
+    my_picks = _menu(state, settings, sender) if dealing and _pays_in_picks(state, settings, sender, receiver) else []
+    their_picks = _menu(state, settings, receiver) if dealing and _pays_in_picks(state, settings, receiver, sender) else []
     found = []
 
     def consider(give: Package, get: Package) -> bool:
