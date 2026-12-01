@@ -177,7 +177,13 @@ body:has(.game) { background: var(--game-bg); }
 .scorebug__record-line { font-size: var(--text-sm); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* The one primary button. */
-.scorebug__advance { grid-area: advance; justify-self: end; min-height: 44px; padding-inline: var(--space-4); white-space: normal; text-align: center; }
+.scorebug__actions { grid-area: advance; justify-self: end; display: flex; flex-wrap: wrap; justify-content: end; gap: var(--space-2); }
+.scorebug__refresh { min-height: 44px; }
+.scorebug__advance { min-height: 44px; padding-inline: var(--space-4); white-space: normal; text-align: center; }
+/* Two buttons on a phone: their own row, so they never squeeze the record out. */
+@media (max-width: 899.98px) {
+  .scorebug:has(.scorebug__refresh) { grid-template-areas: 'exit league theme' 'game game game' 'week record record' 'advance advance advance'; }
+}
 
 @media (min-width: 900px) {
   .game, html:has(.game) { --game-top-clearance: 8.5rem; --game-bottom-clearance: 0px; }

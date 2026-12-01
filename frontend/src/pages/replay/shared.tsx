@@ -169,6 +169,10 @@ export function buzzLabel(text: string): string {
   return `Buzz: ${text}`;
 }
 
+/** A season download's steps (PrepareStatus.step) in plain words. */
+export const STEP_LABELS: Record<string, string> = { starting: 'starting', results: 'new results', game_results: 'game results', adp: 'ADP',
+  projections: 'projections', injuries: 'injury reports', snaps: 'snap counts', experts: 'expert ranks' };
+
 /** Where a league's draft ADP comes from: real drafts for a past or full live season, the simulated market for
  * a league that drafts mid-season or plays a future season. */
 export function adpSource(kind: ReplaySummary['kind'], startsNow: boolean): string {

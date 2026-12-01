@@ -490,10 +490,22 @@ def status(session: Session) -> dict | None:
     return value
 
 
-def _run_prepare(bind: Engine, season: int, force: bool) -> None:
+def load_results(seasons: list[int]) -> None:
+    """The newest real results, loaded as services/auto_update does (populate_stats.load_data, on the app's own
+    engine). shortcut: nothing stops auto_update's 6-hourly load running at the same time (neither holds a lock);
+    the loaders upsert, so the later one wins. Share one lock with auto_update if they ever collide."""
+    from database.populate_stats import load_data
+
+    load_data(seasons)
+
+
+def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:
     try:
         with Session(bind) as session:
             try:
+                if results:                             # a live league's refresh: the newest weeks first
+                    system_status.record(session, STATUS_KEY, _state(season, "running", "results"))
+                    load_results([season])
                 summary = prepare_season(session, season, force=force, on_step=lambda step: system_status.record(
                     session, STATUS_KEY, _state(season, "running", step)))
                 problems = ", ".join(sorted(set(summary["errors"].values()))) or None
@@ -507,9 +519,10 @@ def _run_prepare(bind: Engine, season: int, force: bool) -> None:
         _prepare_lock.release()
 
 
-def start_prepare(season: int, bind: Engine | None = None, force: bool = False) -> dict:
+def start_prepare(season: int, bind: Engine | None = None, force: bool = False, results: bool = False) -> dict:
     """Prepare a season on a background thread; poll status(). Only one runs at a time: while one is
-    running this returns ITS status (maybe another season) and starts nothing."""
+    running this returns ITS status (maybe another season) and starts nothing. `results`: first load the
+    season's newest real results (`load_results`, step "results"), as a live league's refresh needs."""
     if bind is None:
         from database.db import engine as bind
     with Session(bind) as session:
@@ -518,7 +531,7 @@ def start_prepare(season: int, bind: Engine | None = None, force: bool = False) 
             return status(session) or _state(season, "running", None)
         started = _state(season, "running", "starting")
         system_status.record(session, STATUS_KEY, started)
-    threading.Thread(target=_run_prepare, args=(bind, season, force), name="replay-prepare", daemon=True).start()
+    threading.Thread(target=_run_prepare, args=(bind, season, force, results), name="replay-prepare", daemon=True).start()
     return started
 
 

@@ -12,7 +12,7 @@ import { useAction } from '../../hooks/useAction';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { DEFAULT_BENCH, LeagueFormatFields, presetRules, sameStarters, ScoringFields, STANDARD_STARTERS, startersBody } from './LeagueRulesFields';
 import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoice } from './SeasonChoice';
-import { adpSource } from './shared';
+import { adpSource, STEP_LABELS } from './shared';
 
 const POLL_MS = 3000;
 const RANDOM = 'random';
@@ -23,8 +23,6 @@ const DEFAULT_PLAYOFF_END: ReplayPlayoffEndWeek = 17;
 const MIN_PLAYOFF_TEAMS = 4;
 const MAX_PLAYOFF_TEAMS = 8;
 const MAX_NAME_LENGTH = 60;
-const STEP_LABELS: Record<string, string> = { starting: 'starting', game_results: 'game results', adp: 'ADP', projections: 'projections',
-  injuries: 'injury reports', snaps: 'snap counts' };
 
 const WAIVER_MODES: readonly { value: ReplayWaiverMode; title: string; text: string }[] = [
   { value: 'wednesday', title: 'Wednesday waivers', text: 'After each week, unrostered players sit on waivers until Wednesday, when claims settle in priority order.' },
@@ -129,6 +127,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [season, setSeason] = useState('');
   const [kind, setKind] = useState(PAST);                  // PAST, or a simulated season's number
   const [start, setStart] = useState<ReplayStart>('full');
+  const [liveOnly, setLiveOnly] = useState(false);         // the live season only: Play waits for each week's real games
   const isSubmitting = useRef(false);                      // a second press before the first re-render sends nothing
   const submitRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
@@ -202,6 +201,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
             bench: bench === DEFAULT_BENCH ? undefined : bench,
             scoring_rules: isCustom ? rules : undefined,
             start: isLive ? (isNow ? 'now' : 'full') : undefined,
+            live: (isLive && liveOnly) || undefined,
           });
           isSubmitting.current = false;
           if (result) onCreated(result.game);
@@ -221,6 +221,13 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
                   <div role="status">
                     {isNow && <p className="hint replay-setup__now">{nowSummary(sim.through, chosenEnd, chosenPlayoffTeams)}</p>}
                   </div>
+                  <label className="checkbox">
+                    <input type="checkbox" checked={liveOnly} onChange={(event) => setLiveOnly(event.target.checked)} />
+                    <span>
+                      Live league: wait for real games
+                      <span className="checkbox__hint">Play is locked until that week’s NFL games are final. Refresh pulls them in.</span>
+                    </span>
+                  </label>
                 </div>
               )}
               <div className="replay-setup__grid">

@@ -87,6 +87,12 @@ def progress(session: Session, season: int) -> tuple[int, int]:
     return through, last_week
 
 
+def last_weeks(session: Session) -> dict[int, int]:
+    """{season: its last regular-season week} for every season with a stored schedule."""
+    return dict(session.execute(select(NflGame.season, func.max(NflGame.week))
+                                .where(NflGame.game_type == REGULAR_SEASON).group_by(NflGame.season)).all())
+
+
 def newest_started(session: Session) -> tuple[int, int, int] | None:
     """(season, through, last week) of the newest season with week 1 final, no later than this year; None when
     there is none. Walks down the seasons with a schedule (small tables), skipping any gap."""

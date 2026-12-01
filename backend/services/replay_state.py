@@ -85,6 +85,8 @@ class Settings(_Record):
                                              # leagues saved before there were several lists read "ppr"
     start_week: int = 1                      # the first week this league plays; > 1 = it was drafted mid-season
     sim_from: int | None = None              # the first simulated NFL week of its season (None: all real)
+    live_only: bool = False                  # a live league that never plays a simulated week: it waits for the
+                                             # real games and refreshes (services/replay_refresh); old saves: False
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -546,8 +548,11 @@ def load(session: Session, league_id: int) -> tuple[ReplayLeague, Settings, Stat
     return row, settings_from_json(row.settings), state_from_json(row.state)
 
 
-def save(session: Session, row: ReplayLeague, state: State) -> None:
+def save(session: Session, row: ReplayLeague, state: State, settings: Settings | None = None) -> None:
+    """Commit the new state; `settings` too when they changed (a live league's refresh moves sim_from)."""
     row.state = to_json(state)
+    if settings is not None:
+        row.settings = to_json(settings)
     row.updated_at = utc_now()
     session.commit()
 

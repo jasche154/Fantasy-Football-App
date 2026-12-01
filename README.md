@@ -1547,7 +1547,22 @@ trades, IR, playoffs, no hindsight) are the same as in a past season. A new leag
   league (table `replay_season_data`, `services/replay_blob.py`, compressed versioned JSON). New real data
   (a finished week, an nflverse stat correction, an updated offseason file) reaches every league created
   after it, with no restart or Prepare needed (the season cache is keyed on the data), and never one created
-  before it; deleting a league deletes its season. A league whose saved season can't be read (a damaged
+  before it unless you refresh it (next item); deleting a league deletes its season.
+- **Refresh (live leagues):** until a live league has played its first simulated week, its **Refresh**
+  button (`POST /api/replay/games/{id}/refresh`, `services/replay_refresh.py`) rebuilds its season on every
+  real week usable now: weeks with final results whose projections and injury tags are loaded (expert ranks
+  may lag: the trade chart then reads the newest ones it has). The whole rest of the season is simulated again from a new
+  server-side seed (simulated weeks are one connected story, so one week is never swapped on its own); the
+  weeks the league had already seen stay exactly as it saw them (a stat correction since never rewrites
+  them), every player it holds stays in the pool, everyone keeps the ADP the league drafted on, and its
+  rosters, results and moves are untouched. When no new week is usable yet, Refresh downloads the newest
+  results (the same load as the 6-hourly update) and Prepares the season in the background, and the app
+  refreshes by itself when that ends; nothing is rebuilt while a Prepare is running (another season's is
+  waited out first). Two limits: the moves the CPUs made earlier that week on the simulated injury news
+  stand, and nothing locks your lineup, so a live league counts on you setting it before the real games. Once every week of the season is real the league
+  plays on as a plain replay. A league created with **Live league** on never plays a simulated week: when its
+  next week's real games are not final, the Play button becomes **Refresh for week N** and playing is
+  refused until a refresh makes that week real. Only the season in progress can be a live league. A league whose saved season can't be read (a damaged
   database file, or saved by a newer version of the app) answers with an error saying so instead of its
   screens (the server log records why, never the save's contents); it is still listed and can be deleted.
   If building a new league's season fails unexpectedly, the create answers 500 with the error's type only

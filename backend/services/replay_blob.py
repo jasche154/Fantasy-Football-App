@@ -1,7 +1,7 @@
 """Replay League: a simulated league's whole season, frozen into its save (table replay_season_data).
 
-A live or future season is built once when its league is created (services/sim_setup.py) and never rebuilt, so
-new real data never changes a saved game. Saves live for years, so the format is versioned, compressed JSON
+A live or future season is built once when its league is created (services/sim_setup.py), so new real data never
+changes a saved game; only the user's explicit refresh of a live league rebuilds it (services/replay_refresh.py). Saves live for years, so the format is versioned, compressed JSON
 (never pickle), read by the field types of `SeasonData`: a field or record column missing from an old save
 takes its default, an unknown one is ignored. Each mapping is stored as columns ({"k0": [...], "k1": [...],
 "v": [...]}; a record value as one list per field), which compresses far better than objects.
@@ -199,6 +199,16 @@ def store(session: Session, league_id: int, kind: str, known_through: int, blob:
     """Add a new league's frozen season (`freeze`'s bytes) to the session; the caller commits it with the league
     row, then `remember`s the decoded season."""
     session.add(ReplaySeasonData(league_id=league_id, kind=kind, known_through=known_through, blob=blob))
+    session.flush()
+
+
+def replace_season(session: Session, league_id: int, known_through: int, blob: bytes) -> None:
+    """Swap a league's frozen season for a rebuilt one (a live league's refresh, services/replay_refresh) in the
+    session; the caller commits it with the new settings, then `remember`s the decoded season."""
+    row = session.get(ReplaySeasonData, league_id)
+    if row is None:
+        raise NoDataError(f"Replay league {league_id} has no stored season.")
+    row.blob, row.known_through = blob, known_through
     session.flush()
 
 

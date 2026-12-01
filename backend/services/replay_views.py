@@ -91,7 +91,7 @@ GET  /seasons                     {results: Readiness[], simulated: Simulated[],
                     past season); future: the next season, simulated whole (through 0). can_start_now: a league may
                     use start "now" (draft today, play from week through + 1); reason: why it is not ready, else null
       PrepareStatus {season, status: running | done | failed, step, error, updated_at?}
-                    step may be "game_results" | "snaps" | "adp" | "projections" | "injuries" | "experts"
+                    step may be "results" (a refresh's download) | "game_results" | "snaps" | "adp" | "projections" | "injuries" | "experts"
 POST /seasons/{season}/prepare?force=    PrepareStatus of the import now running (maybe another season's)
 GET  /games                       {results: [{id, name, season, phase, week, teams, scoring, champion: name | null,
                                               kind, created_at, updated_at}]}, most recently played first
@@ -102,12 +102,17 @@ GET  /games/{id}                  Summary
                           difficulty, regular_season_weeks, playoff_teams, trade_deadline_week,
                           scoring_rules: {reception, te_premium, pass_td, turnover} | null (null = the preset)},
                teams: TeamRef[], on_the_clock: team_id | null,
-               next_action: {step: pick | wednesday | play | done, label},
+               next_action: {step: pick | wednesday | play | refresh | done, label},
                record: Record, matchup: {week, playoff, label, you: Side, opponent: Side} | null,
                pending: {claims, offers}, champion: TeamRef | null, created_at, updated_at,
                ir_blocked: PlayerRef[], has_injuries: bool, trades_open: bool, rank_source: experts | model,
-               kind: replay | live | future, sim_from: week | null, start_week, chat: int}
-      kind, sim_from  a past season replayed, or a simulated one: its NFL weeks from sim_from on are simulated
+               kind: replay | live | future, sim_from: week | null, refresh: {allowed, reason}, start_week, chat: int}
+      kind, sim_from  a past season replayed, or a simulated one: its NFL weeks from sim_from on are simulated (a
+                    live league refreshed through the last week reads as replay, sim_from null)
+      refresh       POST .../refresh can rebuild a live league on the newest real weeks (services/replay_refresh):
+                    reason says why not (null when allowed or not a live league)
+      settings.live_only  a live league that waits for the real games: next_action is {step: refresh, label}
+                    instead of play once its next week is simulated, and playing it is refused
       start_week    the first week the league plays (1, or later for a live league started "now")
       chat          lines in the league chat so far (GET .../chat total), for an unread dot
       created_at    when the league was made (with its id, names this league even after an id is reused)
@@ -131,6 +136,8 @@ caused, oldest first (the CPUs' picks, the waiver run, the week's results). Extr
   POST /games/{id}/delete         instead of the above: {deleted: id}
   POST .../lineup                 team: Team (the user's, with the new lineup)
   POST .../advance                step, week (the week it acted on)
+  POST .../refresh {download}     refreshed: {from_week, through} | null, download: PrepareStatus | null,
+                                  message: string | null (api/replay_refresh_routes.py)
   POST .../trades/evaluate        instead of the above: {verdict: Verdict} (nothing changes)
   POST .../trades/propose         verdict: Verdict, executed: bool, counter: Offer | null
       counter       the CPU's counter offer after a decline (pending, for the user to answer), or null
@@ -199,7 +206,7 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 
 from services import (
-    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_personas, replay_season,
+    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_personas, replay_refresh, replay_season,
     replay_state as rs, replay_styles, replay_trades, replay_values as rv,
 )
 from services.replay_pool import ALL_POSITIONS, SeasonData
@@ -210,7 +217,7 @@ BENCH = "BN"
 DEFAULT_PAGE, MAX_PAGE = 50, 200
 NEXT_STEP = {"draft": "pick", "waivers": "wednesday", "open": "play", "complete": "done"}
 SETTING_KEYS = ("teams", "scoring", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
-                "regular_season_weeks", "playoff_teams", "trade_deadline_week")
+                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only")
 RECORD_KEYS = ("wins", "losses", "ties", "rank", "points_for", "points_against")
 Lineup = Mapping[str, Sequence[int]]
 
@@ -495,6 +502,8 @@ def _next_action(game: Game) -> dict:
     week, labels = game.state.week, {
         "pick": "Make your pick", "wednesday": "Sim to Wednesday", "done": "Season complete"}
     step = NEXT_STEP[game.state.phase]
+    if step == "play" and replay_refresh.waiting(game.settings, game.state):
+        return {"step": "refresh", "label": f"Refresh for week {week}"}
     return {"step": step, "label": labels.get(step, f"Play week {week}")}
 
 
@@ -522,6 +531,8 @@ def summary(game: Game) -> dict:
     """The game at a glance: returned by GET game and inside every POST's answer."""
     state, settings = game.state, game.settings
     champion = next((t for t in state.teams if t.id == state.champion), None)
+    last = game.full_season.last_week
+    sim_from = replay_refresh.shown_sim_from(settings, last)
     return {
         "id": game.id, "name": game.name, "season": settings.season, "phase": state.phase, "week": state.week,
         "end_week": settings.end_week, "user_team_id": game.user.id,
@@ -538,8 +549,8 @@ def summary(game: Game) -> dict:
         "has_injuries": game.has_injuries,
         "trades_open": state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, settings),
         "rank_source": game.know.rank_source,
-        "kind": league_kind(settings.sim_from),
-        "sim_from": settings.sim_from, "start_week": settings.start_week, "chat": len(replay_chat.chat_for(state)),
+        "kind": league_kind(sim_from), "sim_from": sim_from, "refresh": replay_refresh.status(settings, state, last),
+        "start_week": settings.start_week, "chat": len(replay_chat.chat_for(state)),
     }
 
 

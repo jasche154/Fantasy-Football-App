@@ -19,6 +19,7 @@ import { GameNav } from './GameNav';
 import { Scorebug } from './Scorebug';
 import { groupEvents, ordinal, REPLAY_VIEWS, viewHash, type MatchupAt, type ReplayView, type ReplayViewProps } from './shared';
 import { useGame } from './useGame';
+import { useRefresh } from './useRefresh';
 
 const VIEWS: Record<ReplayView, (props: ReplayViewProps) => ReactNode> = {
   team: TeamView,
@@ -72,7 +73,10 @@ interface GameHubProps {
 /** The game: the scorebug (with the one primary button) and section tabs, what just happened, and the current screen. */
 export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   const { loaded, game, version, act, isBusy, actError, clearError, events, dismissEvents } = useGame(gameId);
+  const refresh = useRefresh(gameId, game?.season, act);
+  const clearRefresh = refresh.clear;
   useEffect(clearError, [view, clearError]);       // a refusal on one tab is not news on the next
+  useEffect(clearRefresh, [view, clearRefresh]);   // nor is the last refresh's outcome
   const [playerId, setPlayerId] = useState<number | null>(null);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const viewRef = useRef<HTMLElement>(null);
@@ -107,8 +111,11 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
 
   const { step, label } = game.next_action;
   const isDraft = game.phase === 'draft';
+  const isRefreshStep = step === 'refresh';
   const press = async () => {
+    if (isRefreshStep) return refresh.run();
     if (step !== 'wednesday' && step !== 'play') return viewRef.current?.focus();       // "pick": go to the draft
+    clearRefresh();
     setIsAdvancing(true);
     await act(() => advanceReplay(game.id, step, game.week));
     setIsAdvancing(false);
@@ -120,18 +127,25 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   return (
     <>
       <header className="game-top">
-        <Scorebug game={game} advanceLabel={isAdvancing ? pendingLabel : label} isAdvanceDisabled={isBusy || step === 'done'} onAdvance={press} />
+        <Scorebug game={game} advanceLabel={isAdvancing ? pendingLabel : isRefreshStep && refresh.isRunning ? 'Refreshing…' : label}
+          isAdvanceDisabled={isBusy || refresh.isRunning || step === 'done'} onAdvance={press}
+          refreshLabel={refresh.isRunning ? 'Refreshing…' : 'Refresh'}
+          onRefresh={game.refresh.allowed && !isRefreshStep ? refresh.run : undefined} />
         {!isDraft && <GameNav game={game} view={view} />}
       </header>
       <main id="main-content" className="game-body game-main" tabIndex={-1}>
         <ChampionBanner game={game} />
         <ExpiringOffers game={game} />
         {actError && <p className="error-text replay-alert" role="alert">{actError}</p>}
+        {/* Mounted (empty) while the league can refresh, kept while it has news, so its first line is announced. */}
+        {(game.refresh.allowed || refresh.message) && (
+          <div role="status">{refresh.message && <p className="replay-alert">{refresh.message}</p>}</div>
+        )}
         <p className="sr-only" role="status">{announce(game, events)}</p>
         {events.length > 0 && <EventsPanel key={events[0].id} events={events} onDismiss={dismissEvents} />}
         {/* A game named in the URL is a new screen: the Matchup tab opens on it (and the plain tab link goes back). */}
         <section ref={viewRef} key={isDraft ? 'draft' : `${view}:${matchupAt?.week}:${matchupAt?.teamId}`} className="game-view" tabIndex={-1} aria-label={viewLabel} data-game-view>
-          <View game={game} version={version} act={act} isBusy={isBusy} actError={actError} openPlayer={setPlayerId} matchupAt={matchupAt} />
+          <View game={game} version={version} act={act} isBusy={isBusy || refresh.isRunning} actError={actError} openPlayer={setPlayerId} matchupAt={matchupAt} />
         </section>
       </main>
       {playerId !== null && <PlayerDrawer key={playerId} gameId={game.id} playerId={playerId} version={version} simFrom={game.sim_from} onClose={closePlayer} />}
