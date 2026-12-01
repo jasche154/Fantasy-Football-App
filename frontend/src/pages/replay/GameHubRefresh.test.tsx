@@ -25,7 +25,7 @@ const AFTER = summary({ season: 2026, kind: 'live', sim_from: 13, week: 12, refr
 const running = (step: string | null = null): ReplayPrepareStatus => ({ season: 2026, status: 'running', step, error: null });
 
 function answer(game: ReplaySummary, rest: Partial<ReplayRefreshResult> = {}): MockReply {
-  return json({ game, events: [], refreshed: null, download: null, message: null, ...rest });
+  return json({ game, events: [], refreshed: null, download: null, started: false, message: null, ...rest });
 }
 
 /** The first POST (download true), then the second (download false). */
@@ -85,7 +85,7 @@ describe('GameHub live refresh', () => {
     const held = new Promise<void>((resolve) => { finish = resolve; });
     let reads = 0;
     const { api, user } = renderHub(LOCKED, [
-      refreshRoute(answer(LOCKED, { download: running() }), answer(AFTER, { refreshed: { from_week: 12, through: 12 } })),
+      refreshRoute(answer(LOCKED, { download: running(), started: true }), answer(AFTER, { refreshed: { from_week: 12, through: 12 } })),
       { path: SEASONS_PATH, reply: async () => {
         reads += 1;
         if (reads === 1) return json(seasons({ prepare: running('game_results') }));
@@ -106,7 +106,7 @@ describe('GameHub live refresh', () => {
   it('says the server\'s reason when the download brought nothing new', async () => {
     const message = "Week 12's NFL games are not final yet.";
     const { user } = renderHub(LOCKED, [
-      refreshRoute(answer(LOCKED, { download: running() }), answer(LOCKED, { message })),
+      refreshRoute(answer(LOCKED, { download: running(), started: true }), answer(LOCKED, { message })),
       { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'done', step: null, error: null } })) },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
@@ -114,13 +114,23 @@ describe('GameHub live refresh', () => {
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Refresh for week 12' })).toBeEnabled());
   });
 
+  it('adds what the download reported when it brought nothing new', async () => {
+    const message = "Week 12's games are final, but its projections or injury reports are not loaded yet. Try again.";
+    const { user } = renderHub(LOCKED, [
+      refreshRoute(answer(LOCKED, { download: running(), started: true }), answer(LOCKED, { message })),
+      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'done', step: null, error: 'results download failed' } })) },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
+    expect(await screen.findByText(`${message} The download reported: results download failed.`)).toBeInTheDocument();
+  });
+
   it('says when the download failed, with its error, and does not refresh', async () => {
     const { api, user } = renderHub(LOCKED, [
-      refreshRoute(answer(LOCKED, { download: running() })),
+      refreshRoute(answer(LOCKED, { download: running(), started: true })),
       { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2026, status: 'failed', step: 'game_results', error: 'HTTPError' } })) },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
-    expect(await screen.findByText('Checking for new NFL games failed (HTTPError). Try again.')).toBeInTheDocument();
+    expect(await screen.findByText('Checking for new NFL games failed (game results: HTTPError). Try again.')).toBeInTheDocument();
     expect(api.callsTo(REFRESH_PATH, 'POST')).toHaveLength(1);
   });
 
@@ -133,7 +143,7 @@ describe('GameHub live refresh', () => {
 
   it('locks Play and the screens while a download runs in a league that may still play', async () => {
     const { user } = renderHub(LIVE, [
-      refreshRoute(answer(LIVE, { download: running() })),
+      refreshRoute(answer(LIVE, { download: running(), started: true })),
       { path: SEASONS_PATH, reply: json(seasons({ prepare: running('results') })) },
     ]);
     await screen.findByRole('button', { name: 'Play week 5' });
@@ -147,7 +157,7 @@ describe('GameHub live refresh', () => {
 
   it("waits out another season's download, then asks for this league's own", async () => {
     const other: ReplayPrepareStatus = { season: 2019, status: 'running', step: 'adp', error: null };
-    const replies = [answer(LOCKED, { download: other }), answer(LOCKED, { download: running() }),
+    const replies = [answer(LOCKED, { download: other }), answer(LOCKED, { download: running(), started: true }),
       answer(AFTER, { refreshed: { from_week: 12, through: 12 } })];
     const { api, user } = renderHub(LOCKED, [
       { method: 'POST', path: REFRESH_PATH, reply: () => replies.shift() as MockReply },
@@ -164,7 +174,7 @@ describe('GameHub live refresh', () => {
 
   it('gives up when the progress checks keep failing', async () => {
     const { api, user } = renderHub(LOCKED, [
-      refreshRoute(answer(LOCKED, { download: running() })),
+      refreshRoute(answer(LOCKED, { download: running(), started: true })),
       { path: SEASONS_PATH, reply: json({ detail: 'down' }, 500) },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));
@@ -176,7 +186,7 @@ describe('GameHub live refresh', () => {
 
   it('stops polling when the game closes', async () => {
     const { api, view, user } = renderHub(LOCKED, [
-      refreshRoute(answer(LOCKED, { download: running() })),
+      refreshRoute(answer(LOCKED, { download: running(), started: true })),
       { path: SEASONS_PATH, reply: json(seasons({ prepare: running('adp') })) },
     ]);
     await user.click(await screen.findByRole('button', { name: 'Refresh for week 12' }));

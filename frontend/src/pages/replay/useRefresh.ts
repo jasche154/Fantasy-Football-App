@@ -42,15 +42,23 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Polls GET /seasons until the download stops running; null when the checks keep failing. */
+/** "game results: HTTPError": the step a download failed in, when it says. */
+function failure(status: ReplayPrepareStatus): string {
+  const error = status.error ?? 'unknown error';
+  return status.step ? `${STEP_LABELS[status.step] ?? status.step}: ${error}` : error;
+}
+
+/** Polls GET /seasons until the download stops running (another season's import on record: this one is over);
+ * null when the checks keep failing. */
 async function downloaded(start: ReplayPrepareStatus, signal: AbortSignal, onProgress: (status: ReplayPrepareStatus) => void) {
   let status = start;
   let failed = 0;
   while (status.status === 'running') {
     await wait(REFRESH_POLL_MS, signal);
     try {
-      // No import on record any more: nothing is running, so ask the league.
-      status = (await getReplaySeasons(signal)).prepare ?? { ...status, status: 'done' };
+      // No import on record any more, or another season's: this one is over, so ask the league.
+      const next = (await getReplaySeasons(signal)).prepare;
+      status = next && next.season === start.season ? next : { ...status, status: 'done' };
       failed = 0;
       onProgress(status);
     } catch (error) {
@@ -62,9 +70,10 @@ async function downloaded(start: ReplayPrepareStatus, signal: AbortSignal, onPro
   return status;
 }
 
-/** Live refresh: POST download=true, wait out a background download, then POST download=false. A download that
- * was already running may be another season's: once it ends, this league's own is asked for. Errors go through `act`. */
-export function useRefresh(gameId: number, season: number | undefined, act: ReplayAct): RefreshState {
+/** Live refresh: POST download=true, wait out a background download, then POST download=false. A download this
+ * call did not start (`started` false: another import or stats load was running) is waited out, then this
+ * league's own is asked for. Errors go through `act`. */
+export function useRefresh(gameId: number, act: ReplayAct): RefreshState {
   const [isRunning, setIsRunning] = useState(false);
   const [message, setMessage] = useState('');
   const controller = useRef<AbortController | null>(null);
@@ -78,13 +87,15 @@ export function useRefresh(gameId: number, season: number | undefined, act: Repl
     setMessage('');
     try {
       let download = true;
+      let problem: string | null = null;            // what this league's finished download said went wrong
       for (let post = 0; post < MAX_POSTS; post += 1) {
         const answer = await act(() => refreshReplay(gameId, download));
         if (!answer?.download) {
-          if (answer) setMessage(outcomeText(answer));
+          const cause = problem && !answer?.refreshed ? ` The download reported: ${problem}.` : '';
+          if (answer) setMessage(outcomeText(answer) + cause);
           return;
         }
-        const isOwn = answer.download.season === season;
+        const isOwn = answer.started;
         setMessage(progressText(answer.download));
         const final = await downloaded(answer.download, own.signal, (status) => {
           if (status.status === 'running') setMessage(progressText(status));
@@ -94,9 +105,10 @@ export function useRefresh(gameId: number, season: number | undefined, act: Repl
           return;
         }
         if (isOwn && final.status === 'failed') {
-          setMessage(`Checking for new NFL games failed (${final.error ?? 'unknown error'}). Try again.`);
+          setMessage(`Checking for new NFL games failed (${failure(final)}). Try again.`);
           return;
         }
+        if (isOwn) problem = final.error;
         download = !isOwn;
       }
       setMessage('Another download is still running. Try again when it finishes.');
@@ -108,7 +120,7 @@ export function useRefresh(gameId: number, season: number | undefined, act: Repl
         setIsRunning(false);
       }
     }
-  }, [gameId, season, act]);
+  }, [gameId, act]);
 
   const clear = useCallback(() => {
     if (!controller.current) setMessage('');    // never a running check's progress line

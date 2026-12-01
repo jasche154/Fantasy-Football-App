@@ -23,7 +23,8 @@ import logging
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 
 import httpx
 from sqlalchemy import delete, func, insert, select
@@ -490,30 +491,62 @@ def status(session: Session) -> dict | None:
     return value
 
 
-def load_results(seasons: list[int]) -> None:
+def load_results(seasons: list[int]) -> tuple[str, ...]:
     """The newest real results, loaded as services/auto_update does (populate_stats.load_data, on the app's own
-    engine). shortcut: nothing stops auto_update's 6-hourly load running at the same time (neither holds a lock);
-    the loaders upsert, so the later one wins. Share one lock with auto_update if they ever collide."""
+    engine; one load at a time, its LOAD_LOCK). Returns the downloads that failed: the loaders skip those and
+    keep the old rows, so without this a failed fetch would read as "no new games yet"."""
     from database.populate_stats import load_data
 
-    load_data(seasons)
+    return load_data(seasons)
+
+
+@contextmanager
+def exclusive() -> Iterator[bool]:
+    """Whether no season import and no stats load is running, held for the block: a refresh's rebuild reads the
+    tables they write, and what it reads is frozen into a save for good. Never waits: False when either runs."""
+    from database.populate_stats import LOAD_LOCK
+
+    held: list = []
+    try:
+        for lock in (_prepare_lock, LOAD_LOCK):
+            if not lock.acquire(blocking=False):
+                break
+            held.append(lock)
+        yield len(held) == 2
+    finally:
+        for lock in reversed(held):
+            lock.release()
+
+
+def busy_status(session: Session, season: int) -> dict:
+    """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
+    its own: the 6-hourly update)."""
+    value = status(session)
+    return value if value and value.get("status") == "running" else _state(season, "running", "results")
 
 
 def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:
+    at = ["results" if results else "starting"]         # the step running now, for a failure's status
+
+    def on_step(session: Session, step: str) -> None:
+        at[0] = step
+        system_status.record(session, STATUS_KEY, _state(season, "running", step))
+
     try:
         with Session(bind) as session:
             try:
+                problems: set[str] = set()
                 if results:                             # a live league's refresh: the newest weeks first
-                    system_status.record(session, STATUS_KEY, _state(season, "running", "results"))
-                    load_results([season])
-                summary = prepare_season(session, season, force=force, on_step=lambda step: system_status.record(
-                    session, STATUS_KEY, _state(season, "running", step)))
-                problems = ", ".join(sorted(set(summary["errors"].values()))) or None
-                system_status.record(session, STATUS_KEY, _state(season, "done", None, problems))
+                    on_step(session, "results")
+                    if load_results([season]):
+                        problems.add("results download failed")
+                summary = prepare_season(session, season, force=force, on_step=lambda step: on_step(session, step))
+                problems |= set(summary["errors"].values())
+                system_status.record(session, STATUS_KEY, _state(season, "done", None, ", ".join(sorted(problems)) or None))
             except Exception as exc:                    # never let a background thread die silently
                 log.exception("replay prepare failed")
                 session.rollback()
-                system_status.record(session, STATUS_KEY, _state(season, "failed", None, type(exc).__name__))
+                system_status.record(session, STATUS_KEY, _state(season, "failed", at[0], type(exc).__name__))
     finally:
         replay_experts.clear_cache()
         _prepare_lock.release()

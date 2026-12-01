@@ -1,10 +1,11 @@
 """Replay League: refreshing a live league on the newest real weeks (services/replay_refresh.py).
 
-POST /api/replay/games/{id}/refresh {download} answers {game, events: [], refreshed, download, message}: the
-season rebuilt when new real weeks are usable (refreshed: {from_week, through}), else the background download of
-them started (download: the PrepareStatus to poll on GET /seasons; then POST again with download false), else
-nothing changes (message says why). While a season download is running nothing is rebuilt: its status comes back
-as `download`, whatever was asked.
+POST /api/replay/games/{id}/refresh {download} answers {game, events: [], refreshed, download, started, message}:
+the season rebuilt when new real weeks are usable (refreshed: {from_week, through}), else the background download
+of them started (download: the PrepareStatus to poll on GET /seasons, started true; then POST again with download
+false), else nothing changes (message says why). While a season import or a stats load is running nothing is
+rebuilt (replay_data.exclusive): the status to poll comes back as `download` with started false (it is not this
+league's download: once it ends, ask again), whatever was asked.
 """
 from dataclasses import replace
 
@@ -34,23 +35,26 @@ def refresh(game_id: GameId, body: RefreshBody | None = None, session: Session =
         problem = replay_refresh.problem(settings, state, old.last_week)
         if problem:
             raise ValueError(problem)
-        old_from, through = settings.sim_from, replay_refresh.usable_through(session, settings.season)
-        refreshed = started = message = None
-        running = replay_data.status(session)
-        if running and running.get("status") == "running":      # never rebuild on half-loaded tables: poll it
-            started = running
-        elif through >= old_from:
-            settings = replace(settings, sim_from=through + 1)
-            blob, data = _build(session, settings, _sim_seed(), lambda s, new, seed: replay_refresh.rebuilt(
-                s, new, seed, old, old_from))
-            replay_refresh.save(session, row, state, settings, through, blob, data)
-            refreshed = {"from_week": old_from, "through": through}
-        elif download:
-            started = replay_data.start_prepare(settings.season, bind=session.get_bind(), results=True)
-        else:
-            final = replay_refresh.results_through(session, settings.season) >= old_from
-            message = (f"Week {old_from}'s games are final, but its projections or injury reports are not loaded "
-                       "yet. Try again." if final else f"Week {old_from}'s NFL games are not final yet.")
+        old_from = settings.sim_from
+        refreshed = polling = message = None
+        with replay_data.exclusive() as free:           # no import or stats load may write while this reads
+            if not free:
+                polling = replay_data.busy_status(session, settings.season)
+            elif (through := replay_refresh.usable_through(session, settings.season)) >= old_from:
+                settings = replace(settings, sim_from=through + 1)
+                blob, data = _build(session, settings, _sim_seed(), lambda s, new, seed: replay_refresh.rebuilt(
+                    s, new, seed, old, old_from))
+                replay_refresh.save(session, row, state, settings, through, blob, data)
+                refreshed = {"from_week": old_from, "through": through}
+        started = False
+        if refreshed is None and polling is None:
+            if download:
+                polling = replay_data.start_prepare(settings.season, bind=session.get_bind(), results=True)
+                started = polling.get("step") == "starting" and polling.get("season") == settings.season
+            else:
+                final = replay_refresh.results_through(session, settings.season) >= old_from
+                message = (f"Week {old_from}'s games are final, but its projections or injury reports are not loaded "
+                           "yet. Try again." if final else f"Week {old_from}'s NFL games are not final yet.")
         game = _game(row, settings, state, data)
-        return {"game": views.summary(game), "events": [], "refreshed": refreshed, "download": started,
-                "message": message}
+        return {"game": views.summary(game), "events": [], "refreshed": refreshed, "download": polling,
+                "started": started, "message": message}

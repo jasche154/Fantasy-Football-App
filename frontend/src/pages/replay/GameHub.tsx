@@ -73,7 +73,7 @@ interface GameHubProps {
 /** The game: the scorebug (with the one primary button) and section tabs, what just happened, and the current screen. */
 export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   const { loaded, game, version, act, isBusy, actError, clearError, events, dismissEvents } = useGame(gameId);
-  const refresh = useRefresh(gameId, game?.season, act);
+  const refresh = useRefresh(gameId, act);
   const clearRefresh = refresh.clear;
   useEffect(clearError, [view, clearError]);       // a refusal on one tab is not news on the next
   useEffect(clearRefresh, [view, clearRefresh]);   // nor is the last refresh's outcome

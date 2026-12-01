@@ -2,14 +2,20 @@
 live_only switch. The engine is the stand-in of test_replay_sim_leagues (fake_simulate: the real season's weeks,
 shifted by the seed), on its live season real through THROUGH."""
 import json
+from contextlib import contextmanager
 from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from starlette.testclient import TestClient
 
 from api import replay_routes
+from database import populate_stats
+from database.models import Base, ReplayInjury
 from database.models import NflGame, ReplayLeague, ReplayProjection, ReplaySeasonData
 from services import replay_blob, replay_data, replay_refresh, replay_state as rs, sim_setup, system_status
 from services.replay_pool import PoolPlayer
@@ -69,6 +75,22 @@ def _refresh(client, game: str, download: bool = False) -> dict:
 
 def _weeks(table, weeks) -> dict:
     return {key: value for key, value in table.items() if key[1] in weeks}
+
+
+@contextmanager
+def _without(engine, model, where):
+    """The module's shared database without those rows, put back afterwards."""
+    table = model.__table__
+    with Session(engine) as session:
+        rows = [dict(row) for row in session.execute(select(table).where(where)).mappings()]
+        session.execute(delete(table).where(where))
+        session.commit()
+    try:
+        yield
+    finally:
+        with Session(engine) as session:
+            session.execute(insert(table), rows)
+            session.commit()
 
 
 # ---------------- a refresh ----------------
@@ -173,6 +195,7 @@ def test_nothing_new_with_a_download_starts_it(app, monkeypatch):
     answer = _refresh(client, game, download=True)
 
     assert answer["download"] == status and answer["refreshed"] is None and answer["message"] is None
+    assert answer["started"] is True
     assert started[0][0] == LIVE and started[0][1]["results"] is True
 
 
@@ -180,37 +203,81 @@ def test_a_week_counts_only_once_its_projections_are_loaded(app):
     client, engine = app
     game = _league(client)
     _real_through(engine, THROUGH + 2)
-    table, late = ReplayProjection.__table__, ReplayProjection.week >= THROUGH + 2
-    with Session(engine) as session:                             # the module's database is shared: put them back
-        rows = [dict(row) for row in session.execute(select(table).where(late)).mappings()]
-        session.execute(delete(table).where(late))
-        session.commit()
 
-    try:
+    with _without(engine, ReplayProjection, ReplayProjection.week >= THROUGH + 2):
         answer = _refresh(client, game)
         waiting = _refresh(client, game)
-    finally:
-        with Session(engine) as session:
-            session.execute(insert(table), rows)
-            session.commit()
 
     assert answer["refreshed"] == {"from_week": FIRST_SIM, "through": THROUGH + 1}
     assert waiting["refreshed"] is None and waiting["message"] == (
         f"Week {THROUGH + 2}'s games are final, but its projections or injury reports are not loaded yet. Try again.")
 
 
-def test_nothing_is_rebuilt_while_a_download_is_running(app, monkeypatch):
+@pytest.mark.parametrize("busy", ["import", "stats load"])
+def test_nothing_is_rebuilt_while_an_import_or_a_stats_load_runs(app, busy):
     client, engine = app
     game = _league(client)
     _, season = _row(engine, game)
     _real_through(engine, THROUGH + 2)
-    running = {"season": LIVE, "status": "running", "step": "projections", "error": None}
-    monkeypatch.setattr(replay_data, "status", lambda session: running)
 
-    answer = _refresh(client, game)
+    with replay_data._prepare_lock if busy == "import" else populate_stats.LOAD_LOCK:
+        answer = _refresh(client, game, download=True)       # nothing is started either: it is not this league's
+        held = _row(engine, game)[1].blob
+    after = _refresh(client, game)
 
-    assert (answer["download"], answer["refreshed"], answer["game"]["sim_from"]) == (running, None, FIRST_SIM)
-    assert _row(engine, game)[1].blob == season.blob
+    assert (answer["refreshed"], answer["started"], answer["game"]["sim_from"]) == (None, False, FIRST_SIM)
+    assert answer["download"]["status"] == "running" and held == season.blob
+    assert after["refreshed"] == {"from_week": FIRST_SIM, "through": THROUGH + 2}
+
+
+def test_the_injury_tags_loaded_limit_the_weeks_too(app):
+    _, engine = app
+    _real_through(engine, THROUGH + 2)
+
+    with _without(engine, ReplayInjury, ReplayInjury.week > THROUGH + 1), Session(engine) as session:
+        usable = replay_refresh.usable_through(session, LIVE)
+
+    assert usable == THROUGH + 1
+
+
+def test_a_gap_in_the_projected_weeks_stops_there(app):
+    _, engine = app
+    _real_through(engine, THROUGH + 2)
+
+    with _without(engine, ReplayProjection, ReplayProjection.week == THROUGH + 1), Session(engine) as session:
+        usable = replay_refresh.usable_through(session, LIVE)
+
+    assert usable == THROUGH
+
+
+def test_no_week_is_usable_from_empty_tables():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        assert replay_refresh.usable_through(session, LIVE) == 0
+
+
+def test_a_save_that_fails_leaves_the_league_as_it_was(app, monkeypatch):
+    client, engine = app
+    game = _league(client)
+    league, season = _row(engine, game)
+    old = _frozen(engine, game)
+    _real_through(engine, THROUGH + 2)
+    quiet = TestClient(client.app, base_url="http://localhost", raise_server_exceptions=False)
+
+    def fail(*args, **kwargs):                                   # after the new season was flushed
+        raise OperationalError("UPDATE", {}, Exception("disk I/O error"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rs, "save", fail)
+        response = quiet.post(f"/api/replay{game}/refresh", json={"download": False})
+
+    after, stored = _row(engine, game)
+    assert response.status_code == 500
+    assert stored.blob == season.blob and stored.known_through == season.known_through
+    assert after.settings == league.settings and _frozen(engine, game) is old
+    assert get(client, game)["sim_from"] == FIRST_SIM
 
 
 def test_a_player_seen_only_through_his_old_simulated_projection_stays_visible():
@@ -291,6 +358,16 @@ def test_a_failed_download_names_the_exception_type_only(app, monkeypatch):
     steps = _download(app, monkeypatch, load)
 
     assert (steps[-1]["status"], steps[-1]["error"]) == ("failed", "RuntimeError") and len(steps) == 1
+    assert steps[-1]["step"] == "results"                        # which step failed
+
+
+def test_a_results_download_that_fetched_nothing_is_reported(app, monkeypatch):
+    def load(engine, steps):
+        return lambda seasons: (f"player_stats {LIVE}",)        # populate_stats kept the old rows
+
+    steps = _download(app, monkeypatch, load)
+
+    assert (steps[-1]["status"], steps[-1]["error"]) == ("done", "results download failed")
 
 
 # ---------------- live only ----------------
