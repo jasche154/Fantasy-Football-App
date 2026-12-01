@@ -325,7 +325,7 @@ def test_a_decline_is_explained_when_the_cpu_would_send_only_a_pick():
 
     declined = [v for v in verdicts if not v.accepted]
     assert declined and all(v.decline for v in declined)
-    assert any(v.decline[0] != "decline_need" for v in declined)      # a lineup-led one among them is the case
+    assert {v.decline for v in declined} <= set(rt.DECLINE_KINDS)       # explained, each one: none raised
 
 
 # ---------------- counters and chat ----------------

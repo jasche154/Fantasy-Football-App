@@ -111,6 +111,26 @@ describe('Trading rookie draft picks', () => {
     expect(screen.queryByText(/drop/i, { selector: 'legend, h3, h4' })).not.toBeInTheDocument();
   });
 
+  it('still asks for a drop when a full roster receives a taxi player and the league has no taxi squad', async () => {
+    const full = summary({ settings: { ...summary().settings, roster_size: team().results.length, taxi: 0 } });
+    const rookie = playerRef(903, 'Their Stash', 'RB', 'BUF');
+    const reply = ({ url }: MockRequest): MockReply => {
+      const teamId = Number(url.searchParams.get('team_id'));
+      return json(teamId === USER_TEAM_ID ? team()
+        : team({ team: teamRef(teamId), results: [rosterRow(MOSTERT, 'RB', { value: 35 })],
+          taxi: [{ ...rosterRow(rookie, 'RB', { value: 22 }), slot: 'TAXI' as const, starting: false as const }] }));
+    };
+    mockFetch([META_ROUTE, { method: 'POST', path: EVALUATE_PATH, reply: json({ verdict: verdict() }) },
+      { path: TRADES_PATH, reply: json(trades()) }, { path: `${PATH}/team`, reply }]);
+    renderWithProviders(<TradesView {...viewProps({ game: full })} />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Give 2027 round 1 (Your Team)' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Get Their Stash' }));
+
+    expect(await screen.findByText('Choose 1 player to drop (0 of 1 chosen)')).toBeInTheDocument();
+  });
+
   it('counts ticked picks toward the most a side may hold', async () => {
     const { user } = renderTrades(trades({ max_players: 1 }));
 

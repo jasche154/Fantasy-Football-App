@@ -232,6 +232,20 @@ def test_a_blocked_cpu_and_two_stale_players_read_as_sentences():
     assert taxi.blocked_reason(two, k, USER.id).endswith("they are no longer rookies or second-year players (or drop them).")
 
 
+def test_a_cpu_blocked_by_both_declines_with_the_ir_reason_and_by_taxi_alone_with_the_taxi_one():
+    k = know()
+    stale = with_taxi(league(), CPU.id, CPU.roster[0])
+    cpu = rs.team(stale, CPU.id)
+    healthy = next(pid for pid in cpu.roster if not replay_ir.eligible(k, pid))
+    both = rs.with_team(stale, replace(cpu, roster=tuple(p for p in cpu.roster if p != healthy), ir=(healthy,)))
+
+    def kind(state: State) -> str:
+        give, get = (SOPH,), (rs.team(state, CPU.id).roster[-1],)
+        return replay_trades.evaluate(state, SETTINGS, k, USER.id, CPU.id, give, get, explain=True).decline
+
+    assert (kind(both), kind(stale)) == ("decline_rule_ir", "decline_rule_taxi")
+
+
 def test_activating_or_dropping_him_ends_the_block():
     state, k = stale_league(), know()
     activated = taxi.activate(state, SETTINGS, k, USER.id, VET)

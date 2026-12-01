@@ -313,6 +313,15 @@ describe('PlayersView table', () => {
 });
 
 describe('PlayersView adding a free agent', () => {
+  it('disables Add while a taxi player is past his second season, with the reason as the title', async () => {
+    renderPlayers(summary({ taxi_blocked: [OLAVE] }));
+
+    const add = await screen.findByRole('button', { name: 'Add Raheem Mostert' });
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute('title', expect.stringMatching(/^Activate Chris Olave from the taxi squad/));
+  });
+
   it('adds straight away when there is room, shows it pending and reloads the wire', async () => {
     let finish: (reply: MockReply) => void = () => undefined;
     const { api, user } = renderPlayers(summary(), [post(ADD_DROP, () => new Promise<MockReply>((resolve) => { finish = resolve; }))]);
