@@ -35,7 +35,7 @@ export function TaxiPlaceButton({ player, taxi }: { player: ReplayPlayerRef; tax
   const only = taxi.swapWith.length === 1 ? taxi.swapWith[0] : undefined;
   // The name starts with the visible text (WCAG 2.5.3), as IrButton's does.
   return (
-    <button type="button" className="btn btn--ghost btn--sm" disabled={taxi.isDisabled} onClick={() => taxi.onPlace(player)}>
+    <button type="button" className="btn btn--ghost btn--sm" disabled={taxi.isDisabled} title={only ? `Swaps with ${only.name}, who comes off the taxi squad` : undefined} onClick={() => taxi.onPlace(player)}>
       {taxi.pending === `taxi:${player.id}` ? busy : text}{' '}<span className="sr-only">{player.name}{only ? `, activating ${only.name}` : ''}</span>
     </button>
   );

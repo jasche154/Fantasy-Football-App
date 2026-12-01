@@ -177,6 +177,34 @@ describe('SetupForm', () => {
     expect(screen.queryByText('2019 is prepared.')).not.toBeInTheDocument();
   });
 
+  it('says the server is busy between tries and gives up with an error, never the last import as done', async () => {
+    const realSetTimeout = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      realSetTimeout(handler, delay === 3000 ? 5 : delay, ...rest)) as typeof window.setTimeout);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let posts = 0;
+    const { api, user } = renderForm([
+      { path: SEASONS_PATH, reply: json(seasons({ prepare: { season: 2019, status: 'done', step: null, error: null } })) },
+      { method: 'POST', path: `${SEASONS_PATH}/2024/prepare`, reply: async () => {
+        posts += 1;
+        if (posts === 2) await held;                         // hold the second try: the page is between tries
+        return json({ season: 2024, status: 'running', step: null, error: null, busy: true });
+      } },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Prepare 2024 data' }));
+
+    expect(await screen.findByText('The server is busy for a moment. Trying again…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepare 2024 data' })).toBeDisabled();       // no second loop
+    expect(screen.queryByText('2019 is prepared.')).not.toBeInTheDocument();
+    release();
+
+    expect(await screen.findByText('The server is still busy. Try again in a minute.')).toBeInTheDocument();
+    expect(api.callsTo(`${SEASONS_PATH}/2024/prepare`, 'POST')).toHaveLength(10);
+    expect(screen.queryByText('2019 is prepared.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepare 2024 data' })).toBeEnabled();
+  });
+
   it('prepares a season, polls its progress and then offers it', async () => {
     // Polls land at once instead of every few seconds.
     const realSetTimeout = window.setTimeout.bind(window);

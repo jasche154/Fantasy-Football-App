@@ -133,7 +133,10 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [start, setStart] = useState<ReplayStart>('full');
   const [liveOnly, setLiveOnly] = useState(false);         // the live season only: Play waits for each week's real games
   const isMounted = useRef(true);
-  useEffect(() => () => { isMounted.current = false; }, []);
+  // Set on every mount: StrictMode mounts twice in dev, and a flag only ever cleared would stay false.
+  useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);
+  // The server was briefly busy when a prepare was asked for: 'waiting' between tries, 'gave-up' after the last.
+  const [busy, setBusy] = useState<'waiting' | 'gave-up' | null>(null);
   const isSubmitting = useRef(false);                      // a second press before the first re-render sends nothing
   const submitRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
@@ -176,12 +179,17 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const startPrepare = async (wanted: number) => {
     for (let attempt = 0; attempt < BUSY_RETRIES; attempt += 1) {
       const answer = await prepare.run(wanted);
-      if (!answer) return;
-      if (!answer.busy) break;
+      if (!isMounted.current) return;
+      if (!answer || !answer.busy) {
+        setBusy(null);
+        if (answer) reload();
+        return;
+      }
+      setBusy('waiting');
       await new Promise((resolve) => { window.setTimeout(resolve, POLL_MS); });
       if (!isMounted.current) return;
     }
-    reload();
+    setBusy('gave-up');                                     // nothing was started: say so, never the last import's "done"
   };
 
   return (
@@ -277,8 +285,12 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
                 <SelectField label="Playoff teams" value={chosenPlayoffTeams} onChange={(value) => setPlayoffTeams(Number(value))}
                   options={playoffCounts.map((count) => ({ value: count, label: playoffTeamsLabel(count) }))} />
               </div>
-              <UnpreparedSeasons seasons={data.results} live={liveWaiting} prepare={data.prepare} isStarting={prepare.status === 'pending'}
-                wasStartedHere={prepare.status === 'success'} onPrepare={startPrepare} />
+              <UnpreparedSeasons seasons={data.results} live={liveWaiting} prepare={data.prepare} isStarting={prepare.status === 'pending' || busy === 'waiting'}
+                wasStartedHere={prepare.status === 'success' && busy === null} onPrepare={startPrepare} />
+              <div role="status">
+                {busy === 'waiting' && <p className="hint">The server is busy for a moment. Trying again…</p>}
+              </div>
+              {busy === 'gave-up' && <p className="error-text" role="alert">The server is still busy. Try again in a minute.</p>}
               {isPollFailure && <p className="hint" role="status">Couldn't check the progress just now. Trying again…</p>}
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
