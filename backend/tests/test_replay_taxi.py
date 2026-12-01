@@ -73,7 +73,7 @@ def test_rookies_and_second_year_players_are_eligible_and_nobody_else():
     k = know()
     assert [taxi.eligible(k, pid) for pid in (ROOKIE, SOPH, VET)] == [True, True, False]
     assert not taxi.eligible(k, next(p for p in USER.roster if p not in EXPERIENCE))   # unlisted: a veteran
-    assert not taxi.eligible(fakes.fake_knowledge(WEEK, SETTINGS), ROOKIE)              # a season without the facts
+    assert not taxi.eligible(know(WEEK, replace(DATA, experience={})), ROOKIE)          # a season without the facts
     assert not taxi.eligible(k, 999_999)
 
 
@@ -226,10 +226,10 @@ def test_a_traded_taxi_player_lands_on_an_open_taxi_spot_else_the_roster():
     user = replace(USER, roster=tuple(p for p in USER.roster if p != ROOKIE), taxi=(ROOKIE,))
     got = CPU.roster[-1]
     assert replay_trade_rosters.taxi_landing(CPU, user, (got,), (ROOKIE,), 2) == (ROOKIE,)
-    assert ROOKIE not in replay_trade_rosters.landing(CPU, user, (got,), (ROOKIE,), 2)[0]
+    assert ROOKIE not in replay_trade_rosters.landing(CPU, user, (got,), (ROOKIE,), taxi_slots=2)[0]
     full = replace(CPU, taxi=(1, 2))
     assert replay_trade_rosters.taxi_landing(full, user, (got,), (ROOKIE,), 2) == (1, 2)
-    assert ROOKIE in replay_trade_rosters.landing(full, user, (got,), (ROOKIE,), 2)[0]
+    assert ROOKIE in replay_trade_rosters.landing(full, user, (got,), (ROOKIE,), taxi_slots=2)[0]
     assert replay_trade_rosters.taxi_landing(user, CPU, (ROOKIE,), (got,), 2) == ()   # a roster player: the roster
     assert replay_trade_rosters.landing(CPU, user, (got,), (ROOKIE,)) == (
         (*(p for p in CPU.roster if p != got), ROOKIE), ())                          # no taxi squad: as before
@@ -356,7 +356,7 @@ def client() -> Iterator[tuple[TestClient, int]]:
 
     with pytest.MonkeyPatch.context() as patch:
         patch.delenv("API_TOKEN", raising=False)
-        patch.setattr(replay_routes, "_season_data", lambda session, settings, league_id: DATA)
+        patch.setattr(replay_routes, "_season_data", lambda session, settings, league_id, carried=(): DATA)
         get_settings.cache_clear()
         from main import create_app
 
