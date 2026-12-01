@@ -184,7 +184,8 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
         worth *= 1 + FAN_BONUS
     if mind.contending:
         worth *= 1 + CONTEND_START if player_id in mind.starting else 1 - CONTEND_BENCH
-    worth *= age_factor(know, mind, player_id)
+    if mind.outlook != replay_outlook.HOLD:             # the hot loop: most minds hold
+        worth *= age_factor(know, mind, player_id)
     if not own:
         return worth
     felt = replay_mood.feeling(value, mind.pricing, mind.hype)
