@@ -74,3 +74,10 @@ button.replay-player__name:hover { color: var(--color-accent); text-decoration: 
 .replay-happened__title { margin: 0; font: 700 var(--text-base) / 1.3 var(--font-sans); }
 .replay-happened__group { margin: 0 0 var(--space-2); color: var(--color-text-muted); font-size: var(--text-xs); font-weight: 600; }
 .replay-happened > .linklike { grid-column: 1 / -1; justify-self: start; font-size: var(--text-sm); }
+
+/* ---------- The offseason: keepers ---------- */
+.replay-keepers { display: grid; gap: var(--space-3); }
+.replay-keepers__title { margin: 0; font: 700 var(--text-xl) / 1.2 var(--font-sans); }
+.replay-keepers .hint, .replay-keepers__footer p { margin: 0; }
+.replay-keepers tbody tr.row--mine > td { background: var(--color-accent-soft); }
+.replay-keepers__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }

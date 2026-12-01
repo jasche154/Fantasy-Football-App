@@ -231,6 +231,8 @@ def _stub_prepare(monkeypatch) -> tuple[list[tuple], object]:
     for name in ("load_game_results", "load_snaps", "load_expert_ranks", "load_projections", "load_injuries"):
         monkeypatch.setattr(replay_data, name, step(name))
     monkeypatch.setattr("services.replay_live_data.load_live_adp", step("adp", {"skipped": True}))
+    for name in ("load_dynasty_adp", "load_draft_picks"):
+        monkeypatch.setattr(f"services.replay_dynasty_data.{name}", lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_data, "ensure_defenses", lambda session: 32)
     return calls, step
 

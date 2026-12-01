@@ -372,6 +372,20 @@ def _season_end(session: Session, season: int, settings: Settings):
     return sim_world.estimate(data, data.last_week + 1)
 
 
+def dynasty_fields(base: SeasonData, last: SeasonData) -> SeasonData:
+    """A season simulated whole, as dynasty and keeper leagues read it: each real player one season more experienced
+    than in `last` (the season it follows; unknown stays unknown), the simulated rookies (ids from
+    sim_next_year.ROOKIE_ID_BASE) rookies, ranked for the rookie draft in the market's order (their ADP on base's
+    list). No dynasty startup list: nobody has published one, so a dynasty league prices on the redraft list."""
+    from services.sim_next_year import ROOKIE_ID_BASE
+
+    rookies = sorted((p.adp, pid) for pid, p in base.players.items() if pid >= ROOKIE_ID_BASE and p.adp is not None)
+    experience = {**{pid: last.experience[pid] + 1 for pid in base.players if pid in last.experience},
+                  **{pid: 0 for pid in base.players if pid >= ROOKIE_ID_BASE}}
+    return replace(base, experience=MappingProxyType(experience), dynasty_adp=MappingProxyType({}),
+                   rookie_adp=MappingProxyType({pid: float(n) for n, (_, pid) in enumerate(rookies, start=1)}))
+
+
 class Future(NamedTuple):
     base: SeasonData             # every player of the new belief, the schedule, preseason ADP, week-1 projections
     belief: object               # the prior World (sim_world.World)
@@ -438,6 +452,7 @@ def _future_base(session: Session, season: int, settings: Settings, seed: int = 
                                      settings.adp_format, record,
                                      sim_next_year.rookie_premium(drafted),
                                      sim_next_year.rookie_qb_share(belief, qbs.picks, protected))
+    base = dynasty_fields(base, data)
     drawn = sim_carryover.draw(carries, seed)
     base = replace(base, notes=MappingProxyType({**{(pid, 0): sim_carryover.note(c) for pid, c in carries.items()},
                                                  **sim_carryover.cleared(carries, drawn)}))

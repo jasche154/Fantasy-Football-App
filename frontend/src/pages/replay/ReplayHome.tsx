@@ -23,8 +23,16 @@ function KindChip({ game }: { game: ReplayGameListing }) {
   return <>{' '}<span className="replay-kind-chip">{game.kind === 'live' ? `Live ${game.season}` : 'Simulated'}</span></>;
 }
 
+/** "Dynasty" or "Keeper" beside the name; nothing for redraft or a listing without a type. */
+function ModeChip({ game }: { game: ReplayGameListing }) {
+  if (game.mode !== 'dynasty' && game.mode !== 'keeper') return null;
+  return <>{' '}<span className="replay-kind-chip">{game.mode === 'dynasty' ? 'Dynasty' : 'Keeper'}</span></>;
+}
+
 function statusText(game: ReplayGameListing): string {
   if (game.phase === 'draft') return 'Drafting';
+  if (game.phase === 'keepers') return 'Offseason · keepers';
+  if (game.phase === 'cutdown') return 'Offseason · cut-down';
   if (game.phase === 'complete') return 'Season complete';
   return game.phase === 'waivers' ? `Week ${game.week} · waivers` : `Week ${game.week}`;
 }
@@ -53,7 +61,7 @@ function SavedGames({ games, isDeleting, onDelete }: SavedGamesProps) {
           {games.map((game) => (
             <tr key={game.id}>
               <th scope="row" className="td--player">
-                {game.name}<KindChip game={game} />
+                {game.name}<KindChip game={game} /><ModeChip game={game} />
                 <span className="replay-saved__meta">{game.teams} teams · {scoringLabel(game.scoring)}</span>
               </th>
               <td className="num">{game.season}</td>

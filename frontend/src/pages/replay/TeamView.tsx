@@ -30,11 +30,14 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     return keyed.send(key, run);
   };
   const isCurrent = team.week === game.week && !team.played;
-  const canEdit = team.team.is_user && isCurrent && EDIT_PHASES.includes(game.phase);
+  // A cut-down after the rookie draft: Drop is how the user gets under the limit, and all the server allows.
+  const isCutdown = game.phase === 'cutdown';
+  const canEdit = team.team.is_user && isCurrent && (EDIT_PHASES.includes(game.phase) || isCutdown);
   const spots = lineupSpots(team.results, game.settings.starters);
   const source = (canEdit && spots.find((spot) => spot.key === movingKey && spot.row)) || null;
-  const warnings = isCurrent ? lineupWarnings(spots) : [];
-  const onIr = team.ir[0]?.player ?? null;
+  const warnings = isCurrent && !isCutdown ? lineupWarnings(spots) : [];
+  // the player a move to IR swaps with: none while a spot is free (the league's ir_slots, 1 to 3)
+  const onIr = team.ir.length >= game.settings.ir_slots ? team.ir[0]?.player ?? null : null;
 
   useEffect(() => {
     if (movingKey === null) return undefined;
@@ -87,7 +90,11 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     onPick: (spot: LineupSpot | null) => setMovingKey(spot?.key ?? null),
     onDrop: (playerId: number) => void drop(playerId),
     onIr: (playerId: number) => void toIr(playerId),
-    onActivate: () => { if (onIr) void activate(onIr); },
+    onActivate: (playerId: number) => {
+      const player = team.ir.find((row) => row.player.id === playerId)?.player;
+      if (player) void activate(player);
+    },
+    isDropOnly: isCutdown,
   } : undefined;
 
   return (
@@ -99,7 +106,8 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
           Add them under New league on the Replay page.
         </p>
       )}
-      {canEdit && (
+      {canEdit && isCutdown && <p ref={statusRef} tabIndex={-1} className="hint" role="status">{done?.text}</p>}
+      {canEdit && !isCutdown && (
         <div className="replay-lineup-status">
           <strong>{team.manual_lineup ? 'Lineup set by you' : 'Best lineup (auto)'}</strong>
           {team.manual_lineup && (
@@ -122,12 +130,12 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
           {warnings.map((warning) => <li key={warning}>{warning}</li>)}
         </ul>
       )}
-      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent} />
+      <TeamRosterTable team={team} spots={spots} openPlayer={openPlayer} editing={editing} showIr={isCurrent} irSlots={game.settings.ir_slots} />
       <p className="hint">
         {team.played
           ? `Week ${team.week} as it was played, with the real points. A dash means he did not play.${team.bench_recorded ? '' : ` ${BENCH_NOT_SAVED}`}`
           : 'Proj is this week’s pre-game projection; Pts fills in once the week is played.'}
-        {isCurrent && ' A player tagged O, IR or PUP can go on IR, which frees his roster spot.'}
+        {isCurrent && !isCutdown && ' A player tagged O, IR or PUP can go on IR, which frees his roster spot.'}
       </p>
       {activating && (
         <ReplayDrawer eyebrow="Injured reserve" title={`Activate ${activating.name}`} onClose={() => setActivating(null)}>
@@ -145,12 +153,13 @@ export function TeamView({ game, version, ...rest }: ReplayViewProps) {
   const [pickedWeek, setPickedWeek] = useState<number | null>(null);       // null: follow the current week
   const week = Math.min(pickedWeek ?? game.week, game.week);
   const roster = useAsync((signal) => getReplayTeam(game.id, { team_id: teamId, week }, signal), [game.id, teamId, week, version]);
+  const weeks = weekOptions(game.week, game.start_week);       // none before week 1 (a cut-down)
   return (
     <>
       <div className="weekly-controls replay-team__controls">
         <TeamSelect game={game} value={teamId} onChange={setTeamId} />
-        <SelectField label="Week" isInline value={week} options={weekOptions(game.week, game.start_week)}
-          onChange={(value) => setPickedWeek(Number(value) === game.week ? null : Number(value))} />
+        {weeks.length > 0 && <SelectField label="Week" isInline value={week} options={weeks}
+          onChange={(value) => setPickedWeek(Number(value) === game.week ? null : Number(value))} />}
       </div>
       <AsyncView state={roster} loading={<TableSkeleton rows={12} columns={8} label="Loading the roster…" />} errorTitle="Couldn't load this roster">
         {(team) => (

@@ -16,6 +16,8 @@ import type {
   ReplayEvaluateResult,
   ReplayEvent,
   ReplayGames,
+  ReplayHistory,
+  ReplayKeepers,
   ReplayLineup,
   ReplayLineupResult,
   ReplayMatchup,
@@ -241,4 +243,26 @@ export function respondReplayOffer(
   drops: number[] = [],
 ): Promise<ReplayRespondResult> {
   return post(`${game(gameId)}/trades/offers/${offerId}/respond`, { accept, drops });
+}
+
+// ---------------- the offseason (dynasty and keeper leagues) ----------------
+
+/** A finished season moves on: dynasty to the rookie draft, keeper to choosing keepers. 503 while the next season is not prepared. */
+export function startReplayNextSeason(gameId: number): Promise<ReplayActionResult> {
+  return post(`${game(gameId)}/next-season`);
+}
+
+/** The user's roster with each player's keeper cost (phase "keepers"). */
+export function getReplayKeepers(gameId: number, signal?: AbortSignal): Promise<ReplayKeepers> {
+  return apiRequest(`${game(gameId)}/keepers`, { signal });
+}
+
+/** Keep these players (none is fine); everyone else is released and the keeper draft opens. */
+export function setReplayKeepers(gameId: number, playerIds: number[]): Promise<ReplayActionResult> {
+  return post(`${game(gameId)}/keepers`, { player_ids: playerIds });
+}
+
+/** The user's line in every finished season, newest first. */
+export function getReplayHistory(gameId: number, signal?: AbortSignal): Promise<ReplayHistory> {
+  return apiRequest(`${game(gameId)}/history`, { signal });
 }

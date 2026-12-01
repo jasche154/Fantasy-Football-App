@@ -388,7 +388,7 @@ def test_games_are_listed_and_can_be_deleted(client, story):
 
     finished = next(row for row in listed if f"/games/{row['id']}" == story["path"])
     assert set(finished) == {"id", "name", "season", "phase", "week", "teams", "scoring", "champion", "created_at",
-                             "updated_at", "kind"}
+                             "updated_at", "kind", "mode"}
     assert (finished["phase"], finished["champion"]) == ("complete", story["final"]["summary"]["champion"]["name"])
     assert listed[0]["id"] == extra and listed[0]["phase"] == "draft"          # most recently played first
     assert deleted == {"deleted": extra} and refused(client, f"/games/{extra}", method="GET")[0] == 404
@@ -796,6 +796,8 @@ def test_a_prepared_season_is_read_again(monkeypatch):
                  "load_injuries"):
         monkeypatch.setattr(replay_data, step, lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_data, "ensure_defenses", lambda session: 32)
+    for step in ("load_dynasty_adp", "load_draft_picks"):
+        monkeypatch.setattr(f"services.replay_dynasty_data.{step}", lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_pool, "clear_cache", lambda: cleared.append(True))
 
     summary = replay_data.prepare_season(None, SEASON)

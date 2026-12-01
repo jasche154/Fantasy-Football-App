@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 
 from database.models import KickerGame, Player, ReplayAdp, ReplayExpertRank, ReplayInjury, ReplayProjection, TeamGameStats
 from integrations.adp_history import TWO_WAY
-from services import kdst_model, replay_adp_format, replay_box, replay_defense, replay_scoring
+from services import kdst_model, replay_adp_format, replay_box, replay_defense, replay_dynasty_lists, replay_scoring
 from services.build_locks import key_lock
 from services.kdst_rankings import DST_PREFIX
 from services.projections import load_game_lines
@@ -116,6 +116,12 @@ class SeasonData:
     notes: Mapping[PlayerWeek, str] = field(default_factory=lambda: MappingProxyType({}))  # news before the week
     # (team, week) -> points the team scored in that week's game: a result, like `actual` (as_of keeps played weeks)
     scores: Mapping[tuple[str, int], int] = field(default_factory=lambda: MappingProxyType({}))
+    # Preseason facts for dynasty and keeper leagues (no week: as_of keeps them whole); empty in old saves and when
+    # the season has no such list.
+    dynasty_adp: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}))   # that year's startup ADP
+    rookie_adp: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}))    # that year's rookie-draft ADP
+    # player -> NFL seasons before this one (0 = a rookie this season); a player it lacks is a veteran or unknown
+    experience: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
 
     def as_of(self, week: int) -> "SeasonData":
         """A copy holding only what was known before `week` was played (0 = draft time); cached.
@@ -171,6 +177,13 @@ def _preseason(key: PlayerWeek, tag: Injury, week: int) -> bool:
 
 
 _SOURCE: WeakKeyDictionary = WeakKeyDictionary()       # as_of copy -> weak ref to the season it was cut from
+
+
+def source_of(data: SeasonData) -> SeasonData:
+    """The whole season an as_of copy was cut from (a view of it re-cuts that week from its own view of the
+    whole season: replay_dynasty); `data` itself for a whole season or a copy whose source is gone."""
+    source = _SOURCE.get(data)
+    return (source and source()) or data
 
 
 @lru_cache(maxsize=256)
@@ -429,6 +442,7 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                     ReplayInjury.season == season, ReplayInjury.week.between(1, weeks)))
                 if row.player_id in players}
     expert_ranks, expert_age = _expert_ranks(session, season, schedule, players, weeks)
+    dynasty_adp, rookie_adp = replay_dynasty_lists.lists(session, season, players)
     unplaced = sum(1 for key in actual if key not in teams)
     if unplaced > len(actual) * 0.05:
         log.warning("Replay %s: %d of %d games have no team (schedule and stats team codes may differ)",
@@ -442,6 +456,8 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                       box=MappingProxyType(box), rules=rules, adp_format=adp_format, scores=MappingProxyType(scores),
                       scoring_adp=MappingProxyType(replay_adp_format.scoring_list(
                           session, season, scoring, rules, players, adp_format)),
+                      dynasty_adp=MappingProxyType(dynasty_adp), rookie_adp=MappingProxyType(rookie_adp),
+                      experience=MappingProxyType(replay_dynasty_lists.experience(session, season, players)),
                       defense_prior=MappingProxyType(replay_defense.load_prior(session, season, rescored))))
 
 

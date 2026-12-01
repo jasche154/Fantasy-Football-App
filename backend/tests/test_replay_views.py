@@ -30,9 +30,11 @@ RECORD = {"wins", "losses", "ties", "rank", "points_for", "points_against", "pla
 PLAYER_REF = {"id", "name", "position", "team", "injury", "hype"}
 SUMMARY = {"id", "name", "season", "phase", "week", "end_week", "user_team_id", "settings", "teams", "on_the_clock",
            "next_action", "record", "matchup", "pending", "champion", "created_at", "updated_at", "ir_blocked", "has_injuries",
-           "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat"}
+           "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat", "draft", "seasons_played",
+           "next_season"}
 SETTING_KEYS = {"teams", "scoring", "starters", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
-                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "scoring_rules", "ir_slots", "live_only"}
+                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "scoring_rules", "ir_slots", "live_only",
+                "mode", "rookie_rounds", "rookie_order", "keepers", "keeper_cost"}
 PAGE = {"total", "limit", "offset", "results"}
 
 

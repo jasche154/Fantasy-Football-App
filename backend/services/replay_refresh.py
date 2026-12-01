@@ -84,7 +84,9 @@ def carry_over(old: SeasonData, new: SeasonData, old_from: int) -> SeasonData:
               if players[pid].adp is None and pid not in seen}
     teams = {**{pid: tuple(game for game in old.team_by_week[pid] if game[0] < old_from)     # his past box scores' teams
                 for pid in gone if pid in old.team_by_week}, **new.team_by_week}
+    # dynasty_adp is a dynasty league's board (replay_dynasty.view): kept like the ADP it drafted on
     return replace(new, players=MappingProxyType(players), scoring_adp=old.scoring_adp, adp_format=old.adp_format,
+                   dynasty_adp=old.dynasty_adp, rookie_adp=old.rookie_adp, experience=old.experience,
                    projected=MappingProxyType({**new.projected, **ghosts}), team_by_week=MappingProxyType(teams), **past)
 
 

@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { getReplayDraft, replayDraftAuto, replayDraftPick } from '../../api/replay';
-import type { ReplayActionResult, ReplayDraft, ReplayDraftSort } from '../../api/types';
+import type { ReplayActionResult, ReplayDraft, ReplayDraftInfo, ReplayDraftSort } from '../../api/types';
 import { AsyncView } from '../../components/AsyncView';
 import { nextSort, type SortDirection, type SortState } from '../../components/SortableHeader';
 import { Skeleton } from '../../components/StatusViews';
@@ -24,13 +24,15 @@ const sortDirection = (key: ReplayDraftSort): SortDirection => (key === 'project
 type Pressed = 'auto' | 'rest' | number;
 
 interface ClockProps {
+  /** Every team picks once a round: false in a keeper draft, where a team skips the rounds its keepers cost. */
+  hasEvenRounds: boolean;
   draft: ReplayDraft;
   statusRef: RefObject<HTMLDivElement | null>;
   children: ReactNode;
 }
 
 /** Which pick is up and whose it is, with the auto-draft buttons. */
-function Clock({ draft, statusRef, children }: ClockProps) {
+function Clock({ draft, statusRef, hasEvenRounds, children }: ClockProps) {
   const { round, overall } = draft;
   const team = draft.order.find((candidate) => candidate.team_id === draft.on_the_clock);
   return (
@@ -41,7 +43,7 @@ function Clock({ draft, statusRef, children }: ClockProps) {
         ) : (
           <>
             <p className="replay-draft__pick">
-              Round {round}, pick {overall - (round - 1) * draft.order.length}
+              Round {round}{hasEvenRounds && `, pick ${overall - (round - 1) * draft.order.length}`}
               <span className="muted"> · {overall} of {draft.total_picks} overall</span>
             </p>
             <p className="replay-draft__turn">{draft.is_user_turn ? "You're on the clock" : `${team?.name ?? 'Another team'} is on the clock`}</p>
@@ -49,6 +51,18 @@ function Clock({ draft, statusRef, children }: ClockProps) {
         )}
       </div>
       <div className="replay-draft__actions">{children}</div>
+    </div>
+  );
+}
+
+/** A rookie or keeper draft says which it is and how far along; the startup draft needs no title. */
+function DraftHeading({ info, round }: { info: ReplayDraftInfo | null; round: number | null }) {
+  if (!info || info.kind === 'startup') return null;
+  return (
+    <div className="replay-draft__heading">
+      <h2 className="replay-draft__title">{info.kind === 'rookie' ? 'Rookie draft' : 'Keeper draft'}</h2>
+      {round !== null && <p className="replay-draft__rounds">Round {round} of {info.rounds}</p>}
+      {info.linear && <p className="hint">The order is the same every round.</p>}
     </div>
   );
 }
@@ -84,7 +98,8 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
         const hasMore = data.results.length < data.total && limit < MAX_PAGE_SIZE;
         return (
           <div className="replay-draft">
-            <Clock draft={data} statusRef={statusRef}>
+            <DraftHeading info={game.draft} round={data.round} />
+            <Clock draft={data} hasEvenRounds={game.draft?.kind !== 'keeper'} statusRef={statusRef}>
               <button type="button" className="btn btn--ghost" disabled={!canAct} onClick={() => run('auto', () => replayDraftAuto(game.id, undefined, data.overall))}>
                 {isPending('auto') ? 'Picking…' : 'Auto-pick for me'}
               </button>
@@ -101,7 +116,7 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
               onDraft={(playerId) => run(playerId, () => replayDraftPick(game.id, playerId, data.overall))} />
             <div className="replay-draft__side">
               <DraftRoster roster={data.roster} settings={game.settings} openPlayer={openPlayer} />
-              <DraftPicks draft={data} openPlayer={openPlayer} />
+              <DraftPicks draft={data} openPlayer={openPlayer} hasEvenRounds={game.draft?.kind !== 'keeper'} />
             </div>
           </div>
         );

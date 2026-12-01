@@ -29,7 +29,7 @@ from database.models import ReplayLeague, ReplaySeasonData
 from database.models.base import utc_now
 from services import replay_adp_format, replay_scoring
 from services.replay_scoring import ScoringRules
-from services.replay_slots import SLOTS, STANDARD as DEFAULT_STARTERS  # noqa: F401 (re-exported)
+from services.replay_slots import DYNASTY_BENCH_MAX, SLOTS, STANDARD as DEFAULT_STARTERS  # noqa: F401 (re-exported)
 from services.scoring import POINTS_PER_RECEPTION
 
 WAIVER_MODES = ("wednesday", "faab", "none")
@@ -42,6 +42,12 @@ DIFFICULTIES = tuple(USER_TRADE_MULTIPLE)
 MAX_TRADES_PER_WEEK = 3                   # accepted trades a CPU may make in a week (the user has no cap)
 RETRADE_LOCK_WEEKS = 2                    # a traded player can't be traded again for this many weeks
 STATE_VERSION = 1                         # the "v" in a saved state's JSON
+MODES = ("redraft", "dynasty", "keeper")  # one season; rosters kept for good + a rookie draft; keep N, redraft the rest
+ROOKIE_ROUNDS_RANGE = (3, 5)              # a dynasty league's yearly rookie draft
+ROOKIE_ORDERS = ("standings", "lottery")  # worst record first, or a weighted draw among the non-playoff teams
+KEEPERS_RANGE = (1, 6)                    # players a keeper league's team may keep
+KEEPER_COSTS = ("free", "round")          # keepers use the first rounds, or each costs the round he was drafted in
+IR_SLOTS_RANGE = (1, 3)
 Matchups = tuple[tuple[int, int], ...]    # one week: ((home team id, away team id), ...)
 _FROZEN = (int, float, str, bool, type(None), tuple, MappingProxyType)
 
@@ -87,6 +93,13 @@ class Settings(_Record):
     sim_from: int | None = None              # the first simulated NFL week of its season (None: all real)
     live_only: bool = False                  # a live league that never plays a simulated week: it waits for the
                                              # real games and refreshes (services/replay_refresh); old saves: False
+    mode: str = "redraft"                    # MODES; old saves: redraft. `season` is the season being played: a
+                                             # dynasty or keeper league moves it on at each rollover
+    rookie_rounds: int = 4                   # dynasty: rounds of the yearly rookie draft (linear)
+    rookie_order: str = "standings"          # dynasty: ROOKIE_ORDERS
+    keepers: int = 3                         # keeper: most players a team keeps into the next season
+    keeper_cost: str = "free"                # keeper: KEEPER_COSTS
+    ir_slots: int = 1                        # IR spots per team; old saves: 1
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -131,6 +144,8 @@ def _validate(s: Settings) -> None:
          f"Playoff teams must be between {PLAYOFF_TEAMS_RANGE[0]} and {min(PLAYOFF_TEAMS_RANGE[1], s.teams)}."),
         (not unknown, f"Unknown lineup slots {unknown}. Valid: {list(SLOTS)}"),
         (s.bench >= 0 and min(s.starters.values(), default=0) >= 0, "Starter and bench counts can't be negative."),
+        # a league's own bound by mode (replay_slots.bench_max) is the create body's: engine tests use other benches
+        (s.bench <= DYNASTY_BENCH_MAX, f"A league has at most {DYNASTY_BENCH_MAX} bench spots."),
         (s.scoring_rules is None or not replay_scoring.problem(s.scoring_rules),
          s.scoring_rules and replay_scoring.problem(s.scoring_rules)),
         (s.adp_format in replay_adp_format.FORMATS,
@@ -145,6 +160,15 @@ def _validate(s: Settings) -> None:
         (s.start_week == 1 or s.trade_deadline_week >= s.start_week,
          f"The trade deadline (week {s.trade_deadline_week}) can't be before the first week ({s.start_week})."),
         (s.sim_from is None or s.sim_from >= 1, "The first simulated week can't be before week 1."),
+        (s.mode in MODES, f"Unknown league mode '{s.mode}'. Valid: {list(MODES)}"),
+        (ROOKIE_ROUNDS_RANGE[0] <= s.rookie_rounds <= ROOKIE_ROUNDS_RANGE[1],
+         f"A rookie draft has {ROOKIE_ROUNDS_RANGE[0]} to {ROOKIE_ROUNDS_RANGE[1]} rounds."),
+        (s.rookie_order in ROOKIE_ORDERS, f"Unknown rookie draft order '{s.rookie_order}'. Valid: {list(ROOKIE_ORDERS)}"),
+        (KEEPERS_RANGE[0] <= s.keepers <= KEEPERS_RANGE[1],
+         f"A team keeps {KEEPERS_RANGE[0]} to {KEEPERS_RANGE[1]} players."),
+        (s.keeper_cost in KEEPER_COSTS, f"Unknown keeper cost '{s.keeper_cost}'. Valid: {list(KEEPER_COSTS)}"),
+        (IR_SLOTS_RANGE[0] <= s.ir_slots <= IR_SLOTS_RANGE[1],
+         f"A team has {IR_SLOTS_RANGE[0]} to {IR_SLOTS_RANGE[1]} IR spots."),
     )
     for passed, message in checks:
         if not passed:
@@ -243,8 +267,27 @@ class Chat(_Record):                          # one line in the league chat (rep
 
 
 @dataclass(frozen=True)
+class Standing(_Record):                      # one team's line in a finished season (replay_offseason.summary)
+    team_id: int
+    place: int                                # final place, 1 = champion
+    wins: int
+    losses: int
+    ties: int
+    points_for: float
+
+
+@dataclass(frozen=True)
+class SeasonSummary(_Record):                 # a finished season of a dynasty or keeper league
+    season: int
+    champion: int | None
+    standings: tuple[Standing, ...]           # by place
+
+
+@dataclass(frozen=True)
 class State(_Record):
-    phase: str                                # "draft" | "waivers" | "open" | "complete"
+    phase: str                                # "draft" | "waivers" | "open" | "complete", and between seasons of a
+                                              # dynasty or keeper league "keepers" (choosing) or "cutdown" (the user
+                                              # is over the roster limit after the rookie draft)
     week: int                                 # the next (real NFL) week to be played; draft_week() during the draft
     teams: tuple[Team, ...]
     draft_order: tuple[int, ...]              # team ids in round-1 order (snake reverses on even rounds)
@@ -264,6 +307,16 @@ class State(_Record):
     counter_searched: Mapping[int, int] = field(default_factory=dict, hash=False)  # CPU id -> week it last looked
     shops: tuple[Shop, ...] = ()              # players CPUs are shopping to the user (replay_mood); old saves: none
     chat: tuple[Chat, ...] = ()               # the league chat, oldest first (replay_chat); old saves: empty
+    draft_kind: str = "startup"               # the draft running or last held: "startup" | "rookie" | "keeper"
+    slots: tuple[tuple[int, int], ...] = ()   # every pick of the current draft as (round, team id); () = the
+                                              # snake over settings.rounds (a startup draft, old saves)
+    history: tuple[SeasonSummary, ...] = ()   # finished seasons, oldest first (dynasty and keeper leagues)
+    draft_round: Mapping[int, int] = field(default_factory=dict, hash=False)   # keeper leagues: player -> the round
+                                              # he was last drafted or kept in; none = a pickup (the last round)
+    carried: tuple[tuple[int, str, str], ...] = ()   # (id, name, position) of held players this season's pool lacked
+                                              # at the rollover (replay_offseason.with_carried puts them back)
+    kept: tuple[int, ...] = ()                # keeper leagues: the players kept into this season (each further year
+                                              # kept costs a round earlier)
 
 
 # ---------------- JSON ----------------
@@ -344,6 +397,15 @@ def _word(value: int | str) -> int:
     return zlib.crc32((f"s:{value}" if isinstance(value, str) else f"i:{int(value)}").encode())
 
 
+def season_seed(seed: int, settings: Settings, state: State) -> int:
+    """The seed a season of the league plays on: the game's own for its first season (every redraft league), a
+    stable draw from it for each later one, so a dynasty's schedules and draws differ from year to year."""
+    first = state.history[0].season if state.history else settings.season
+    if settings.season == first:
+        return seed
+    return int(rng(seed, "season", settings.season - first).integers(2 ** 31 - 1))
+
+
 def rng(seed: int, *stream: int | str) -> np.random.Generator:
     """The generator for one decision, e.g. rng(seed, "draft", pick): same inputs, same numbers, in any process."""
     return np.random.default_rng([_word(part) for part in (seed, *stream)])
@@ -366,7 +428,8 @@ def user_team(state: State) -> Team:
 
 
 def held(team: Team) -> tuple[int, ...]:
-    """Everyone the team owns: its active roster, then its IR."""
+    """Everyone the team owns: its active roster, then its IR. Walk a team's players through this (a taxi squad
+    joins it)."""
     return (*team.roster, *team.ir)
 
 
@@ -459,6 +522,8 @@ def release(state: State, settings: Settings, team_id: int, player_id: int, name
                       ir=tuple(pid for pid in owner.ir if pid != player_id))
     dropped = expire_offers(replace(with_team(state, smaller), locked=(*(p for p in state.locked if p != player_id),
                                                                        player_id)), (player_id,))
+    if player_id in state.draft_round:          # a keeper league: whoever picks him up keeps him at the last round
+        dropped = replace(dropped, draft_round={k: v for k, v in state.draft_round.items() if k != player_id})
     if not log:
         return dropped
     return add_event(dropped, "drop", team_id, f"{owner.name} dropped {name or 'a player'}", (player_id,))

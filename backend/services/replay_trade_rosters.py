@@ -17,12 +17,14 @@ def positions(know: Knowledge, player_ids: Sequence[int]) -> list[str]:
     return [know.by_id[pid].position for pid in player_ids]
 
 
-def landing(team: Team, other: Team, sends: tuple[int, ...], receives: tuple[int, ...]) -> tuple[tuple[int, ...], tuple[int, ...]]:
-    """(active roster, IR) after the deal, before drops: a player from `other`'s IR slot takes a free IR slot."""
+def landing(team: Team, other: Team, sends: tuple[int, ...], receives: tuple[int, ...],
+            slots: int = replay_ir.IR_SLOTS) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """(active roster, IR) after the deal, before drops: a player from `other`'s IR slot takes a free IR slot
+    (`slots`: the league's Settings.ir_slots)."""
     roster = [pid for pid in team.roster if pid not in sends]
     ir = [pid for pid in team.ir if pid not in sends]
     for pid in receives:
-        (ir if pid in other.ir and len(ir) < replay_ir.IR_SLOTS else roster).append(pid)
+        (ir if pid in other.ir and len(ir) < slots else roster).append(pid)
     return tuple(roster), tuple(ir)
 
 

@@ -143,6 +143,7 @@ export function summary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
       teams: 12, scoring: 'half', starters: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1 }, bench: 6, roster_size: 15,
       draft_slot: 4, waiver_mode: 'wednesday', difficulty: 'normal', regular_season_weeks: 14, playoff_teams: 4,
       trade_deadline_week: 11, ir_slots: 1, live_only: false,
+      mode: 'redraft', rookie_rounds: 4, rookie_order: 'standings', keepers: 3, keeper_cost: 'free',
     },
     teams: TEAMS, on_the_clock: null, next_action: nextAction('play'), record: record(),
     matchup: {
@@ -151,12 +152,13 @@ export function summary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
     },
     pending: { claims: 0, offers: 0 }, champion: null, created_at: '2026-11-01T09:00:00', updated_at: '2026-11-20T12:00:00',
     ir_blocked: [], has_injuries: true, trades_open: true, rank_source: 'experts', kind: 'replay', sim_from: null, start_week: 1,
-    chat: 0, refresh: { allowed: false, reason: null },
+    chat: 0, refresh: { allowed: false, reason: null }, draft: null, seasons_played: 0, next_season: null,
     ...overrides,
   };
 }
 
-const ACTION_LABELS = { pick: 'Make your pick', wednesday: 'Sim to Wednesday', play: 'Play week 5', done: 'Season complete' };
+const ACTION_LABELS = { pick: 'Make your pick', wednesday: 'Sim to Wednesday', play: 'Play week 5', done: 'Season complete',
+  next_season: 'Start the 2024 offseason', keepers: 'Choose your keepers', cut: 'Cut 2 players' };
 
 /** next_action with the server's label for a step. */
 export function nextAction(step: keyof typeof ACTION_LABELS): ReplaySummary['next_action'] {
@@ -166,6 +168,7 @@ export function nextAction(step: keyof typeof ACTION_LABELS): ReplaySummary['nex
 /** The game during the draft: week 0, the user on the clock, no matchup yet. */
 export function draftSummary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
   return summary({ phase: 'draft', week: 0, on_the_clock: USER_TEAM_ID, next_action: nextAction('pick'), matchup: null,
+    draft: { kind: 'startup', rounds: 15, linear: false },
     record: record({ wins: 0, losses: 0, rank: 4, points_for: 0, points_against: 0 }), ...overrides });
 }
 

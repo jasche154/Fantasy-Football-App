@@ -12,7 +12,7 @@ from database.models import (
 )
 from integrations import adp_history, espn_history, sleeper_projections
 from integrations.adp_history import AdpEntry, HistoryClient, HistoryError, SeasonMatcher
-from services import replay_data, replay_injuries, replay_pool
+from services import replay_data, replay_injuries, replay_pool, sim_draft_picks
 from tests import replay_fakes as fakes
 
 SEASON = 2019
@@ -107,7 +107,7 @@ class Sites:
         self.formats = formats or {}
 
     def _ffc(self, path: str) -> dict:
-        adp_format, (_, kind) = next((f, v) for f, v in adp_history.FFC_FORMATS.items() if path.endswith(f"/{v[0]}"))
+        adp_format, (_, kind) = next((f, v) for f, v in adp_history.FFC_PATHS.items() if path.endswith(f"/{v[0]}"))
         payload = self.formats.get(adp_format, self.ffc)
         return {**payload, "meta": {**payload["meta"], "type": kind}} if "meta" in payload else payload
 
@@ -133,6 +133,7 @@ def db(engine, monkeypatch):
     """An empty database with one small 2019 season: four players, two weeks of games, all 32 defenses."""
     monkeypatch.setattr(replay_data, "PAUSE_SECONDS", 0.0)
     monkeypatch.setattr(replay_data, "mfl_crosswalk", lambda: dict(CROSSWALK))
+    monkeypatch.setattr(sim_draft_picks, "draft_picks", lambda seasons, refresh=False: [])    # no nflverse download
     monkeypatch.setattr(replay_injuries, "download", lambda season: (
         DOWNLOADS.append(season) or (list(INJURY_REPORTS), list(INJURY_ROSTERS))))
     DOWNLOADS.clear()
@@ -559,10 +560,11 @@ def test_prepare_season_runs_every_step_and_a_second_run_makes_no_requests(db, l
     summary = replay_data.prepare_season(db, SEASON, http=sites.client(), on_step=steps.append)
     again = replay_data.prepare_season(db, SEASON, http=sites.client())
 
-    assert steps == ["game_results", "snaps", "adp", "experts", "projections", "injuries"]
+    assert steps == ["game_results", "snaps", "adp", "dynasty_adp", "draft_picks", "experts", "projections",
+                     "injuries"]
     assert loaders == ["crosswalk", "snaps", "crosswalk"]           # stats were stored: snaps still load once
     assert summary["snaps"] == {"rows": 1} and again["snaps"] == {"rows": 1, "skipped": "already loaded"}
-    assert summary["errors"] == {} and summary["requests"] == 10 and summary["defenses"] == 32   # 4 FFC formats
+    assert summary["errors"] == {} and summary["requests"] == 12 and summary["defenses"] == 32   # 4 FFC formats + 2 dynasty
     assert summary["adp"]["rows"] == 7 and summary["projections"]["weeks"] == 2
     assert summary["injuries"] == {"rows": 2, "weeks": 2, "tags": {"IR": 1, "Q": 1}}   # the rookie is matched
     assert again["requests"] == 0 and again["adp"] == {"rows": 7, "skipped": True}

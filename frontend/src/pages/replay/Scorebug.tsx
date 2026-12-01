@@ -3,10 +3,14 @@ import { ThemeToggle } from '../../layout/ThemeToggle';
 import { buildHash, paths } from '../../router/routes';
 import { scoringLabel } from '../../state/leagueSettings';
 import { ScoreNumber, useFinalArrived } from './gameUi';
+import { isScreenPhase } from './Offseason';
 import { formatRecord, ordinal } from './shared';
+
+const MODE_LABELS = { dynasty: 'Dynasty', keeper: 'Keeper' } as const;
 
 function weekChip(game: ReplaySummary): string {
   if (game.phase === 'draft') return 'Draft';
+  if (game.phase === 'keepers' || game.phase === 'cutdown') return 'Offseason';
   return game.phase === 'complete' ? 'Final' : `Week ${game.week}`;
 }
 
@@ -17,12 +21,21 @@ export function simulatedLabel({ kind, season, sim_from: simFrom }: Pick<ReplayS
   return simFrom == null ? `${season} · live, simulated` : `${season} · simulated from week ${simFrom}`;
 }
 
+/** "2023 season · 12 teams · Half PPR"; a dynasty or keeper league leads with its type and season number. */
+function metaLine(game: ReplaySummary): string {
+  const base = `${game.season} season · ${game.settings.teams} teams · ${scoringLabel(game.settings.scoring)}`;
+  const { mode } = game.settings;
+  // a season joins the history when it ends: on the final screen it is already counted
+  const number = game.seasons_played + (game.phase === 'complete' ? 0 : 1);
+  return mode === 'dynasty' || mode === 'keeper' ? `${MODE_LABELS[mode]} · Season ${number} · ${base}` : base;
+}
+
 /** YOU x – y OPP: projections until the week is final. */
 function Score({ game }: { game: ReplaySummary }) {
   const { matchup } = game;
   const isFinal = matchup != null && matchup.you.points != null && matchup.opponent.points != null;
   const arrived = useFinalArrived(String(matchup?.week ?? ''), isFinal);
-  if (game.phase === 'draft') return null;
+  if (isScreenPhase(game.phase)) return null;
   if (!matchup) return <p className="scorebug__game scorebug__idle">{game.phase === 'complete' ? 'Season over' : 'No game this week'}</p>;
   const mine = isFinal ? matchup.you.points : matchup.you.projected;
   const theirs = isFinal ? matchup.opponent.points : matchup.opponent.projected;
@@ -63,12 +76,12 @@ export function Scorebug({ game, advanceLabel, isAdvanceDisabled = false, onAdva
       <div className="scorebug__league">
         {/* Kept in the same place while loading, so focus on it survives the league arriving. */}
         <h1 className="scorebug__title" tabIndex={-1} data-page-heading>{game?.name ?? 'Replay League'}</h1>
-        {game && <p className="scorebug__meta">{game.season} season · {game.settings.teams} teams · {scoringLabel(game.settings.scoring)}</p>}
+        {game && <p className="scorebug__meta">{metaLine(game)}</p>}
         {game && simulatedLabel(game) && <p className="game-sim-badge">{simulatedLabel(game)}</p>}
       </div>
       {game && <p className="scorebug__week">{weekChip(game)}</p>}
       {game && <Score game={game} />}
-      {game && game.phase !== 'draft' && (
+      {game && !isScreenPhase(game.phase) && (
         <p className="scorebug__record">
           <span className="game-label">{mine?.name ?? 'Record'}</span>
           <span className="scorebug__record-line">{formatRecord(game.record)} · {ordinal(game.record.rank)} of {game.settings.teams}</span>

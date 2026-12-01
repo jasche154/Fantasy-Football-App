@@ -253,6 +253,18 @@ describe('TeamView lineup editing', () => {
     expect(api.callsTo(LINEUP_PATH, 'POST')[0].body).toEqual({ starters: null, week: 5 });
   });
 
+  it('offers Drop only during a cut-down (the server allows nothing else), with the week it is in', async () => {
+    const cutting = summary({ phase: 'cutdown', week: 0, matchup: null, next_action: { step: 'cut', label: 'Cut 2 players' } });
+    const { api, user } = renderTeam(team({ week: 0 }), { game: cutting }, [{ method: 'POST', path: DROP_PATH, reply: json(actionResult()) }]);
+    await screen.findByRole('table', { name: 'Your Team roster, week 0' });
+
+    expect(screen.queryByRole('button', { name: /^(Move|Swap|Reset|IR|Activate)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/can go on IR/)).not.toBeInTheDocument();
+    await user.click(within(rowOf('Chris Olave')).getByRole('button', { name: 'Drop Chris Olave' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, drop Chris Olave' }));
+    await waitFor(() => expect(api.callsTo(DROP_PATH, 'POST')[0]?.body).toEqual({ player_id: OLAVE.id, week: 0 }));
+  });
+
   it('drops a player after a confirmation, showing the pending state on that button', async () => {
     let finish: (reply: MockReply) => void = () => undefined;
     const reply = () => new Promise<MockReply>((resolve) => { finish = resolve; });
@@ -375,6 +387,29 @@ describe('TeamView injuries and IR', () => {
       expect(screen.queryByRole('button', { name: /to IR/ })).not.toBeInTheDocument();
       unmount();
     }
+  });
+
+  it('uses every IR spot of a league with more than one: a free spot takes the player, and each can be activated', async () => {
+    const two = summary({ settings: { ...summary().settings, ir_slots: 2 } });
+    const { api, user } = renderTeam(injured('O', [irRow()]), { game: two }, [
+      { method: 'POST', path: PLACE_PATH, reply: json(actionResult()) },
+      { method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) },
+    ]);
+    await table();
+    expect(within(await table()).getAllByText('IR', { selector: '.replay-slot' })).toHaveLength(2);     // one taken, one empty
+    await user.click(screen.getByRole('button', { name: 'Move to IR Chris Olave' }));                   // not a swap: a spot is free
+    expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: OLAVE.id, week: 5 });
+    expect(api.callsTo(ACTIVATE_PATH, 'POST')).toHaveLength(0);
+  });
+
+  it('activates the IR player whose button was pressed, not the first one', async () => {
+    const two = summary({ settings: { ...summary().settings, ir_slots: 2 } });
+    const second = tagged(COOK, 'IR', null, 'Ankle');
+    const roster = team({ results: team().results.filter((row) => row.player.id !== COOK.id), ir: [irRow(), irRow(second)] });
+    const { api, user } = renderTeam(roster, { game: two }, [{ method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) }]);
+    await table();
+    await user.click(screen.getByRole('button', { name: 'Activate James Cook' }));
+    expect(api.callsTo(ACTIVATE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, week: 5 });
   });
 
   it('activates at once when the roster has room', async () => {

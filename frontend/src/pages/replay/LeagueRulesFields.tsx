@@ -13,7 +13,8 @@ const CUSTOM = 'custom';
 const MAX_PER_SLOT = 3;
 const MAX_STARTERS = 12;
 export const DEFAULT_BENCH = 6;
-const BENCH_RANGE = [1, 10] as const;
+const MIN_BENCH = 1;
+const MAX_BENCH = 10;
 const RECEPTION_STEPS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5];
 const PRESET_RECEPTION: Record<Scoring, number> = { ppr: 1, half: 0.5, std: 0 };
 export const STANDARD_STARTERS: Readonly<Record<StartingSlot, number>> = { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 0, K: 1, DST: 1 };
@@ -62,6 +63,8 @@ interface FormatProps {
   bench: number;
   onChange: (starters: Record<StartingSlot, number>) => void;
   onBench: (bench: number) => void;
+  /** The most bench spots allowed (a dynasty league goes deeper). */
+  maxBench?: number;
 }
 
 interface StepProps {
@@ -107,7 +110,7 @@ function PresetButton({ isActive, onClick, children }: { isActive: boolean; onCl
 }
 
 /** Preset buttons and a note on the chosen one; Custom shows a stepper per slot (a step out of bounds does nothing). */
-export function LeagueFormatFields({ starters, bench, onChange, onBench }: FormatProps) {
+export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBench = MAX_BENCH }: FormatProps) {
   const matched = PRESETS.find((preset) => sameStarters(preset.starters, starters))?.value;
   const [isCustom, setIsCustom] = useState(matched === undefined || bench !== DEFAULT_BENCH);
   const active = isCustom || matched === undefined ? CUSTOM : matched;
@@ -130,7 +133,7 @@ export function LeagueFormatFields({ starters, bench, onChange, onBench }: Forma
             canStep={(delta) => isLegal(stepped(slot, delta))} onStep={(delta) => onChange(stepped(slot, delta))} />
         ))}
         <Stepper label="BN" name="bench spots" value={bench}
-          canStep={(delta) => bench + delta >= BENCH_RANGE[0] && bench + delta <= BENCH_RANGE[1]}
+          canStep={(delta) => bench + delta >= MIN_BENCH && bench + delta <= maxBench}
           onStep={(delta) => onBench(bench + delta)} />
       </div>}
       <p className="hint">{total} starters + {bench} bench = {total + bench} roster spots (and draft rounds).</p>
