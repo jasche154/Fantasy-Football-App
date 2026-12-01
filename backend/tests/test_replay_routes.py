@@ -796,6 +796,8 @@ def test_a_prepared_season_is_read_again(monkeypatch):
                  "load_injuries"):
         monkeypatch.setattr(replay_data, step, lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_data, "ensure_defenses", lambda session: 32)
+    for step in ("load_dynasty_adp", "load_draft_picks"):
+        monkeypatch.setattr(f"services.replay_dynasty_data.{step}", lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_pool, "clear_cache", lambda: cleared.append(True))
 
     summary = replay_data.prepare_season(None, SEASON)

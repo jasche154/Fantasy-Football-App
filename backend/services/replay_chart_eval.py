@@ -3,6 +3,7 @@
 Run from backend/:
     python -m services.replay_chart_eval [--seasons 2018-2025] [--weeks 1,4,7,10,13] [--scoring ppr]
                                          [--teams 12] [--lineups regular,superflex] [--out report.json]
+    python -m services.replay_chart_eval --dynasty [--seasons 2018-2025]    (services/replay_chart_eval_dynasty.py)
 
 For each real season and week W it builds the point-in-time `Knowledge` (replay_values.knowledge, seed 0)
 for a regular lineup (QB, 2 RB, 2 WR, TE, FLEX, K, DST) and a superflex one (the same plus SUPERFLEX), and
@@ -295,7 +296,19 @@ def main(argv: list[str] | None = None) -> None:
                         help="measure games missed by unreported absences (replay_chart_injury.NO_REPORT_ODDS)")
     parser.add_argument("--compare", nargs=2, metavar=("BEFORE", "AFTER"),
                         help="score two saved reports on their common player-weeks (nothing is rebuilt)")
+    parser.add_argument("--dynasty", action="store_true",
+                        help="preseason dynasty vs redraft chart against the next 3 seasons' points over replacement")
     args = parser.parse_args(argv)
+    if args.dynasty:
+        from services import replay_chart_eval_dynasty
+        with _session(args.db) as session:
+            found = replay_chart_eval_dynasty.run(session, parse_seasons(args.seasons), args.scoring, settings_for)
+        for report in found["seasons"]:
+            log.info("%s", json.dumps(report))
+        log.info("Mean Spearman over %d seasons: %s", len(found["seasons"]), json.dumps(found["mean"], indent=1))
+        if args.out:
+            Path(args.out).write_text(json.dumps(found, indent=1))
+        return
     if args.season_reports:
         from services import replay_pool
         totals: dict[int, list[float]] = defaultdict(lambda: [0, 0.0])

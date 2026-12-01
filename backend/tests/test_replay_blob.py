@@ -49,6 +49,13 @@ def _rich(data: SeasonData) -> SeasonData:
                    projected=MappingProxyType({**data.projected, (some, 99): np.float64(4.25)}))
 
 
+def _dynasty(data: SeasonData) -> SeasonData:
+    some = next(iter(data.players))
+    return replace(data, dynasty_adp=MappingProxyType({some: 3.5, some + 1: np.float64(140.0)}),
+                   rookie_adp=MappingProxyType({some + 1: 1.0}),
+                   experience=MappingProxyType({some: 0, some + 1: np.int64(7)}))
+
+
 def test_every_field_round_trips_exactly():
     data = _rich(DATA)
 
@@ -59,6 +66,20 @@ def test_every_field_round_trips_exactly():
                                                      "usage", "box", "expert_ranks", "expert_age", "returns", "notes",
                                                      "scores"))
     assert_same(DATA.as_of(5), replay_blob.loads(replay_blob.dumps(DATA.as_of(5))))      # known_before kept
+
+
+def test_the_dynasty_fields_round_trip_and_an_old_save_has_none():
+    data = _dynasty(_rich(DATA))
+    payload = json.loads(zlib.decompress(replay_blob.dumps(data)))
+    for name in ("dynasty_adp", "rookie_adp", "experience"):
+        del payload[name]                              # saved before these fields existed
+
+    back = replay_blob.loads(replay_blob.dumps(data))
+    old = replay_blob.loads(zlib.compress(json.dumps(payload).encode()))
+
+    assert_same(data, back)
+    assert len(back.dynasty_adp) == 2 and len(back.experience) == 2 and len(back.rookie_adp) == 1
+    assert old.dynasty_adp == old.rookie_adp == old.experience == {} and old.actual == DATA.actual
 
 
 def test_an_old_save_reads_with_defaults_and_a_newer_one_is_refused():

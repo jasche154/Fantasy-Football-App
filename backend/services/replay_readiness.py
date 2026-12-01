@@ -11,7 +11,8 @@ from database.models import (
     DataLoad, KickerGame, NflGame, Player, PlayerSnapCountsWeekly, PlayerStatsWeekly, ReplayAdp, ReplayExpertRank,
     ReplayInjury, ReplayProjection, TeamGameStats,
 )
-from services import replay_live
+from services import replay_live, sim_draft_picks
+from services.replay_adp_format import DYNASTY, DYNASTY_LISTS, ROOKIE
 from services.kdst_rankings import DST_PREFIX
 from services.projections import REGULAR_SEASON
 
@@ -37,7 +38,18 @@ def data_version(session: Session, season: int) -> tuple:
     for model in SEASON_TABLES:
         parts += [select(count).select_from(model).where(model.season == season), select(func.max(model.id))]
     parts += [select(count).select_from(model).where(model.season == season - 1) for model in PRIOR_TABLES]
-    return tuple(session.execute(select(*(part.scalar_subquery() for part in parts))).one())
+    # experience (replay_dynasty_lists): the earlier seasons' rookie lists and the cached draft picks
+    parts.append(select(count).select_from(ReplayAdp).where(ReplayAdp.season < season, ReplayAdp.format == ROOKIE))
+    found = tuple(session.execute(select(*(part.scalar_subquery() for part in parts))).one())
+    return (*found, _picks_stamp())
+
+
+def _picks_stamp() -> int | None:
+    """The cached draft picks' modification time (ns), None without a cache."""
+    try:
+        return sim_draft_picks.PICKS_CACHE.stat().st_mtime_ns
+    except OSError:
+        return None
 
 
 def _count(session: Session, column, *where) -> int:
@@ -52,7 +64,7 @@ def _schedule_teams(session: Session, season: int) -> set[str]:
 
 def _draftable(session: Session, season: int, position: str) -> int:
     """Players at a position a draft can find: with an ADP or a week-1 projection."""
-    drafted = select(ReplayAdp.player_id).where(ReplayAdp.season == season)
+    drafted = select(ReplayAdp.player_id).where(ReplayAdp.season == season, ReplayAdp.format.not_in(DYNASTY_LISTS))
     projected = select(ReplayProjection.player_id).where(
         ReplayProjection.season == season, ReplayProjection.week == 1, ReplayProjection.pts_ppr > 0)
     return _count(session, Player.id, Player.position == position,
@@ -69,7 +81,10 @@ def readiness(session: Session, season: int, through: int | None = None) -> dict
     has_kdst = (_count(session, KickerGame.id, KickerGame.season == season) > 0
                 and _count(session, TeamGameStats.id, TeamGameStats.season == season) > 0
                 and all(f"{DST_PREFIX}{team}" in defenses for team in teams))     # every team's D/ST row exists
-    adp_players = _count(session, ReplayAdp.player_id.distinct(), ReplayAdp.season == season)   # any format
+    adp_players = _count(session, ReplayAdp.player_id.distinct(), ReplayAdp.season == season,  # any draft format
+                         ReplayAdp.format.not_in(DYNASTY_LISTS))
+    lists = set(session.scalars(select(ReplayAdp.format).distinct().where(
+        ReplayAdp.season == season, ReplayAdp.format.in_(DYNASTY_LISTS))))
     weeks = set(session.scalars(select(ReplayProjection.week).distinct().where(ReplayProjection.season == season)))
     last_week = session.scalar(select(func.max(NflGame.week)).where(
         NflGame.season == season, NflGame.game_type == REGULAR_SEASON)) or 0
@@ -83,7 +98,9 @@ def readiness(session: Session, season: int, through: int | None = None) -> dict
     return {"season": season, "ready": ready, "has_stats": has_stats, "has_schedule": bool(teams),
             "has_kdst": has_kdst, "adp_players": adp_players, "projection_weeks": projection_weeks,
             "kickers": kickers, "defenses": defenses, "injury_weeks": injury_weeks,
-            "expert_snapshots": expert_snapshots, "last_week": last_week}
+            "expert_snapshots": expert_snapshots, "last_week": last_week,
+            # not needed to play: without them a dynasty league prices on the redraft list (replay_dynasty)
+            "dynasty_adp": DYNASTY in lists, "rookie_adp": ROOKIE in lists}
 
 
 def ready_last_weeks(session: Session) -> dict[int, int]:
