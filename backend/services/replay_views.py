@@ -90,7 +90,8 @@ GET  /seasons                     {results: Readiness[], simulated: Simulated[],
                     live: the season in progress, real through week `through`, simulated after it (prepare it like a
                     past season); future: the next season, simulated whole (through 0). can_start_now: a league may
                     use start "now" (draft today, play from week through + 1); reason: why it is not ready, else null
-      PrepareStatus {season, status: running | done | failed, step, error, updated_at?}
+      PrepareStatus {season, status: running | done | failed, step, error, updated_at?, busy?}
+                    busy (POST answers only): nothing was started, a refresh or stats load holds the lock: ask again
                     step may be "results" (a refresh's download) | "game_results" | "snaps" | "adp" | "projections" | "injuries" | "experts"
 POST /seasons/{season}/prepare?force=    PrepareStatus of the import now running (maybe another season's)
 GET  /games                       {results: [{id, name, season, phase, week, teams, scoring, champion: name | null,

@@ -17,6 +17,8 @@ import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoic
 import { adpSource, STEP_LABELS } from './shared';
 
 const POLL_MS = 3000;
+/** Times a prepare is asked for again while the server is busy with something short (about half a minute). */
+const BUSY_RETRIES = 10;
 const RANDOM = 'random';
 const TEAM_COUNTS = [4, 6, 8, 10, 12, 14, 16];
 /** Championship weeks on offer; week 18 needs a season with games in week 18 (a random season never gets it). */
@@ -130,6 +132,8 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [kind, setKind] = useState(PAST);                  // PAST, or a simulated season's number
   const [start, setStart] = useState<ReplayStart>('full');
   const [liveOnly, setLiveOnly] = useState(false);         // the live season only: Play waits for each week's real games
+  const isMounted = useRef(true);
+  useEffect(() => () => { isMounted.current = false; }, []);
   const isSubmitting = useRef(false);                      // a second press before the first re-render sends nothing
   const submitRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
@@ -167,8 +171,17 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const isPollFailure = seasons.status === 'error' && loaded?.prepare?.status === 'running';
   const shown: AsyncResult<ReplaySeasons> = isPollFailure && loaded ? { status: 'success', data: loaded, reload } : seasons;
 
+  // "busy": a live league's refresh (or a stats load) held the import lock for a moment and nothing was started.
+  // Ask again, or the page would show the last import's "prepared" for a season that never began.
   const startPrepare = async (wanted: number) => {
-    if (await prepare.run(wanted)) reload();
+    for (let attempt = 0; attempt < BUSY_RETRIES; attempt += 1) {
+      const answer = await prepare.run(wanted);
+      if (!answer) return;
+      if (!answer.busy) break;
+      await new Promise((resolve) => { window.setTimeout(resolve, POLL_MS); });
+      if (!isMounted.current) return;
+    }
+    reload();
   };
 
   return (

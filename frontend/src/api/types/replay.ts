@@ -306,6 +306,8 @@ export interface ReplayReadiness {
 }
 
 export interface ReplayPrepareStatus {
+  /** A POST answer only: nothing was started (the server is briefly busy); ask again. */
+  busy?: boolean;
   season: number;
   status: 'running' | 'done' | 'failed';
   /** The step running or failed, e.g. 'snaps' or 'experts'. */

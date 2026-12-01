@@ -156,6 +156,27 @@ describe('SetupForm', () => {
     expect(screen.getByRole('radio', { name: /Normal/ })).toBeChecked();
   });
 
+  it('asks again when the server was briefly busy, and never reports another season as prepared', async () => {
+    const realSetTimeout = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((handler: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      realSetTimeout(handler, delay === 3000 ? 5 : delay, ...rest)) as typeof window.setTimeout);
+    const old = { season: 2019, status: 'done' as const, step: null, error: null };       // the last import on record
+    const posts = [json({ season: 2024, status: 'running', step: null, error: null, busy: true }),
+      json({ season: 2024, status: 'running', step: 'starting', error: null })];
+    let started = false;
+    const { api, user } = renderForm([
+      { path: SEASONS_PATH, reply: () => json(started
+        ? seasons({ results: [readiness(2022), readiness(2023), readiness(2024)], prepare: { season: 2024, status: 'done', step: null, error: null } })
+        : seasons({ prepare: old })) },
+      { method: 'POST', path: `${SEASONS_PATH}/2024/prepare`, reply: () => { const reply = posts.shift()!; started = posts.length === 0; return reply; } },
+    ]);
+    await user.click(await screen.findByRole('button', { name: 'Prepare 2024 data' }));
+
+    expect(await screen.findByText('2024 is prepared.')).toBeInTheDocument();
+    expect(api.callsTo(`${SEASONS_PATH}/2024/prepare`, 'POST')).toHaveLength(2);
+    expect(screen.queryByText('2019 is prepared.')).not.toBeInTheDocument();
+  });
+
   it('prepares a season, polls its progress and then offers it', async () => {
     // Polls land at once instead of every few seconds.
     const realSetTimeout = window.setTimeout.bind(window);

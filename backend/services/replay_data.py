@@ -489,16 +489,10 @@ def _state(season: int, state: str, step: str | None, error: str | None = None) 
 
 
 def status(session: Session) -> dict | None:
-    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}.
-    While the import lock is held without a running record (a refresh's rebuild, `exclusive`, writes none) it reads
-    as running, so a page that asked for an import in that window keeps polling: the old "done" would tell it a
-    season was prepared that never started."""
+    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}."""
     value = system_status.read(session, STATUS_KEY)
-    running = bool(value) and value.get("status") == "running"
-    if running and not _prepare_lock.locked():
+    if value and value.get("status") == "running" and not _prepare_lock.locked():
         return {**value, "status": "failed", "error": "Interrupted"}      # the app stopped mid-import
-    if not running and _prepare_lock.locked():
-        return _state(value["season"] if value else 0, "running", None)
     return value
 
 
@@ -532,8 +526,12 @@ def exclusive() -> Iterator[bool]:
 def busy_status(session: Session, season: int) -> dict:
     """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
     its own: the 6-hourly update)."""
-    value = system_status.read(session, STATUS_KEY)                 # the record itself: `status` reads the lock too
-    return value if value and value.get("status") == "running" else _state(season, "running", None)
+    value = system_status.read(session, STATUS_KEY)
+    if value and value.get("status") == "running":
+        return value
+    # Nothing on record is running: a refresh's rebuild or a stats load holds the lock for a moment. `busy` tells the
+    # caller that nothing was started for it, so it asks again (the record still shows the last import's "done").
+    return {**_state(season, "running", None), "busy": True}
 
 
 def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:
