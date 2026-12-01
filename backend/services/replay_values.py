@@ -29,7 +29,7 @@ ReplayValue's is not, so always build the projector with `projector(know)` (a `R
 """
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from types import MappingProxyType, SimpleNamespace
 
@@ -102,6 +102,7 @@ class Knowledge:
     weeks_remaining: int
     through_week: int
     rank_source: str = "model"                       # "experts" | "model": what this week's chart leans on
+    experience: Mapping[int, int] = field(default_factory=dict)   # SeasonData.experience (preseason): replay_taxi
 
 
 class ReplayProjector(lineup_gain.Projector):
@@ -183,7 +184,8 @@ def _knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: in
     return Knowledge(season=data.season, week=week, league=league, values=values,
                      by_id=MappingProxyType({v.player_id: v for v in values}),
                      replacement=base.replacement, schedule=data.schedule, defense=NEUTRAL,
-                     weeks_remaining=max(1, end_week - through), through_week=through, rank_source=base.source)
+                     weeks_remaining=max(1, end_week - through), through_week=through, rank_source=base.source,
+                     experience=data.experience)
 
 
 def knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: int, seed: int = 0,
