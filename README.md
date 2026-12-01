@@ -1619,7 +1619,7 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
     to the contenders for one or two of their picks, with or without one of their young players, in a seeded half
     of its weeks, and makes at most one such sale a week; a player named in an offer from or to his team in the
     last three weeks is not offered again. It also offers the user a veteran for his picks (a seeded 15% of weeks,
-    when the user is not rebuilding and has no offer that week), and when the user is rebuilding a contender
+    when the user is not rebuilding and has no offer that week; with a full roster, accepting asks who to drop), and when the user is rebuilding a contender
     offers its picks for the user's veteran. The search adds at most 12 full evaluations per rebuilder a week. The
     chat says it: a rebuild offer names the veteran in the manager's voice, and a CPU that turns to rebuilding
     posts that it is open for business, naming his best veteran. The standings and the trade builder show a

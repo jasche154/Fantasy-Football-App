@@ -185,13 +185,29 @@ def test_a_contender_offers_its_picks_for_the_veteran_of_a_rebuilding_user(looks
     assert picks.split(offer.give)[1]
 
 
-def test_no_rebuild_offer_when_the_user_has_one_this_week_or_no_room(looks):
+def test_no_rebuild_offer_when_the_user_has_one_this_week(looks):
     looks.update({SELLER: ro.REBUILD})
     state, know = setup(room=True)
     busy = rt.record_offer(state, 3, USER, (rs.team(state, 3).roster[0],), (rs.user_team(state).roster[0],), "pending")
 
     assert rb.user_offer(busy, DYNASTY, know, seed=3) is busy
-    assert rb.user_offer(setup()[0], DYNASTY, know, seed=3).offers == state.offers      # a full roster
+
+
+def test_a_full_roster_still_gets_the_offer_and_accepting_it_takes_a_drop(looks):
+    looks.update({SELLER: ro.REBUILD})
+    state, know = setup()
+    user = rs.user_team(state)
+    assert len(user.roster) == DYNASTY.roster_size
+
+    offered = rb.user_offer(state, DYNASTY, know, seed=3)
+
+    offer = offered.offers[-1]
+    assert (offer.from_team, offer.kind) == (SELLER, "rebuild") and rb.is_veteran(know, offer.give[0])
+    with pytest.raises(ValueError):                                      # no drop named: the offer stays open
+        rt.respond(offered, DYNASTY, know, offer.id, accept=True)
+    drop = min((p for p in user.roster if know.by_id[p].position in rb.SKILL), key=lambda p: know.by_id[p].chart)
+    done = rt.respond(offered, DYNASTY, know, offer.id, accept=True, user_drops=(drop,))
+    assert offer.give[0] in rs.user_team(done).roster and drop not in rs.user_team(done).roster
 
 
 # ---------------- chat ----------------

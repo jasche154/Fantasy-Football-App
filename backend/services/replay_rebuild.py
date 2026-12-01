@@ -8,7 +8,8 @@ replay_trade_ai.cpu_trades:
   VETERAN_MULTIPLE or less, `replay_dynasty_age.multiplier`) to every contending CPU below the weekly trade cap for 1
   to MAX_PICKS of its picks, alone or with one of the buyer's YOUNG best young players (a star veteran is worth more
   than two picks), and makes the accepted deal with the best score (both CPUs netting SALE_SEEK).
-- `user_offer` (after, only when the week brought the user no offer yet): a rebuilding CPU (with chance OFFER_CHANCE) offers the user a veteran for his picks when the user is not rebuilding himself; when he is, a contending
+- `user_offer` (after, only when the week brought the user no offer yet): a rebuilding CPU (with chance OFFER_CHANCE) offers the user a veteran for his picks when the user is not rebuilding himself (a full roster: judged with his
+  least valuable skill player cut, and accepting asks him for his own drop); when he is, a contending
   CPU offers its picks for his veteran (its outlook's ask the other way). Kind "rebuild" (Offer.kind), judged as
   its own offer, fair for the user on the verdict's values (replay_trade_ai.fair_for_user).
 Bounds: candidates are VETERANS x the buyers x the buyer's returns (its pick singles and pairs, up to TRADEABLE_YEARS
@@ -152,13 +153,17 @@ def user_offer(state: State, settings: Settings, know: Knowledge, seed: int) -> 
     wanted = replay_outlook.CONTEND if selling else replay_outlook.REBUILD
     cpus = [team for team in state.teams if not team.is_user and looks[team.id] == wanted and _free(state, team.id)
             and _shopping(state, seed, team, "rebuild offer", OFFER_CHANCE)]
-    if not cpus or (not selling and settings.roster_size - len(user.roster) < 1):
+    if not cpus:
         return state
+    # A full roster: the deal is judged with his least valuable skill player cut (he picks his own drop on accepting).
+    full = not selling and len(user.roster) >= settings.roster_size
+    spare = sorted((pid for pid in user.roster if know.by_id[pid].position in SKILL),
+                   key=lambda pid: (know.by_id[pid].chart, pid))[:1] if full else []
     sales = _candidates(state, settings, know, [user], cpus) if selling else _candidates(state, settings, know, cpus, [user])
     for buyer, seller, picks, vet in sales[:SALE_SCORED]:
         cpu, sends, gets = (buyer, vet, picks) if selling else (seller, picks, vet)     # what the user sends / gets
         try:
-            verdict = rt.evaluate(state, settings, know, user.id, cpu, sends, gets, offered=True, counter=True)
+            verdict = rt.evaluate(state, settings, know, user.id, cpu, sends, gets, spare, offered=True, counter=True)
         except ValueError:
             continue
         if (verdict.accepted and not rt.cuts_an_arrival(verdict, sends, gets)
