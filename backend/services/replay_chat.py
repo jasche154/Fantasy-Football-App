@@ -25,6 +25,9 @@ When lines are posted (replay_game calls these; each reads only what is known wh
   (no earlier snap share to compare with, so everyone `might_be_hurt`).
 - `shop_lines`: a worried manager's direct message when he starts shopping a player to the user (replay_mood).
 - `trade_reactions`: a third manager may react to a new trade (at most MAX_REACTIONS a week).
+- `rebuild_lines`, once a week is scored (dynasty leagues, while trades are open): a CPU whose outlook just turned
+  to rebuilding (`replay_outlook.turned`) says he is open for business, naming his best veteran
+  (`replay_rebuild.veterans`; none with no ages on record: then he says nothing). On top of the cap, like shops.
 - `label_offers` and `decline_reply` (replay_chat_offers, re-exported here): a CPU offer's one line to the user
   (Offer.message) and a CPU's reply when it turns the user's proposal down (Offer.reply). Neither is in the feed.
 Text is built from team names, player names and numbers only. Pure.
@@ -39,7 +42,7 @@ from functools import lru_cache
 from pathlib import Path
 from types import MappingProxyType
 
-from services import replay_state as rs
+from services import replay_outlook, replay_rebuild, replay_state as rs
 from services.replay_mood import might_be_hurt      # shared with the shops; re-exported for callers
 from services.replay_pool import SKILL, SeasonData
 from services.replay_state import Chat, Settings, Shop, State, Team, WeekResult
@@ -57,7 +60,8 @@ PLACEHOLDERS = MappingProxyType({
     "shop": ("me", "you", "player", "week"),
     "offer_worried": ("me", "you", "player"), "offer_high": ("me", "you", "player"),
     "offer_need": ("me", "you", "position"), "offer_value": ("me", "you", "player"), "offer_counter": ("me", "you"),
-    "offer_buy_low": ("me", "you", "player"),
+    "offer_buy_low": ("me", "you", "player"), "offer_rebuild": ("me", "you", "player"),
+    "for_sale": ("me", "player", "week"),
     "offer_haggle": ("me", "you", "player"), "offer_haggle_counter": ("me", "you", "player"),
     "decline_rival": ("me", "you", "player", "team"), "decline_room": ("me", "you"),
     "decline_attached": ("me", "you", "player"), "decline_need": ("me", "you", "position"),
@@ -346,6 +350,19 @@ def trade_reactions(state: State, offer_ids: Sequence[int], know: Knowledge, see
 def chat_for(state: State) -> tuple[Chat, ...]:
     """The feed the user reads: everything but offer messages and trade replies (those show on the offer)."""
     return tuple(chat for chat in state.chat if not chat.kind.startswith(PRIVATE))
+
+
+def rebuild_lines(state: State, settings: Settings, know: Knowledge, seed: int) -> State:
+    """"Open for business" from each CPU that turned to rebuilding with the week just scored (module docstring)."""
+    if not state.results or not rs.trades_open(state, settings):
+        return state
+    for team_id, look in sorted(replay_outlook.turned(state, settings, know).items()):
+        team = rs.team(state, team_id)
+        selling = replay_rebuild.veterans(state, know, team) if look == replay_outlook.REBUILD and not team.is_user else []
+        if selling:
+            values = {"me": team.name, "player": know.by_id[selling[0]].name, "week": state.results[-1].week}
+            state = post(state, team, "for_sale", values, seed, player_ids=(selling[0],))
+    return state
 
 
 from services.replay_chat_offers import decline_reply, label_offers  # noqa: E402, F401 (re-exported; needs `post`)

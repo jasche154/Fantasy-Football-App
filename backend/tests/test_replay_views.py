@@ -24,7 +24,7 @@ USER = SETTINGS.draft_slot
 PLAYER_ROW = {"player", "opponent", "bye", "out", "projection", "points", "ros_ppg", "value", "rank", "pos_rank",
               "adp", "pre_rank", "expert_rank", "news", "buzz", "games", "ppg", "trade_locked", "defense"}
 WIRE_ROW = PLAYER_ROW | {"status", "after_games", "owner", "season_points", "last_points", "usage", "line"}
-TEAM_REF = {"team_id", "name", "is_user", "tendency", "mood", "needs", "deep"}
+TEAM_REF = {"team_id", "name", "is_user", "tendency", "mood", "needs", "deep", "outlook"}
 SIDE = TEAM_REF | {"projected", "points", "record"}
 RECORD = {"wins", "losses", "ties", "rank", "points_for", "points_against", "place"}
 PLAYER_REF = {"id", "name", "position", "team", "injury", "hype"}
@@ -296,7 +296,7 @@ def test_team_lists_starters_in_slot_order_then_the_bench():
     assert {row["player"]["id"] for row in rows} == set(rs.user_team(state).roster)
     shown = views.team(game(state), team_id=9)["team"]
     assert {key: shown[key] for key in TEAM_REF - {"needs", "deep"}} == {
-        "team_id": 9, "name": state.teams[8].name, "is_user": False, "tendency": None, "mood": None}
+        "team_id": 9, "name": state.teams[8].name, "is_user": False, "tendency": None, "mood": None, "outlook": None}
     assert set(shown["needs"]) | set(shown["deep"]) <= {"QB", "RB", "WR", "TE"}
     with pytest.raises(ValueError, match="No team 99"):
         views.team(game(state), team_id=99)

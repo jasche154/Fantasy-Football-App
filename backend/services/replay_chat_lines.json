@@ -3386,5 +3386,163 @@
    "No {position} for you after that. Even I wouldn't.",
    "Your lineup breaks at {position}. Fix it first."
   ]
+ },
+ "offer_rebuild": {
+  "balanced": [
+   "{you}, I'm building for next year. {player} helps you now more than he helps me. Picks work for me.",
+   "Honest pitch: {player} for future picks. You're in the hunt, I'm planning ahead.",
+   "{player} is a win-now piece and I'm not winning now. Want him for picks?",
+   "I'd rather have picks than {player} at this point. You'd rather have {player}. Seems simple.",
+   "Retooling over here. {player} could be the piece that gets you a title. Take a look."
+  ],
+  "panicky": [
+   "Okay, I'm rebuilding. I think. {player} has to go before his value drops. Picks? Please?",
+   "{you}, take {player}. I keep checking his age and getting nervous. Picks are fine.",
+   "Is it too soon to blow it up? No. It's time. {player} for picks, before I change my mind.",
+   "I can't watch {player} get older on a losing team. Send picks, he's yours.",
+   "Panic sale, sort of. {player} for your picks. You're contending, he'll help."
+  ],
+  "shark": [
+   "{player} for picks. You need points now, I need assets later. Numbers work both ways.",
+   "Window's closed on my end. {player} goes to a contender. You're a contender. Picks.",
+   "I sell veterans before the market notices their birthday. {player}, for picks.",
+   "{player} has one good run left. Spend it on your playoff push. I'll take the picks.",
+   "Rebuild math: {player} today is worth more to you than to me. Picks settle it."
+  ],
+  "steady": [
+   "I'm resetting for next year. {player} is available for picks.",
+   "No rush, but {player} fits your season better than mine. Picks would do it.",
+   "Long view on my side. {player} for future picks, if that works for you.",
+   "{player} is a solid veteran on a team that's not going anywhere. Your call.",
+   "I'll take picks for {player}. Steady plan, steady return."
+  ],
+  "gambler": [
+   "Rolling the dice on the future. {player} for your picks. Who knows what rookies hit?",
+   "{player} out, lottery tickets in. You get the sure thing, I get the gamble.",
+   "I'm betting on next year's class. {player} for picks, let's spin it.",
+   "Picks are scratch-offs and I love scratch-offs. {player} is yours for a couple.",
+   "{player} for picks. Somebody in that draft is a league winner. Maybe."
+  ],
+  "fan": [
+   "My season's a wash, so even my favorite vets are on the table. {player} for picks?",
+   "Rebuilding like my team should. {player} for picks, you're the one in the race.",
+   "{player} belongs on a contender. That's you this year. Picks for him?",
+   "Wait till next year, as we say. {player} for picks gets me there.",
+   "Hard to sell {player}, but the plan is the plan. Picks, please."
+  ],
+  "stasher": [
+   "I collect future value. {player} is present value. You want him, I want picks.",
+   "Stocking up for next year. {player} for picks, he helps you more than me.",
+   "{player} for picks. I'll stash the picks and wait, it's what I do.",
+   "Patience pays. {player} goes to you, picks come to me, everybody wins later.",
+   "My plan is a year out. {player} isn't. Picks for him?"
+  ],
+  "haggler": [
+   "Opening the rebuild sale: {player} for picks. Make me a fair number.",
+   "{player} is on the block. Picks to start, and we can talk from there.",
+   "Rebuilding, but not giving anything away. {player} for picks. Your move.",
+   "{player} for picks. I know what he's worth to a contender, and so do you.",
+   "Let's deal. {player} goes, picks come back. Simple, unless you want to haggle."
+  ],
+  "contender": [
+   "Not my year. Hate saying it. {player} should help someone win, and that's you. Picks.",
+   "I'll be back next year. {player} for picks gets me there faster.",
+   "Out of it this season, so {player} goes to a real contender. Send picks.",
+   "{player} was supposed to win me a title. Win one for me. Picks back, please.",
+   "Reloading. {player} for picks, and I'll see you in next year's playoffs."
+  ],
+  "dealer": [
+   "New deal: {player} for picks. You're in the race, I'm restocking.",
+   "{player} for future picks. Quick and clean, like I like it.",
+   "Rebuild special: {player} goes out, picks come in. Want it?",
+   "Always dealing, now for the future. {player} for picks?",
+   "{player} for a pick or two. Let's get it done this week."
+  ],
+  "tilted": [
+   "Fine, I'm done with this season. {player} for picks. Take him.",
+   "This roster let me down. {player} goes to you for picks, no hard feelings.",
+   "Blowing it up. {player} for picks, before I lose another one.",
+   "{player} for picks. I need a fresh start and you need points.",
+   "I've seen enough losing. {player} is yours for picks."
+  ]
+ },
+ "for_sale": {
+  "balanced": [
+   "Week {week}: {me} is retooling. {player} and the other vets are available for picks.",
+   "Calling it on this season. {player} is available to any contender with picks.",
+   "{me} is open for business. Veterans like {player} for future picks.",
+   "Rebuild mode. {player} is on the block for the right picks.",
+   "Planning for next year. Contenders, {player} is available."
+  ],
+  "panicky": [
+   "Okay, it's official, I'm rebuilding. {player} is available. Picks only. Probably.",
+   "Fire sale! Not really. Kind of. {player} is available for picks.",
+   "I give up on this year. {player} needs a new home before he gets any older.",
+   "Selling {player}. Somebody please give me picks before I second guess this.",
+   "Rebuild time, I think. {player} is on the block. Make offers. Soon."
+  ],
+  "shark": [
+   "Contenders: {player} is for sale. Picks only. First good offer wins.",
+   "Selling high on {player} while he still has value. Bring picks.",
+   "{me} is a seller. {player} goes to whoever pays in picks.",
+   "Rebuild starts now. {player} is the first veteran out the door.",
+   "If you're chasing a title, {player} is available. Price is picks."
+  ],
+  "steady": [
+   "{me} is looking to next season. {player} is available for picks.",
+   "Quiet announcement: {player} can be had for future picks.",
+   "Rebuilding the sensible way. {player} for picks, if anyone is interested.",
+   "Not my year. {player} is available for the right return.",
+   "{player} is on the market. Picks preferred."
+  ],
+  "gambler": [
+   "Trading the present for lottery tickets. {player} is available for picks.",
+   "Who wants {player}? I want draft picks and a little luck.",
+   "Going all in on next year. {player} for picks, let's roll.",
+   "Rebuild roulette: {player} is up. Picks to play.",
+   "{player} is available. Next year's draft is calling my name."
+  ],
+  "fan": [
+   "My season is over, so even {player} is available. Picks, please.",
+   "Rebuild time. {player} is on the block, contenders welcome.",
+   "Wait till next year. {player} is available for picks.",
+   "Tough call, but {player} is for sale. Picks only.",
+   "Building for next season. {player} could help your playoff run."
+  ],
+  "stasher": [
+   "Adding to the stash. {player} is available for future picks.",
+   "{me} is thinking long term. {player} for picks, anyone?",
+   "Veterans out, picks in. {player} is first up.",
+   "Patient plan, starting now. {player} is on the block.",
+   "Contenders, {player} is available. I'll take picks and wait."
+  ],
+  "haggler": [
+   "Rebuild sale is open. {player} is available. Bring a real offer.",
+   "{player} is on the block. Picks to start the talk.",
+   "Accepting offers for {player}. Picks, and make them good ones.",
+   "{me} is selling. {player} is first. Let's negotiate.",
+   "Open for business: {player}. Lowballs will be laughed at."
+  ],
+  "contender": [
+   "Hate to say it, but this isn't my year. {player} is available for picks.",
+   "Reloading for next season. {player} is on the block.",
+   "Out of the race. {player} should be on a contender, for picks.",
+   "{me} will be back. For now, {player} is available.",
+   "Taking a step back to go forward. {player} for picks."
+  ],
+  "dealer": [
+   "Shop is open: {player} for picks. Come and get it.",
+   "Week {week} special: {player} is available. Picks only.",
+   "Rebuilding means dealing. {player} is up first.",
+   "{player} for picks. Quick deals preferred.",
+   "{me} is selling veterans. {player} is on the table."
+  ],
+  "tilted": [
+   "I'm done with this season. {player} is available. Picks.",
+   "Blowing it all up. {player} is first out.",
+   "Nothing is working, so {player} is for sale.",
+   "This team is rebuilding whether it likes it or not. {player} for picks.",
+   "{player} is on the block. I need a fresh start."
+  ]
  }
 }
