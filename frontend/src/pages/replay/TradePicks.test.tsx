@@ -1,10 +1,10 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ReplayPendingOffer, ReplayPickRef, ReplayTrades, ReplayVerdict } from '../../api/types';
 import { json, mockFetch, type MockReply, type MockRequest, type MockRoute } from '../../test/mockFetch';
 import { META_ROUTE, renderWithProviders } from '../../test/render';
-import { ETIENNE, GAME_ID, MOSTERT, playerRef, rosterRow, team, teamRef, USER_TEAM_ID, viewProps } from './fixtures';
+import { ETIENNE, GAME_ID, MOSTERT, playerRef, rosterRow, summary, team, teamRef, USER_TEAM_ID, viewProps } from './fixtures';
 import { TradesView } from './TradesView';
 
 const PATH = `/api/replay/games/${GAME_ID}`;
@@ -87,6 +87,28 @@ describe('Trading rookie draft picks', () => {
 
     expect(await screen.findByRole('checkbox', { name: 'Give Stash Rookie' })).toBeInTheDocument();
     expect(await screen.findByRole('checkbox', { name: 'Get Their Rookie' })).toBeInTheDocument();
+  });
+
+  it('asks for no drop when a full roster receives a taxi player and a taxi spot is open', async () => {
+    const full = summary({ settings: { ...summary().settings, roster_size: team().results.length, taxi: 1 } });
+    const rookie = playerRef(903, 'Their Stash', 'RB', 'BUF');
+    const reply = ({ url }: MockRequest): MockReply => {
+      const teamId = Number(url.searchParams.get('team_id'));
+      return json(teamId === USER_TEAM_ID ? team()
+        : team({ team: teamRef(teamId), results: [rosterRow(MOSTERT, 'RB', { value: 35 })],
+          taxi: [{ ...rosterRow(rookie, 'RB', { value: 22 }), slot: 'TAXI' as const, starting: false as const }] }));
+    };
+    const api = mockFetch([META_ROUTE, { method: 'POST', path: EVALUATE_PATH, reply: json({ verdict: verdict() }) },
+      { path: TRADES_PATH, reply: json(trades()) }, { path: `${PATH}/team`, reply }]);
+    renderWithProviders(<TradesView {...viewProps({ game: full })} />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Give 2027 round 1 (Your Team)' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Get Their Stash' }));
+
+    await vi.waitFor(() => expect(api.callsTo(EVALUATE_PATH, 'POST').at(-1)?.body).toEqual(
+      { to_team: GHOSTS.team_id, give: [MY_FIRST.id], get: [rookie.id], drops: [] }));
+    expect(screen.queryByText(/drop/i, { selector: 'legend, h3, h4' })).not.toBeInTheDocument();
   });
 
   it('counts ticked picks toward the most a side may hold', async () => {

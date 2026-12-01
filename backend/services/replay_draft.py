@@ -378,6 +378,9 @@ def make_pick(state: State, settings: Settings, data: SeasonData, player_id: int
     round_ = _slot(state, overall)[0]
     drafted = rs.with_team(state, replace(team, roster=(*team.roster, player_id)))
     drafted = replace(drafted, picks=(*state.picks, Pick(overall, round_, team.id, player_id)))
+    if state.draft_kind == "rookie" and state.offers:   # an offer naming this pick can no longer be taken
+        used = replay_picks.pick_id(replay_picks.draft_season(state), *state.slots[overall - 1])
+        drafted = rs.expire_offers(drafted, (used,))
     if settings.mode == "keeper":                     # his keeper cost next year
         drafted = replace(drafted, draft_round={**state.draft_round, player_id: round_})
     text = f"{team.name} drafted {player.name} ({player.position}) in round {round_}, pick {overall} overall"

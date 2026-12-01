@@ -266,6 +266,35 @@ def test_taxi_players_stay_over_a_rollover_and_everyones_stale_ones_come_up():
                 picks.owned(state, new, cpu.id)[:1])              # no "activate him first": the user can trade
 
 
+def test_offers_still_pending_lapse_when_the_rookie_draft_ends_and_one_naming_a_pick_when_it_is_made():
+    new, state = rolled(small())
+    user, cpu = rs.user_team(state), next(t for t in state.teams if not t.is_user)
+    next_up = picks.pick_id(new.season, *state.slots[len(state.picks)])      # the pick on the clock
+    later = picks.pick_id(new.season + 1, 1, cpu.id)
+    offers = (rs.Offer(901, 0, cpu.id, user.id, (next_up,), (user.roster[0],), "pending"),
+              rs.Offer(902, 0, cpu.id, user.id, (later,), (user.roster[1],), "pending"),
+              rs.Offer(903, 0, cpu.id, user.id, (later,), (user.roster[2],), "declined"))
+    state = replace(state, offers=offers)
+    data, seed = data_of(state), seed_of(new, state)
+
+    one = rg.auto_pick(state, new, data, seed) if replay_draft.on_the_clock(state, new) == user.id else \
+        replay_draft.run_cpu_picks(state, new, data.as_of(0), seed)
+    done = rg.auto_draft(state, new, data, seed)
+
+    assert {o.id: o.status for o in one.offers if o.id == 901} == {901: "expired"}      # its pick was made
+    assert {o.id: o.status for o in done.offers} == {901: "expired", 902: "expired", 903: "declined"}
+
+
+def test_a_pick_the_draft_ran_out_of_rookies_for_cannot_be_traded():
+    new, state = rolled(small())
+    last_round, team = state.slots[-1]
+    short = replace(state, slots=state.slots[:-1])                # one rookie fewer than picks
+
+    with pytest.raises(ValueError, match="ran out of rookies"):
+        picks.check(short, new, rs.team(short, picks.slot_owner(state, last_round, team)),
+                    (picks.pick_id(new.season, last_round, team),))
+
+
 def test_a_pick_on_the_board_is_worth_no_more_than_the_rookie_it_can_still_become():
     new, state = rolled(small())
     know = know_of(state, new)

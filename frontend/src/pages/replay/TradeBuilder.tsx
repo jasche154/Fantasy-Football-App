@@ -186,9 +186,12 @@ export function TradeBuilder({ game, version, roster, ir, taxi = [], maxPlayers,
   const isIn = (rows: readonly PickerRow[]) => (id: number) => rows.some((row) => row.player.id === id);
   const freeIr = game.settings.ir_slots - ir.filter((row) => !giveIds.includes(row.player.id)).length;
   const toIr = Math.min(Math.max(freeIr, 0), getIds.filter(isIn(theirRows.filter((row) => row.slot === 'IR'))).length);
+  // the same for a taxi player received: he takes an open taxi spot (the server's taxi_landing), not a roster spot
+  const freeTaxi = (game.settings.taxi ?? 0) - taxi.filter((row) => !giveIds.includes(row.player.id)).length;
+  const toTaxi = Math.min(Math.max(freeTaxi, 0), getIds.filter(isIn(theirRows.filter((row) => row.slot === 'TAXI'))).length);
   // A rookie draft's trades cut nobody: the cut-down after the draft brings the roster to the limit.
   const over = game.phase === 'draft' ? 0
-    : overLimit(roster, giveIds.filter(isIn(roster)).length, getIds.length - toIr, game.settings.roster_size);
+    : overLimit(roster, giveIds.filter(isIn(roster)).length, getIds.length - toIr - toTaxi, game.settings.roster_size);
   const spare = roster.filter((row) => !giveIds.includes(row.player.id));
   const drops = over > 0 ? picked.filter((id) => spare.some((row) => row.player.id === id)) : [];
   const giving = giveIds.length + givePickIds.length;
