@@ -25,7 +25,9 @@ export function simulatedLabel({ kind, season, sim_from: simFrom }: Pick<ReplayS
 function metaLine(game: ReplaySummary): string {
   const base = `${game.season} season · ${game.settings.teams} teams · ${scoringLabel(game.settings.scoring)}`;
   const { mode } = game.settings;
-  return mode === 'dynasty' || mode === 'keeper' ? `${MODE_LABELS[mode]} · Season ${game.seasons_played + 1} · ${base}` : base;
+  // a season joins the history when it ends: on the final screen it is already counted
+  const number = game.seasons_played + (game.phase === 'complete' ? 0 : 1);
+  return mode === 'dynasty' || mode === 'keeper' ? `${MODE_LABELS[mode]} · Season ${number} · ${base}` : base;
 }
 
 /** YOU x – y OPP: projections until the week is final. */

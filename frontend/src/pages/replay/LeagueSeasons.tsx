@@ -2,6 +2,7 @@ import { getReplayHistory } from '../../api/replay';
 import { AsyncView } from '../../components/AsyncView';
 import { TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
+import { EMPTY_VALUE } from '../../lib/format';
 import { TeamBadge } from './gameUi';
 import { formatPoints, formatRecord, ordinal, type ReplayViewProps } from './shared';
 
@@ -26,9 +27,9 @@ export function LeagueSeasons({ game, version }: ReplayViewProps) {
             </thead>
             <tbody>
               {data.results.map((row) => (
-                <tr key={row.season} className={row.champion.is_user ? 'row--mine' : undefined}>
+                <tr key={row.season} className={row.champion?.is_user ? 'row--mine' : undefined}>
                   <th scope="row" className="num">{row.season}</th>
-                  <td><TeamBadge team={row.champion} /></td>
+                  <td>{row.champion ? <TeamBadge team={row.champion} /> : EMPTY_VALUE}</td>
                   <td className="num">{ordinal(row.place)}</td>
                   <td>{formatRecord(row)}</td>
                   <td className="num">{formatPoints(row.points_for)}</td>

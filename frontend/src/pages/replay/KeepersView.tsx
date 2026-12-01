@@ -49,7 +49,6 @@ function KeepersForm({ keepers, game, act, isBusy, openPlayer }: KeepersFormProp
             <tr>
               <th scope="col">Keep</th>
               <th scope="col">Player</th>
-              <th scope="col" className="num" title="Points per game last season">PPG</th>
               <th scope="col" className="num" title="Expected points a game from here on, if healthy">ROS</th>
               <th scope="col" className="num" title="What he counts for in a trade">Value</th>
               {showCost && <th scope="col" className="num" title="The draft round he costs">Cost</th>}
@@ -63,7 +62,6 @@ function KeepersForm({ keepers, game, act, isBusy, openPlayer }: KeepersFormProp
                     onChange={(event) => toggle(row.player.id, event.target.checked)} />
                 </td>
                 <td className="td--player"><ReplayPlayerCell player={row.player} info={{ buzz: row.buzz }} onOpen={openPlayer} /></td>
-                <td className="num">{row.games > 0 ? formatPoints(row.ppg) : EMPTY_VALUE}</td>
                 <td className="num">{formatPoints(row.ros_ppg)}</td>
                 <td className="num">{formatInteger(row.value)}</td>
                 {showCost && <td className="num">{row.cost_round === null ? EMPTY_VALUE : `Round ${row.cost_round}`}</td>}
