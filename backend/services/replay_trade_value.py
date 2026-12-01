@@ -14,7 +14,8 @@ score = in + premium + spot + 0.5 x lineup + need - out x multiple x 1.03 (a sha
 - premium: the best player in the deal is worth more than parts: rate x (B - v2), B the best chart in the
   deal and v2 the other side's best. Signed: + when the CPU gets B, - when it sends him.
 - spot: SPOT_VALUE per roster spot the deal frees.
-- lineup: LINEUP_PER_WEEK x its lineup gain a week, clamped to +- LINEUP_CAP x out; no loss when it sends the user a
+- lineup: LINEUP_PER_WEEK x its lineup gain a week, clamped to +- LINEUP_CAP x out; a rebuilding dynasty CPU
+  (replay_outlook) weighs a loss at REBUILD_LOSS_WEIGHT: this season is not what it plays for; no loss when it sends the user a
   player it is shopping to him (a manager who shops a starter has chosen to lose him: testers saw "I'll probably
   say yes" refuse near-full value because the lineup loss cancelled the discount).
 - need: `replay_styles.need_bonus` for players at positions it needs, cut so that it and the weighted lineup
@@ -45,6 +46,7 @@ LINEUP_PER_WEEK = 60.0         # chart points per lineup point a week
 LINEUP_CAP = 0.15              # lineup term clamped to +- this share of `out`
 LINEUP_WEIGHT = 0.5            # a lineup gain counts half
 LINEUP_LOSS_WEIGHT = 1.0       # a lineup loss counts in full: a CPU feels losing a starter (Kelce for Goedert + Davis)
+REBUILD_LOSS_WEIGHT = 0.5      # a rebuilding dynasty CPU's loss (hand-set: this season is not what it plays for)
 OUT_MARGIN = 1.03
 OUT_SELL_SHARE = 0.5           # an out player sent to the user counts >= this x healthy_chart (the user's choice)
 MARKET_GUARD = 0.80            # neutral market in >= this x out, whatever the persona
@@ -133,7 +135,8 @@ def tally(know: Knowledge, persona: str | Mind, sends: Sequence[int], kept: Sequ
     lineup = min(max(LINEUP_PER_WEEK * gain_per_week, -cap), cap)
     if lineup < 0 and any(pid in cut for pid in sends):
         lineup = 0.0                   # he chose to shop him: losing him from the lineup is no cost to him
-    weight = LINEUP_WEIGHT if lineup > 0 else LINEUP_LOSS_WEIGHT
+    rebuilds = mind.outlook == replay_styles.replay_outlook.REBUILD
+    weight = LINEUP_WEIGHT if lineup > 0 else REBUILD_LOSS_WEIGHT if rebuilds else LINEUP_LOSS_WEIGHT
 
     sent = sum(sell(pid, cut.get(pid, 0.0), attach) for pid in sends) + sum(pick_out)
     out = sent + max(0.0, -bonus)

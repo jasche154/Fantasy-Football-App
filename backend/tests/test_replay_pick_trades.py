@@ -169,7 +169,7 @@ def test_accepting_a_cpu_offer_with_picks_moves_them():
 def test_a_contender_in_a_playoff_spot_prices_picks_low_and_one_out_of_it_high():
     state, know = dynasty_league()
     contender = with_persona(state, CPU, "contender")
-    winning, losing = results(contender, CPU, [True] * 3), results(contender, CPU, [False] * 3)
+    winning, losing = results(contender, CPU, [True] * 3), results(contender, CPU, [False] * 9)
 
     up = st.mind_for(winning, DYNASTY, know, rs.team(winning, CPU))
     down = st.mind_for(losing, DYNASTY, know, rs.team(losing, CPU))
@@ -265,7 +265,7 @@ def test_selling_a_pick_and_buying_it_back_never_leaves_the_user_ahead(persona):
     style = "contender" if persona == "rebuilding" else persona
     state, know = _setup(style, _skill(league()[0], league()[1], USER, 1)[0])
     if persona == "rebuilding":
-        state = results(state, CPU, [False] * 3)
+        state = results(state, CPU, [False] * 9)          # out of the race (replay_outlook)
     worst = sorted((p for p in rs.user_team(state).roster if know.by_id[p].position in SKILL),
                    key=lambda p: know.by_id[p].chart)
     trips = 0
@@ -295,7 +295,7 @@ def test_buying_a_pick_and_selling_it_back_never_leaves_the_user_ahead(persona):
     style = "contender" if persona == "rebuilding" else persona
     state, know = _setup(style, _skill(league()[0], league()[1], USER, 1)[0])
     if persona == "rebuilding":
-        state = results(state, CPU, [False] * 3)
+        state = results(state, CPU, [False] * 9)          # out of the race (replay_outlook)
     pick, trips = theirs(1), 0
     for give in _packages(_skill(state, know, USER, 6)):
         bought = _verdict(state, know, give, (pick,))
