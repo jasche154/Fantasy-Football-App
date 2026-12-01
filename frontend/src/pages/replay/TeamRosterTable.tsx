@@ -35,6 +35,8 @@ interface TeamRosterTableProps {
   showIr?: boolean;
   /** The league's taxi spots, shown under the IR slot with `showIr` (0: none). */
   taxiSpots?: number;
+  /** IR spots in this league (1 to 3): one row each, taken or empty. */
+  irSlots?: number;
 }
 
 /** The row's lineup button: the Move toggle (`pressed` set), or a place to put the player being moved. */
@@ -164,10 +166,11 @@ function IrRow({ row, openPlayer, editing }: { row: ReplayPlayerRow | undefined;
 }
 
 /** Yahoo-style roster: starters in slot order with their total, then the bench, then the IR slot (current week). */
-export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = false, taxiSpots = 0 }: TeamRosterTableProps) {
+export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = false, taxiSpots = 0, irSlots = 1 }: TeamRosterTableProps) {
   const starters = spots.filter((spot) => spot.slot !== 'BN');
   const bench = spots.filter((spot) => spot.slot === 'BN');
-  const irName = team.ir[0]?.player.name;
+  // "Swap to IR" only once every spot is taken (then with the first IR player); a free spot just takes him
+  const irName = team.ir.length >= irSlots ? team.ir[0]?.player.name : undefined;
   const row = (spot: LineupSpot) => <SpotRow key={spot.key} spot={spot} openPlayer={openPlayer} editing={editing} irName={irName} />;
   return (
     <div className="table-wrap">
@@ -207,7 +210,13 @@ export function TeamRosterTable({ team, spots, openPlayer, editing, showIr = fal
             )}
           </tbody>
         )}
-        {showIr && <tbody><IrRow row={team.ir[0]} openPlayer={openPlayer} editing={editing} /></tbody>}
+        {showIr && (
+          <tbody>
+            {Array.from({ length: Math.max(irSlots, team.ir.length) }, (_, index) => (
+              <IrRow key={team.ir[index]?.player.id ?? `open-${index}`} row={team.ir[index]} openPlayer={openPlayer} editing={editing} />
+            ))}
+          </tbody>
+        )}
         {showIr && taxiSpots > 0 && (
           <TaxiRows rows={team.taxi ?? []} spots={taxiSpots} hasActions={!!editing} taxi={editing?.taxi} isMoving={!!editing?.source}
             renderCells={(taxiRow) => rowCells(taxiRow, editing?.source ? undefined : openPlayer)}

@@ -87,6 +87,9 @@ def _roll(session: Session, row: ReplayLeague, settings: rs.Settings, state: rs.
             raise NoDataError(f"Prepare the {season} season first: its data is not loaded yet.") from exc
     else:
         blob, raw = _build(session, new, _sim_seed())
+    if new.mode == "dynasty" and 0 not in raw.experience.values():
+        # no rookie list and no draft picks on record: the rookie draft would have no picks and pass unseen
+        raise NoDataError(f"The {season} rookie class is not loaded: prepare the {season} season again.")
     fresh = rg.next_season(state, new, league_season(raw, new), rs.season_seed(row.seed, new, state), old=old)
     _store(session, row.id, kind, through, blob)
     row.season = season

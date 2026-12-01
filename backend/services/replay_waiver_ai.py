@@ -356,12 +356,13 @@ def _cover(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: _Con
     """A starting slot nobody on the roster can fill with a projection this week gets the best free agent
     for it, whatever that costs later. He replaces the team's own kicker or defense, or takes an open
     roster spot, or the place of the least valuable player it can spare whose going leaves one slot fewer
-    without a starter (so never a swap that only moves the gap). When its IR slot is taken, a player tagged
+    without a starter (so never a swap that only moves the gap). When every IR spot is taken, a player tagged
     LONG_TAGS outside the top players may go too, after those it can spare."""
     ids = [v.player_id for v in roster]
     idle = rv.idle_slots(ctx.know, ids, ctx.settings)
     spare = _spare(roster, ctx.know, ctx.protected, ctx.keep)
-    gone = sorted((v for v in roster if ctx.stash and v.position in SKILL and v.player_id not in ctx.protected
+    ir_full = len(ctx.stash) >= ctx.settings.ir_slots
+    gone = sorted((v for v in roster if ir_full and v.position in SKILL and v.player_id not in ctx.protected
                    and v not in spare and v.injury is not None and v.injury.tag in LONG_TAGS),
                   key=lambda v: (v.healthy_value, v.ros_ppg, -v.player_id))
     # Not counting ctx.stash in either branch: this slot has nobody who plays, and an IR player there would
@@ -456,7 +457,11 @@ def _upgrade(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: _C
     spare = _spare(roster, ctx.know, ctx.protected, ctx.keep) if len(roster) >= ctx.settings.roster_size else []
     if not spare:
         return None
-    stashed = max((v.chart for v in ctx.stash), default=None)   # IR taken: an out add must beat its player
+    # IR full: an out add must beat the player it would swap with (`_stash_added`: the least valuable eligible one);
+    # a free spot takes him as he is
+    full = len(ctx.stash) >= ctx.settings.ir_slots
+    swap = [v.chart for v in ctx.stash if replay_ir.eligible(ctx.know, v.player_id)]
+    stashed = (min(swap) if swap else max((v.chart for v in ctx.stash), default=None)) if full else None
     for add in sorted((v for v in free if v.position in SKILL), key=lambda v: (-v.chart, v.player_id)):
         if _season_over(add) or (add.out and (not replay_ir.eligible(ctx.know, add.player_id)
                                               or (stashed is not None and add.chart <= stashed))):
