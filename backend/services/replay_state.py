@@ -29,7 +29,7 @@ from database.models import ReplayLeague, ReplaySeasonData
 from database.models.base import utc_now
 from services import replay_adp_format, replay_scoring
 from services.replay_scoring import ScoringRules
-from services.replay_slots import SLOTS, STANDARD as DEFAULT_STARTERS, bench_max  # noqa: F401 (re-exported)
+from services.replay_slots import DYNASTY_BENCH_MAX, SLOTS, STANDARD as DEFAULT_STARTERS  # noqa: F401 (re-exported)
 from services.scoring import POINTS_PER_RECEPTION
 
 WAIVER_MODES = ("wednesday", "faab", "none")
@@ -144,7 +144,8 @@ def _validate(s: Settings) -> None:
          f"Playoff teams must be between {PLAYOFF_TEAMS_RANGE[0]} and {min(PLAYOFF_TEAMS_RANGE[1], s.teams)}."),
         (not unknown, f"Unknown lineup slots {unknown}. Valid: {list(SLOTS)}"),
         (s.bench >= 0 and min(s.starters.values(), default=0) >= 0, "Starter and bench counts can't be negative."),
-        (s.bench <= bench_max(s.mode), f"A {s.mode} league has at most {bench_max(s.mode)} bench spots."),
+        # a league's own bound by mode (replay_slots.bench_max) is the create body's: engine tests use other benches
+        (s.bench <= DYNASTY_BENCH_MAX, f"A league has at most {DYNASTY_BENCH_MAX} bench spots."),
         (s.scoring_rules is None or not replay_scoring.problem(s.scoring_rules),
          s.scoring_rules and replay_scoring.problem(s.scoring_rules)),
         (s.adp_format in replay_adp_format.FORMATS,

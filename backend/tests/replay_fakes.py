@@ -14,6 +14,11 @@ from the player's position and that game's points (`_usage`) and a `BoxLine` mat
 order of what the market believes each week (week 0 = preseason, then a Friday snapshot before every week's
 Sunday); `returns` comes from the tags and games through replay_pool.hard_tag_returns. Games are dated on
 Sundays (`sunday`) so seed_db's expert rows load back to the same weeks.
+
+Dynasty facts: every season has its own rookie class (`ROOKIE_EVERY`: skill players whose preseason rank plus the
+season is a multiple of it), `experience` 0 for them, 1 for last season's class, `VETERAN_YEARS` for the rest, and
+a `rookie_adp` in their preseason order with a little noise (own stream). `next_season(data)` is the same league's
+following season (the same player ids, a new schedule, new points and a new rookie class).
 """
 import math
 from collections.abc import Mapping
@@ -52,6 +57,8 @@ VALUE_BASELINE = {"QB": 12, "RB": 30, "WR": 36, "TE": 12}     # the preseason ra
 LEARN_WEEKS = 5                         # projections reach a player's true level by week 6
 MISS_RATE = 0.03                        # chance a skill player sits out any one week after week 1
 TALENT_NOISE = {"QB": 0.08, "RB": 0.15, "WR": 0.15, "TE": 0.15, "K": 0.06, "DST": 0.08}   # talent vs reputation
+ROOKIE_EVERY = 4                        # one skill player in four is in a season's rookie class
+VETERAN_YEARS = 4
 
 
 def player_id(position: str, rank: int) -> int:
@@ -269,6 +276,7 @@ def _season(season: int, scoring: str, seed: int, weeks: int) -> SeasonData:
     points = np.random.default_rng([season, seed, 98]).integers(3, 42, (len(schedule.games), 2))   # own stream too
     scores = {(team, g.week): int(score) for g, pair in zip(schedule.games, points, strict=True)
               for team, score in ((g.home_team, pair[0]), (g.away_team, pair[1]))}
+    experience, rookie_adp = _rookie_class(season, players, np.random.default_rng([season, seed, 97]))
     return SeasonData(season=season, scoring=scoring, players=MappingProxyType(players), schedule=schedule,
                       actual=MappingProxyType(actual), projected=MappingProxyType(projected),
                       team_by_week=MappingProxyType(team_by_week), last_week=weeks,
@@ -277,7 +285,29 @@ def _season(season: int, scoring: str, seed: int, weeks: int) -> SeasonData:
                       expert_age=MappingProxyType({0: EXPERT_AGE["pre"],
                                                    **dict.fromkeys(range(1, weeks + 1), EXPERT_AGE["ros"])}),
                       returns=MappingProxyType(hard_tag_returns(injuries, actual, weeks)),
-                      scores=MappingProxyType(scores))
+                      scores=MappingProxyType(scores), experience=MappingProxyType(experience),
+                      rookie_adp=MappingProxyType(rookie_adp))
+
+
+def is_rookie(pid: int, season: int) -> bool:
+    """Is that player in `season`'s rookie class? (Skill players only: a rank plus the season ROOKIE_EVERY apart.)"""
+    position = next((pos for pos, base in ID_BASE.items() if base < pid <= base + 999), None)
+    return position in SKILL and (pid - ID_BASE[position] + season) % ROOKIE_EVERY == 0
+
+
+def _rookie_class(season: int, players: Mapping[int, PoolPlayer], rng: np.random.Generator
+                  ) -> tuple[dict[int, int], dict[int, float]]:
+    """({player: NFL seasons before this one}, {rookie: rookie ADP}) for the season's pool."""
+    experience = {pid: 0 if is_rookie(pid, season) else 1 if is_rookie(pid, season - 1) else VETERAN_YEARS
+                  for pid in players}
+    def worth(pid: int) -> float:                     # preseason value over the position's baseline, as _adp
+        position = players[pid].position
+        return _level(position, pid - ID_BASE[position] - 1) - _level(position, VALUE_BASELINE[position])
+
+    rookies = sorted(pid for pid, years in experience.items() if years == 0)
+    luck = dict(zip(rookies, rng.normal(0.0, 0.5, len(rookies))))
+    rookies.sort(key=lambda pid: -(worth(pid) + luck[pid]))
+    return experience, {pid: float(pick) for pick, pid in enumerate(rookies, start=1)}
 
 
 def _expert_ranks(specs: list[_Spec], players: Mapping[int, PoolPlayer], projected: Mapping[tuple[int, int], float],
@@ -311,6 +341,11 @@ def _story_tags(weeks: int) -> dict[tuple[int, int], Injury]:
 def fake_season(season: int = SEASON, scoring: str = "half", seed: int = 0, weeks: int = 17) -> SeasonData:
     """The synthetic season (the same object for the same arguments, so value caches hit across tests)."""
     return _season(season, scoring, seed, weeks)
+
+
+def next_season(data: SeasonData) -> SeasonData:
+    """The same league's next season (the same scoring, weeks and players, a new class of rookies)."""
+    return fake_season(data.season + 1, data.scoring, weeks=data.last_week)
 
 
 def fake_settings(**overrides) -> Settings:

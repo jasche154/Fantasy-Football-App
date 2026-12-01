@@ -4,6 +4,9 @@ each other.
     create_game -> pick / auto_pick / auto_draft -> (draft done) start_week
     week, "wednesday"/"faab":   advance("wednesday") -> advance("play") -> ...
     week, no waivers:           advance("play") -> ...
+    between seasons (dynasty, keeper; replay_offseason): next_season -> rookie draft (pick / auto_pick /
+      auto_draft) -> CPUs cut down, the user `drop`s in phase "cutdown" -> start_week;
+      or next_season -> choose_keepers -> keeper draft -> start_week
 
 - Chat: a third CPU may react to any trade (`replay_chat.trade_reactions`), every CPU offer to the user
   carries its reason (`replay_chat.label_offers`) and a CPU that turns the user's proposal down says why
@@ -29,6 +32,9 @@ No hindsight, by construction: every step here hands the engine `data.as_of(stat
 built from it. The only call that receives the full season is `replay_season.play_week`, which reads it
 for the points of the week being played and nothing else.
 
+A season of a dynasty or keeper league that ends adds its line to `State.history` (replay_offseason.summary).
+Everything between seasons reads the new season as of week 0.
+
 A "jump in now" league (settings.start_week K > 1) drafts in week K on `data.as_of(K)` (State.week is K
 during its draft, replay_state.draft_week) and plays weeks K..end_week; nothing else here changes.
 
@@ -39,7 +45,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from services import (
-    replay_chat, replay_counter, replay_draft, replay_ir, replay_mood, replay_refresh, replay_season, replay_state as rs,
+    replay_chat, replay_counter, replay_draft, replay_ir, replay_mood, replay_offseason, replay_refresh, replay_season,
+    replay_state as rs,
     replay_trade_ai, replay_trades, replay_values as rv, replay_waiver_ai, replay_waivers,
 )
 from services.replay_pool import SeasonData
@@ -48,7 +55,8 @@ from services.replay_trades import OfferExpired, Verdict       # re-exported for
 
 __all__ = [
     "OfferExpired", "STEPS", "Verdict", "add_drop", "advance", "auto_draft", "auto_pick", "cancel_claim",
-    "clear_lineup", "counter_offer", "create_game", "drop", "evaluate_trade", "ir_activate", "ir_place", "knowledge", "pick",
+    "choose_keepers", "clear_lineup", "counter_offer", "create_game", "drop", "evaluate_trade", "ir_activate",
+    "ir_place", "knowledge", "next_season", "pick",
     "propose_trade", "reorder_claims", "respond_offer", "set_claim_bid", "set_lineup", "start_week",
     "submit_claim",
 ]
@@ -85,9 +93,13 @@ def _draft_only(state: State) -> None:
 
 
 def _cpus_pick(state: State, settings: Settings, data: SeasonData, seed: int) -> State:
-    """CPUs pick up to the user's next turn; when that completes the draft, the first week (start_week) starts."""
+    """CPUs pick up to the user's next turn; when that completes the draft, the first week (start_week) starts.
+    A rookie or keeper draft ends through replay_offseason.after_draft (a user over the limit cuts first)."""
     state = replay_draft.run_cpu_picks(state, settings, data.as_of(state.week), seed)
-    return state if state.phase == "draft" else start_week(state, settings, data, seed)
+    if (state.phase == "draft" and state.draft_kind != "startup"
+            and replay_draft.on_the_clock(state, settings) is None):
+        state = replay_offseason.after_draft(state, settings, knowledge(state, settings, data, seed=seed), seed)
+    return state if state.phase not in SEASON_PHASES else start_week(state, settings, data, seed)
 
 
 def create_game(settings: Settings, data: SeasonData, seed: int) -> State:
@@ -164,6 +176,8 @@ def _play(state: State, settings: Settings, data: SeasonData, seed: int) -> Stat
         raise ValueError(f"Run week {state.week}'s waivers before playing it.")
     played = replay_season.play_week(state, settings, data, knowledge(state, settings, data, seed=seed), seed)
     played = _after_games(played, settings, data, seed)
+    if played.phase == "complete" and settings.mode in replay_offseason.MULTI_SEASON:
+        played = replace(played, history=(*played.history, replay_offseason.summary(played, settings)))
     if played.phase == "waivers":       # CPUs' IR moves as the waiver phase opens: none is blocked while the user acts
         return replay_waiver_ai.cpu_ir(played, settings, knowledge(played, settings, data, seed=seed), seed)
     # Without waivers the next week starts right away: CPUs move first, then the user can grab anyone.
@@ -179,6 +193,10 @@ def advance(state: State, settings: Settings, data: SeasonData, seed: int, step:
         raise ValueError("Finish the draft before starting the season.")
     if state.phase == "complete":
         raise ValueError("This season is over.")
+    if state.phase == "keepers":
+        raise ValueError("Choose your keepers before the season.")
+    if state.phase == "cutdown":
+        raise ValueError(f"Cut your roster to {settings.roster_size} players before the season.")
     if step == PLAY and replay_refresh.waiting(settings, state):
         raise ValueError(f"Week {state.week}'s NFL games are not final yet: refresh when they are.")
     return (_wednesday if step == WEDNESDAY else _play)(state, settings, data, seed)
@@ -221,8 +239,38 @@ def add_drop(state: State, settings: Settings, data: SeasonData, add: int, drop:
 
 
 def drop(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
+    """The user drops a player; in phase "cutdown" (over the limit after a rookie draft) the season starts the moment
+    the roster is within the limit."""
     know = knowledge(state, settings, data, seed=seed)
-    return replay_waivers.drop(state, settings, know, rs.user_team(state).id, player_id)
+    if state.phase != "cutdown":
+        return replay_waivers.drop(state, settings, know, rs.user_team(state).id, player_id)
+    value = know.by_id.get(player_id)
+    state = rs.release(state, settings, rs.user_team(state).id, player_id, value.name if value else None)
+    if replay_offseason.over_limit(state, settings):
+        return state
+    return start_week(replay_offseason.start_season(state, settings, seed), settings, data, seed)
+
+
+# ---------------- between seasons ----------------
+
+def next_season(state: State, settings: Settings, data: SeasonData, seed: int, *, old: SeasonData) -> State:
+    """The rollover of a complete dynasty or keeper league onto the season `settings` (replay_offseason.next_settings)
+    describes, `data` the league's view of it (without carried players: they are found here), `old` the season
+    just finished as the league held it, `seed` the new season's (rs.season_seed). A dynasty league's CPUs then
+    pick up to the user's first rookie pick; a keeper league waits for the user's keepers."""
+    _check_fits(settings, data)
+    state = replay_offseason.begin(state, settings, data.as_of(0), seed, old=old)
+    if state.phase != "draft":
+        return state
+    return _cpus_pick(state, settings, replay_offseason.with_carried(data, state.carried), seed)
+
+
+def choose_keepers(state: State, settings: Settings, data: SeasonData, player_ids: Sequence[int], *,
+                   seed: int) -> State:
+    """The user's keepers (phase "keepers"): the CPUs choose theirs, the rest are released and the keeper draft runs
+    up to the user's first pick."""
+    know = knowledge(state, settings, data, seed=seed)
+    return _cpus_pick(replay_offseason.choose_keepers(state, settings, know, player_ids, seed), settings, data, seed)
 
 
 def ir_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:

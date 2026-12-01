@@ -28,6 +28,11 @@ SUPERFLEX slots as QB starters (so it drafts two QBs early and may back them up)
 The user may pick anyone as long as the roster can still end legal. Players without an ADP come after
 everyone who has one, by their own projection for the first week played (0 when a hard tag rules him out).
 
+The picks come from `State.slots` when it is set (a rookie or keeper draft: every pick as (round, team id));
+an empty `slots` is the snake over `settings.rounds` (a startup draft, old saves). A rookie draft
+(`State.draft_kind` "rookie") takes rookies only, by replay_rookie_draft's rules, with no roster checks; a keeper
+league's draft records each pick's round (`State.draft_round`, the keeper cost).
+
 Every function takes a `State` and returns a new one. Randomness: `rng(seed, "teams")` for the managers,
 `rng(seed, "draft", overall pick)` for each pick, so a reload can never re-roll a pick.
 """
@@ -37,8 +42,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import lru_cache
 
-from services import (replay_chart, replay_fans, replay_league_size, replay_personas, replay_pool, replay_slots,
-                      replay_state as rs)
+from services import (replay_chart, replay_fans, replay_league_size, replay_personas, replay_pool,
+                      replay_rookie_draft, replay_slots, replay_state as rs)
 from services.replay_pool import ALL_POSITIONS, PoolPlayer, SeasonData
 from services.replay_state import Pick, Settings, State, Team
 from services import replay_values as rv
@@ -113,11 +118,18 @@ def new_game(settings: Settings, seed: int, team_names: Sequence[str] | None = N
 # ---------------- whose pick, and who is left ----------------
 
 def _total_picks(state: State, settings: Settings) -> int:
+    if state.slots or state.draft_kind != "startup":          # a rookie draft with no rookie to take has no pick
+        return len(state.slots)
     return len(state.draft_order) * settings.rounds
 
 
+total_picks = _total_picks
+
+
 def _slot(state: State, overall: int) -> tuple[int, int]:
-    """(round, team id) of the 1-based overall pick in a snake draft."""
+    """(round, team id) of the 1-based overall pick: `state.slots`' entry, else the snake's."""
+    if state.slots or state.draft_kind != "startup":
+        return state.slots[overall - 1]
     round_index, spot = divmod(overall - 1, len(state.draft_order))
     order = state.draft_order[::-1] if round_index % 2 else state.draft_order
     return round_index + 1, order[spot]
@@ -151,7 +163,10 @@ replay_pool.EVICT_HOOKS.append(_board.cache_clear)
 
 
 def available(state: State, data: SeasonData) -> list[PoolPlayer]:
-    """Undrafted players, best ADP first; those without an ADP last, by projection (as known at the draft)."""
+    """Undrafted players, best ADP first; those without an ADP last, by projection (as known at the draft). In a
+    rookie draft the rookies left, by rookie ADP (replay_rookie_draft.rookie_pool)."""
+    if state.draft_kind == "rookie":
+        return replay_rookie_draft.rookie_pool(state, data.as_of(state.week))
     taken = rs.rostered(state)
     return [player for player in _board(data.as_of(state.week)) if player.player_id not in taken]
 
@@ -200,15 +215,21 @@ def _positions(mine: Sequence[str], round_: int, settings: Settings) -> list[str
     Always: the roster can still end legal. Then caps and round gates. Then, once the picks left only
     just cover what the roster still lacks, nothing but those positions (forced fill)."""
     counts, left_after = Counter(mine), settings.rounds - len(mine) - 1
-    legal = list(ALL_POSITIONS)                       # a pick never opens a slot, so usually every position
-    if lineup_holes(mine, settings) > left_after:
-        legal = [p for p in ALL_POSITIONS if lineup_holes([*mine, p], settings) <= left_after]
+    legal = _legal(mine, settings)
     caps, floors = _caps(settings), _floors(settings)
     wanted = [p for p in legal if counts[p] < caps[p] and not _gated(p, counts, round_, settings)] or legal
     lacking = sum(max(0, floors[p] - counts[p]) for p in ALL_POSITIONS)
     if lacking > left_after:
         return [p for p in wanted if counts[p] < floors[p]] or wanted
     return wanted
+
+
+def _legal(mine: Sequence[str], settings: Settings) -> list[str]:
+    """Positions after which the roster can still end legal (a pick never opens a slot, so usually all)."""
+    left_after = settings.rounds - len(mine) - 1
+    if lineup_holes(mine, settings) <= left_after:
+        return list(ALL_POSITIONS)
+    return [p for p in ALL_POSITIONS if lineup_holes([*mine, p], settings) <= left_after]
 
 
 def _need(position: str, counts: Counter, round_: int, settings: Settings) -> float:
@@ -281,12 +302,17 @@ def cpu_pick(state: State, settings: Settings, data: SeasonData, seed: int) -> i
     if team_id is None:
         raise ValueError("The draft is over.")
     team, known, overall = rs.team(state, team_id), data.as_of(state.week), len(state.picks) + 1
+    if state.draft_kind == "rookie":
+        return replay_rookie_draft.cpu_pick(state, settings, known, seed, team, overall)
     priced = _out_priced(state, settings, known, seed)
     if replay_slots.two_qb(settings.starters):
         known = replay_chart.superflex_view(known)
     round_ = _slot(state, overall)[0]
     mine = [known.players[pid].position for pid in team.roster]
-    players, ranked = _candidates(state, known, _positions(mine, round_, settings), round_, overall, team, priced)
+    try:
+        players, ranked = _candidates(state, known, _positions(mine, round_, settings), round_, overall, team, priced)
+    except ValueError:        # nobody left at the positions it wants (a deep dynasty bench on a thin pool): any legal
+        players, ranked = _candidates(state, known, _legal(mine, settings), round_, overall, team, priced)
     if not ranked:
         return players[0].player_id
     noise = rs.rng(seed, "draft", overall).standard_normal(len(players))
@@ -322,15 +348,20 @@ def make_pick(state: State, settings: Settings, data: SeasonData, player_id: int
         raise ValueError(f"There is no player {player_id} in the {settings.season} player pool.")
     if player_id in rs.rostered(state):
         raise ValueError(f"{player.name} has already been drafted.")
+    rookie = state.draft_kind == "rookie"
+    if rookie and not replay_rookie_draft.is_rookie(data.as_of(state.week), player_id):
+        raise ValueError(f"{player.name} is not a rookie: a rookie draft takes rookies only.")
     positions = [*(data.players[pid].position for pid in team.roster), player.position]
     left, still_open = settings.rounds - len(positions), missing_slots(positions, settings)
-    if len(still_open) > left:
+    if not rookie and len(still_open) > left:
         raise ValueError(f"{team.name} can't draft {player.name}: {len(still_open)} starting spots would still "
                          f"be open ({', '.join(still_open)}) with only {left} picks left.")
     overall = len(state.picks) + 1
     round_ = _slot(state, overall)[0]
     drafted = rs.with_team(state, replace(team, roster=(*team.roster, player_id)))
     drafted = replace(drafted, picks=(*state.picks, Pick(overall, round_, team.id, player_id)))
+    if settings.mode == "keeper":                     # his keeper cost next year
+        drafted = replace(drafted, draft_round={**state.draft_round, player_id: round_})
     text = f"{team.name} drafted {player.name} ({player.position}) in round {round_}, pick {overall} overall"
     return rs.add_event(drafted, "draft", team.id, text, (player_id,))
 
@@ -349,7 +380,10 @@ def finish_draft(state: State, settings: Settings, data: SeasonData, seed: int) 
 
 
 def _finished(state: State, settings: Settings, data: SeasonData, seed: int) -> State:
-    done = state.phase == "draft" and len(state.picks) >= _total_picks(state, settings)
+    """A startup draft's end starts the season; a rookie or keeper draft's is the orchestrator's (replay_game ->
+    replay_offseason): it stays in "draft" with nobody on the clock."""
+    done = (state.phase == "draft" and state.draft_kind == "startup"
+            and len(state.picks) >= _total_picks(state, settings))
     return finish_draft(state, settings, data, seed) if done else state
 
 

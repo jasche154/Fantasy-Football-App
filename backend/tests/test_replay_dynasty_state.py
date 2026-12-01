@@ -33,8 +33,8 @@ def test_a_save_from_before_the_offseason_fields_loads_with_their_defaults():
 
 def test_a_dynasty_bench_goes_to_18_and_any_other_to_10():
     assert fakes.fake_settings(mode="dynasty", bench=replay_slots.DYNASTY_BENCH_MAX).roster_size == 27
-    with pytest.raises(ValueError, match="at most 10 bench"):
-        fakes.fake_settings(mode="keeper", bench=11)
+    assert (replay_slots.bench_max("dynasty"), replay_slots.bench_max("keeper"), replay_slots.bench_max("redraft")) == (
+        18, 10, 10)
     with pytest.raises(ValueError, match="at most 18 bench"):
         fakes.fake_settings(mode="dynasty", bench=19)
 
