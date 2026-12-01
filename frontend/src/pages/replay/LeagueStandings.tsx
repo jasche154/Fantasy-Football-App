@@ -6,7 +6,7 @@ import { nextSort, SortableHeader, type SortState } from '../../components/Sorta
 import { TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
 import { TeamBadge } from './gameUi';
-import { formatPoints, formatRecord, type ReplayViewProps } from './shared';
+import { formatPoints, formatRecord, ReplayOutlookChip, type ReplayViewProps } from './shared';
 
 type StandingsSort = 'order' | 'points_for' | 'points_against';
 const DEFAULT_SORT: SortState<StandingsSort> = { key: 'order', direction: 'asc' };
@@ -46,6 +46,7 @@ function StandingsTable({ standings }: { standings: ReplayStandings }) {
                   <td className="num">{row.place ?? row.seed}</td>
                   <td>
                     <TeamBadge team={row} showTendency />
+                    <ReplayOutlookChip outlook={row.outlook} />
                     {/* Only once the regular season is over is a top seed really in. */}
                     {seedsFinal && row.in_playoffs && <span className="status-badge status-badge--ok replay-league__badge">In playoffs</span>}
                   </td>

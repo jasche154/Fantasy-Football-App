@@ -7,7 +7,7 @@ import { useAsync } from '../../hooks/useAsync';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { formatInteger } from '../../lib/format';
 import { DealNames, DropPicker, ManagerQuote, overLimit, pickIds, playerIds, TeamNeeds, toggleId, TradeVerdictView, type TradeActions } from './TradeParts';
-import { ReplayPlayerCell, TeamSelect } from './shared';
+import { ReplayOutlookChip, ReplayPlayerCell, TeamSelect } from './shared';
 
 const EVALUATE_DELAY_MS = 300;
 const PROPOSE_KEY = 'propose';
@@ -252,6 +252,7 @@ export function TradeBuilder({ game, version, roster, ir, taxi = [], maxPlayers,
         {/* A counter always goes back to the team that made the offer. */}
         <TeamSelect game={game} value={partnerId} label="Trade with" excludeUser disabled={counterTo !== null || actions.isBusy}
           onChange={(id) => change(() => { setPartnerId(id); setGet([]); setGetPicks([]); })} />
+        <ReplayOutlookChip outlook={chosen?.outlook} />
       </div>
       {tendency && <p className="hint">{tendency}</p>}
       {chosen?.mood && <p className="game-mood"><span className="game-mood__label">Mood</span> {chosen.mood}</p>}

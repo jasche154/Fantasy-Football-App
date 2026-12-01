@@ -73,6 +73,21 @@ describe('LeagueView standings', () => {
     expect(within(table).getByRole('row', { name: /Your Team/ }).querySelector('[data-team="4"]')).not.toBeNull();
   });
 
+  it('marks who is rebuilding and who is contending in a dynasty league, with the reason for screen readers', async () => {
+    const base = standings();
+    const outlooks: Record<number, 'rebuild' | 'contend'> = { 1: 'contend', 2: 'rebuild' };
+    const results = base.results.map((row) => ({ ...row, outlook: outlooks[row.team_id] ?? null }));
+    renderLeague([{ path: `${PATH}/standings`, reply: json({ ...base, results }) }]);
+    const table = await screen.findByRole('table', { name: 'League standings' });
+
+    const selling = within(within(table).getByRole('row', { name: /Blitz Brigade/ })).getByText('Rebuilding');
+    expect(selling).toHaveClass('status-badge', 'status-badge--missing');
+    expect(selling).toHaveAttribute('title', 'Rebuilding: selling veterans for draft picks');
+    expect(within(selling).getByText(': selling veterans for draft picks')).toHaveClass('sr-only');
+    expect(within(table).getAllByText('Contending')).toHaveLength(1);
+    expect(within(within(table).getByRole('row', { name: /Your Team/ })).queryByText(/Rebuilding|Contending/)).toBeNull();
+  });
+
   it('marks the playoff teams once the seeds are final and names the playoff weeks and the byes', async () => {
     renderLeague([{ path: `${PATH}/standings`, reply: json(standings({
       regular_season_weeks: 14, playoff_teams: 6, playoff_weeks: [15, 16, 17], byes: 2, seeds_final: true,

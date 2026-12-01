@@ -32,6 +32,7 @@ import type {
   ReplayInjuryTag,
   ReplayPlayerRef,
   ReplayPlayerRow,
+  ReplayTeamRef,
   ReplayPosition,
   ReplayPositionFilter,
   ReplayPractice,
@@ -398,5 +399,22 @@ export function EventList({ events, showWeek = false }: EventListProps) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const OUTLOOKS: Record<NonNullable<ReplayTeamRef['outlook']>, { label: string; tone: string; hint: string }> = {
+  rebuild: { label: 'Rebuilding', tone: 'missing', hint: 'selling veterans for draft picks' },
+  contend: { label: 'Contending', tone: 'ok', hint: 'buying players who help now' },
+};
+
+/** A dynasty CPU's public outlook (from the standings and its roster's ages): who is selling and who is buying.
+ * Nothing for a team that holds, for the user and outside dynasty leagues. */
+export function ReplayOutlookChip({ outlook }: { outlook: ReplayTeamRef['outlook'] }) {
+  if (!outlook) return null;
+  const { label, tone, hint } = OUTLOOKS[outlook];
+  return (
+    <span className={`status-badge status-badge--${tone} replay-league__badge`} title={`${label}: ${hint}`}>
+      {label}<span className="sr-only">: {hint}</span>
+    </span>
   );
 }
