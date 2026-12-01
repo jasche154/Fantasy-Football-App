@@ -60,7 +60,7 @@ async function downloaded(start: ReplayPrepareStatus, signal: AbortSignal, onPro
       // is over too, but how it ended was overwritten, so say that rather than pass it off as clean.
       const next = (await getReplaySeasons(signal)).prepare;
       if (next && next.season === start.season) status = next;
-      else status = { ...status, status: 'done', error: next ? 'its result was not seen' : null };
+      else status = { ...status, status: 'done', step: null, error: next ? 'its result was not seen' : null };
       failed = 0;
       onProgress(status);
     } catch (error) {

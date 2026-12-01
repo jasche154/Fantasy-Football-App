@@ -489,10 +489,16 @@ def _state(season: int, state: str, step: str | None, error: str | None = None) 
 
 
 def status(session: Session) -> dict | None:
-    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}."""
+    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}.
+    While the import lock is held without a running record (a refresh's rebuild, `exclusive`, writes none) it reads
+    as running, so a page that asked for an import in that window keeps polling: the old "done" would tell it a
+    season was prepared that never started."""
     value = system_status.read(session, STATUS_KEY)
-    if value and value.get("status") == "running" and not _prepare_lock.locked():
+    running = bool(value) and value.get("status") == "running"
+    if running and not _prepare_lock.locked():
         return {**value, "status": "failed", "error": "Interrupted"}      # the app stopped mid-import
+    if not running and _prepare_lock.locked():
+        return _state(value["season"] if value else 0, "running", None)
     return value
 
 
@@ -526,7 +532,7 @@ def exclusive() -> Iterator[bool]:
 def busy_status(session: Session, season: int) -> dict:
     """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
     its own: the 6-hourly update)."""
-    value = status(session)
+    value = system_status.read(session, STATUS_KEY)                 # the record itself: `status` reads the lock too
     return value if value and value.get("status") == "running" else _state(season, "running", None)
 
 
