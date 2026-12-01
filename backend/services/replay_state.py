@@ -42,6 +42,12 @@ DIFFICULTIES = tuple(USER_TRADE_MULTIPLE)
 MAX_TRADES_PER_WEEK = 3                   # accepted trades a CPU may make in a week (the user has no cap)
 RETRADE_LOCK_WEEKS = 2                    # a traded player can't be traded again for this many weeks
 STATE_VERSION = 1                         # the "v" in a saved state's JSON
+MODES = ("redraft", "dynasty", "keeper")  # one season; rosters kept for good + a rookie draft; keep N, redraft the rest
+ROOKIE_ROUNDS_RANGE = (3, 5)              # a dynasty league's yearly rookie draft
+ROOKIE_ORDERS = ("standings", "lottery")  # worst record first, or a weighted draw among the non-playoff teams
+KEEPERS_RANGE = (1, 6)                    # players a keeper league's team may keep
+KEEPER_COSTS = ("free", "round")          # keepers use the first rounds, or each costs the round he was drafted in
+IR_SLOTS_RANGE = (1, 3)
 Matchups = tuple[tuple[int, int], ...]    # one week: ((home team id, away team id), ...)
 _FROZEN = (int, float, str, bool, type(None), tuple, MappingProxyType)
 
@@ -87,6 +93,13 @@ class Settings(_Record):
     sim_from: int | None = None              # the first simulated NFL week of its season (None: all real)
     live_only: bool = False                  # a live league that never plays a simulated week: it waits for the
                                              # real games and refreshes (services/replay_refresh); old saves: False
+    mode: str = "redraft"                    # MODES; old saves: redraft. `season` is the season being played: a
+                                             # dynasty or keeper league moves it on at each rollover
+    rookie_rounds: int = 4                   # dynasty: rounds of the yearly rookie draft (linear)
+    rookie_order: str = "standings"          # dynasty: ROOKIE_ORDERS
+    keepers: int = 3                         # keeper: most players a team keeps into the next season
+    keeper_cost: str = "free"                # keeper: KEEPER_COSTS
+    ir_slots: int = 1                        # IR spots per team; old saves: 1
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -145,6 +158,15 @@ def _validate(s: Settings) -> None:
         (s.start_week == 1 or s.trade_deadline_week >= s.start_week,
          f"The trade deadline (week {s.trade_deadline_week}) can't be before the first week ({s.start_week})."),
         (s.sim_from is None or s.sim_from >= 1, "The first simulated week can't be before week 1."),
+        (s.mode in MODES, f"Unknown league mode '{s.mode}'. Valid: {list(MODES)}"),
+        (ROOKIE_ROUNDS_RANGE[0] <= s.rookie_rounds <= ROOKIE_ROUNDS_RANGE[1],
+         f"A rookie draft has {ROOKIE_ROUNDS_RANGE[0]} to {ROOKIE_ROUNDS_RANGE[1]} rounds."),
+        (s.rookie_order in ROOKIE_ORDERS, f"Unknown rookie draft order '{s.rookie_order}'. Valid: {list(ROOKIE_ORDERS)}"),
+        (KEEPERS_RANGE[0] <= s.keepers <= KEEPERS_RANGE[1],
+         f"A team keeps {KEEPERS_RANGE[0]} to {KEEPERS_RANGE[1]} players."),
+        (s.keeper_cost in KEEPER_COSTS, f"Unknown keeper cost '{s.keeper_cost}'. Valid: {list(KEEPER_COSTS)}"),
+        (IR_SLOTS_RANGE[0] <= s.ir_slots <= IR_SLOTS_RANGE[1],
+         f"A team has {IR_SLOTS_RANGE[0]} to {IR_SLOTS_RANGE[1]} IR spots."),
     )
     for passed, message in checks:
         if not passed:

@@ -116,6 +116,12 @@ class SeasonData:
     notes: Mapping[PlayerWeek, str] = field(default_factory=lambda: MappingProxyType({}))  # news before the week
     # (team, week) -> points the team scored in that week's game: a result, like `actual` (as_of keeps played weeks)
     scores: Mapping[tuple[str, int], int] = field(default_factory=lambda: MappingProxyType({}))
+    # Preseason facts for dynasty and keeper leagues (no week: as_of keeps them whole); empty in old saves and when
+    # the season has no such list.
+    dynasty_adp: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}))   # that year's startup ADP
+    rookie_adp: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}))    # that year's rookie-draft ADP
+    # player -> NFL seasons before this one (0 = a rookie this season); a player it lacks is a veteran or unknown
+    experience: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
 
     def as_of(self, week: int) -> "SeasonData":
         """A copy holding only what was known before `week` was played (0 = draft time); cached.
