@@ -286,6 +286,8 @@ class State(_Record):
     counter_searched: Mapping[int, int] = field(default_factory=dict, hash=False)  # CPU id -> week it last looked
     shops: tuple[Shop, ...] = ()              # players CPUs are shopping to the user (replay_mood); old saves: none
     chat: tuple[Chat, ...] = ()               # the league chat, oldest first (replay_chat); old saves: empty
+    pick_owners: Mapping[str, int] = field(default_factory=dict, hash=False)  # dynasty: "{season}:{round}:{team}" ->
+                                              # the rookie pick's owner now, only picks that moved (replay_picks)
 
 
 # ---------------- JSON ----------------
