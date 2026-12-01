@@ -7,7 +7,7 @@ import pytest
 import tests.replay_fakes as fakes
 from services import (
     replay_game as rg, replay_offseason as off, replay_state as rs, replay_views as views,
-    replay_views_offseason as offseason_views,
+    replay_views_league as league_views, replay_views_offseason as offseason_views,
 )
 from tests.test_replay_offseason import FIRST, SECOND, SEED, complete, play_season, rolled, small
 
@@ -97,6 +97,7 @@ def test_the_keepers_screen_and_the_history():
 
     summary = views.summary(shown)
     assert summary["next_action"] == {"step": "keepers", "label": "Choose your keepers"}
+    assert league_views.schedule(shown)["results"] == [] and summary["matchup"] is None
     page = offseason_views.keepers(shown)
     assert page["limit"] == KEEPER.keepers and page["cost"] == "round"
     assert {row["player"]["id"] for row in page["results"]} == set(rs.held(rs.user_team(state)))
