@@ -19,7 +19,7 @@ from services.replay_views_players import (  # noqa: F401 - re-exported: the wir
 from services.replay_views_box import box_score  # noqa: F401 - re-exported: a played game's box score
 from services.replay_views_playoffs import playoffs  # noqa: F401 - re-exported: the bracket view lives there
 
-EVENT_KINDS = ("draft", "add", "drop", "claim", "trade", "ir", "result", "playoffs", "champion")
+EVENT_KINDS = ("draft", "add", "drop", "claim", "trade", "ir", "result", "playoffs", "champion", "taxi")
 
 
 def listing(row: ReplayLeague, last_week: int = 0) -> dict:

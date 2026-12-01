@@ -230,6 +230,7 @@ class CreateBody(BaseModel):
     start: Literal["full", "now"] = "full"              # "now": the live season, drafted today, from the next week
     bench: int = Field(6, ge=replay_slots.BENCH_RANGE[0], le=replay_slots.BENCH_RANGE[1])
     live: bool = False                                  # the live season only: never play a simulated week
+    taxi: int = Field(0, ge=rs.TAXI_RANGE[0], le=rs.TAXI_RANGE[1])   # taxi squad spots (dynasty leagues only)
 
 
 def _lineup_and_scoring(body: CreateBody) -> tuple[dict[str, int], str, replay_scoring.ScoringRules | None]:
@@ -293,7 +294,7 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
         slot = body.draft_slot or int(rs.rng(seed, "slot").integers(1, body.teams + 1))
         settings = Settings(season=season, teams=body.teams, scoring=scoring, draft_slot=slot,
                             waiver_mode=body.waiver_mode, difficulty=body.difficulty, starters=starters,
-                            bench=body.bench,
+                            bench=body.bench, taxi=body.taxi,
                             scoring_rules=rules, adp_format=replay_adp_format.wanted(scoring, rules, starters),
                             **_window(body, kind, through))
         simulated = settings.sim_from is not None

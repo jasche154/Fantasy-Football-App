@@ -209,6 +209,7 @@ from services import (
     replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_personas, replay_refresh, replay_season,
     replay_state as rs, replay_styles, replay_trades, replay_values as rv,
 )
+from services import replay_taxi
 from services.replay_pool import ALL_POSITIONS, SeasonData
 from services.replay_state import Event, Settings, State, Team, WeekResult
 from services.replay_values import Knowledge, ReplayValue
@@ -217,7 +218,7 @@ BENCH = "BN"
 DEFAULT_PAGE, MAX_PAGE = 50, 200
 NEXT_STEP = {"draft": "pick", "waivers": "wednesday", "open": "play", "complete": "done"}
 SETTING_KEYS = ("teams", "scoring", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
-                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only")
+                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "live_only", "taxi")
 RECORD_KEYS = ("wins", "losses", "ties", "rank", "points_for", "points_against")
 Lineup = Mapping[str, Sequence[int]]
 
@@ -477,7 +478,12 @@ def team(game: Game, team_id: int | None = None, week: int | None = None) -> dic
             "actual_total": result.scores[owner.id] if result else None, "record": record(game, owner.id),
             "results": rows, "bench_recorded": saved,
             "bench_total": round(sum(game.data.points(pid, week) for pid in bench), 2) if saved else None,
-            "ir": [{"slot": "IR", "starting": False, **player_row(game, know, pid)} for pid in injured]}
+            "ir": [{"slot": "IR", "starting": False, **player_row(game, know, pid)} for pid in injured],
+            # the taxi squad now (none in a past week), and which active players could join it now
+            "taxi": [{"slot": "TAXI", "starting": False, **player_row(game, know, pid)}
+                     for pid in (owner.taxi if week == game.state.week else ())],
+            "taxi_eligible": [pid for pid in owner.roster if game.settings.taxi and week == game.state.week
+                              and replay_taxi.eligible(know, pid)]}
 
 
 def matchup(game: Game, week: int | None = None, team_id: int | None = None) -> dict:
@@ -546,6 +552,7 @@ def summary(game: Game) -> dict:
         "champion": team_ref(game, champion) if champion else None,
         "created_at": game.created_at, "updated_at": game.updated_at,
         "ir_blocked": refs(game, replay_ir.ineligible(state, game.know, game.user.id)),
+        "taxi_blocked": refs(game, replay_taxi.ineligible(state, game.know, game.user.id)),
         "has_injuries": game.has_injuries,
         "trades_open": state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, settings),
         "rank_source": game.know.rank_source,
