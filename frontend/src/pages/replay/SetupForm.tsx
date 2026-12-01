@@ -11,6 +11,7 @@ import { Skeleton } from '../../components/StatusViews';
 import { useAction } from '../../hooks/useAction';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { DEFAULT_BENCH, LeagueFormatFields, presetRules, sameStarters, ScoringFields, STANDARD_STARTERS, startersBody } from './LeagueRulesFields';
+import { TaxiField, taxiBody } from './TaxiField';
 import { BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_LINEUPS, dynastyLineup, LeagueTypeFields, leagueTypeBody, type DynastyLineup } from './LeagueTypeFields';
 import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoice } from './SeasonChoice';
 import { adpSource, STEP_LABELS } from './shared';
@@ -143,6 +144,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [bench, setBench] = useState(DEFAULT_BENCH);
   const [rules, setRules] = useState<ReplayScoringRules>(presetRules('half'));
   const [leagueType, setLeagueType] = useState(DEFAULT_LEAGUE_TYPE);
+  const [taxi, setTaxi] = useState(0);
   // Bumped when a dynasty lineup preset sets the lineup and scoring: the format and scoring fields start over from them.
   const [presetVersion, setPresetVersion] = useState(0);
   const isDynasty = leagueType.mode === 'dynasty';
@@ -214,6 +216,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
             start: isLive ? (isNow ? 'now' : 'full') : undefined,
             live: (isLive && liveOnly) || undefined,
             ...leagueTypeBody(leagueType),
+            taxi: taxiBody(leagueType.mode, taxi),
           });
           isSubmitting.current = false;
           if (result) onCreated(result.game);
@@ -266,6 +269,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
               {isPollFailure && <p className="hint" role="status">Couldn't check the progress just now. Trying again…</p>}
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
+              <TaxiField mode={leagueType.mode} value={taxi} onChange={setTaxi} />
               <LeagueFormatFields key={`format-${presetVersion}`} starters={starters} bench={chosenBench} onChange={setStarters} onBench={setBench}
                 maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} />
               <ScoringFields key={`scoring-${presetVersion}`} scoring={scoring} rules={rules} onScoring={setScoring} onRules={setRules} />
