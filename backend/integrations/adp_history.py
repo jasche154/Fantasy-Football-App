@@ -34,6 +34,10 @@ FFC_URL = "https://fantasyfootballcalculator.com/api/v1/adp/{format}"
 # replay_adp.format -> (FFC's path, the meta "type" FFC answers with). 2qb stands in for superflex.
 FFC_FORMATS = {"ppr": ("ppr", "PPR"), "half": ("half-ppr", "Half-PPR"), "std": ("standard", "Non-PPR"),
                "2qb": ("2qb", "2 QB")}
+# The dynasty lists (replay_adp formats a league never drafts "from": replay_adp_format.DYNASTY_LISTS): startup
+# drafts and rookie-only drafts, stored as FFC publishes them (services/replay_dynasty_data.py).
+FFC_DYNASTY = {"dynasty": ("dynasty", "Dynasty"), "rookie": ("rookie", "Dynasty Rookie")}
+FFC_PATHS = {**FFC_FORMATS, **FFC_DYNASTY}
 MFL_URL = "https://api.myfantasyleague.com/{season}/export"
 FFC, MFL = "ffc", "mfl"
 POSITIONS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "PK": "K", "DEF": "DST"}   # FFC "DEF", MFL "Def"
@@ -148,7 +152,7 @@ def parse_ffc(payload: Any, adp_format: str = "ppr") -> list[AdpEntry]:
     kind = meta.get("type") if isinstance(meta, dict) else None
     if _ffc_says_no_data(payload):                 # before the format guard: an empty answer carries no meta
         raise FfcNoDataError("Fantasy Football Calculator has no ADP for that season.")
-    if ok and (kind is not None or adp_format != "ppr") and kind != FFC_FORMATS[adp_format][1]:
+    if ok and (kind is not None or adp_format != "ppr") and kind != FFC_PATHS[adp_format][1]:
         raise HistoryError("Fantasy Football Calculator returned ADP for another format.")
     entries = parse_rows("Fantasy Football Calculator ADP", payload["players"], _ffc_entry) if ok else []
     if not entries:                     # an empty list too: a forced load would replace the season with MFL alone
@@ -157,7 +161,7 @@ def parse_ffc(payload: Any, adp_format: str = "ppr") -> list[AdpEntry]:
 
 
 def fetch_ffc(http: HistoryClient, season: int, adp_format: str = "ppr") -> list[AdpEntry]:
-    url = FFC_URL.format(format=FFC_FORMATS[adp_format][0])
+    url = FFC_URL.format(format=FFC_PATHS[adp_format][0])
     return parse_ffc(http.get_json("Fantasy Football Calculator ADP", url, params={"teams": 12, "year": season}),
                      adp_format)
 

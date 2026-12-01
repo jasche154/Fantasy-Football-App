@@ -26,6 +26,10 @@ log = logging.getLogger(__name__)
 PRESETS = ("ppr", "half", "std")
 TWO_QB = "2qb"
 FORMATS = (*PRESETS, TWO_QB)
+# Lists stored beside them that no league drafts "from" (Settings.adp_format never names one): a dynasty league
+# reads them as SeasonData.dynasty_adp / rookie_adp (replay_dynasty), on top of its scoring's list.
+DYNASTY, ROOKIE = "dynasty", "rookie"
+DYNASTY_LISTS = (DYNASTY, ROOKIE)
 NEAREST = {"ppr": ("ppr", "half", "std"), "half": ("half", "ppr", "std"), "std": ("std", "half", "ppr")}
 
 
@@ -60,7 +64,8 @@ def scoring_list(session: Session, season: int, scoring: str, rules: ScoringRule
 def stored(session: Session, season: int, scoring: str, rules: ScoringRules | None = None,
            want: str | None = None) -> str:
     """The stored list `choose` picks for this league (`want` defaults to the scoring's); "ppr" when none is."""
-    available = set(session.scalars(select(ReplayAdp.format).where(ReplayAdp.season == season).distinct()))
+    available = set(session.scalars(select(ReplayAdp.format).where(
+        ReplayAdp.season == season, ReplayAdp.format.in_(FORMATS)).distinct()))
     preset = scoring_format(scoring, rules)
     want = want or preset
     chosen = choose(want, preset, available) or "ppr"

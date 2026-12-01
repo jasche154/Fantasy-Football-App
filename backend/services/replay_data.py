@@ -9,7 +9,8 @@ prepare_season makes one season playable, skipping whatever is already stored (u
 3. preseason ADP (Fantasy Football Calculator, then MyFantasyLeague for the players it lacks) into replay_adp,
    one list per draft format (ppr, half, std, 2qb; the league's settings pick one, services/replay_adp_format),
    then ("experts") FantasyPros position ranks into replay_expert_ranks (services/replay_experts.py; 2020 on;
-   optional: a failure never blocks);
+   optional: a failure never blocks), then ("dynasty_adp") FFC's dynasty startup and rookie-draft lists and
+   ("draft_picks") nflverse's draft picks into their cache (services/replay_dynasty_data.py; both optional);
 4. ESPN's and Sleeper's pre-game projections for every regular-season week into replay_projections;
 5. each week's injury tags (official report and roster status, nflverse) into replay_injuries
    (services/replay_injuries.py), matched after the ADP step because it creates drafted players who never played.
@@ -463,7 +464,7 @@ def _prepare_steps(session: Session, season: int, client: HistoryClient, force: 
     summary["defenses"] = ensure_defenses(session)
     if "crosswalk" in summary["errors"]:              # nothing is stored without ids; the next run retries
         skipped = {"skipped": "player ids not synced"}       # snap counts match players by their PFR id
-        for step in ("snaps", "adp", "experts", "projections", "injuries"):
+        for step in ("snaps", "adp", "dynasty_adp", "draft_picks", "experts", "projections", "injuries"):
             summary[step] = skipped
         return
     run("snaps", lambda: load_snaps(session, season, force))
@@ -472,6 +473,9 @@ def _prepare_steps(session: Session, season: int, client: HistoryClient, force: 
     else:                                           # a season the app saw live: FFC may never get a list
         from services.replay_live_data import load_live_adp
         run("adp", lambda: load_live_adp(session, season, client, force))
+    from services import replay_dynasty_data        # it imports this module
+    run("dynasty_adp", lambda: replay_dynasty_data.load_dynasty_adp(session, season, client, force))
+    run("draft_picks", lambda: replay_dynasty_data.load_draft_picks(season))
     run("experts", lambda: load_expert_ranks(session, season, force or grown))
     run("projections", lambda: load_projections(session, season, client, force, through))
     # Reloaded whenever ADP was: that step may have created players the tags must be matched to.

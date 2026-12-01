@@ -39,6 +39,12 @@ def draft_picks(seasons: Iterable[int], refresh: bool = False) -> list[dict]:
              "college": r.get("college") or "-"} for r in rows if r["season"] in wanted and r.get("gsis_id")]
 
 
+def cached_draft_seasons() -> dict[str, int]:
+    """{gsis id: the season he was drafted in} from PICKS_CACHE alone, never a download (a Replay season build reads
+    it: replay_dynasty_lists; replay_data's prepare fills the cache). Empty without a readable cache."""
+    return {r["gsis_id"]: int(r["season"]) for r in _cached_picks().get("rows", []) if r.get("gsis_id")}
+
+
 def _settled(cached: dict) -> set[int]:
     """The seasons in the file downloaded on or after September 1 of their year: a new draft's gsis ids fill in
     over the summer, so a draft-week download is not final."""
