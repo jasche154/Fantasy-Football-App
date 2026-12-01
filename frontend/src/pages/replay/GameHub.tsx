@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { advanceReplay } from '../../api/replay';
+import { advanceReplay, startReplayNextSeason } from '../../api/replay';
 import type { ReplayEvent, ReplaySummary } from '../../api/types';
 import { AsyncView } from '../../components/AsyncView';
 import { Icon } from '../../components/Icon';
@@ -16,6 +16,8 @@ import { PlayersView } from './PlayersView';
 import { TeamView } from './TeamView';
 import { TradesView } from './TradesView';
 import { GameNav } from './GameNav';
+import { KeepersView } from './KeepersView';
+import { CutdownNotice, NextSeasonNote, SCREEN_PHASES, isScreenPhase } from './Offseason';
 import { Scorebug } from './Scorebug';
 import { groupEvents, ordinal, REPLAY_VIEWS, viewHash, type MatchupAt, type ReplayView, type ReplayViewProps } from './shared';
 import { useGame } from './useGame';
@@ -27,6 +29,12 @@ const VIEWS: Record<ReplayView, (props: ReplayViewProps) => ReactNode> = {
   players: PlayersView,
   trades: TradesView,
   league: LeagueView,
+};
+/** Phases that own the whole screen (no tabs): the draft room, choosing keepers, the cut-down roster. */
+const SCREENS: Record<(typeof SCREEN_PHASES)[number], { View: (props: ReplayViewProps) => ReactNode; label: string }> = {
+  draft: { View: DraftView, label: 'Draft' },
+  keepers: { View: KeepersView, label: 'Keepers' },
+  cutdown: { View: TeamView, label: 'My Team' },
 };
 
 /** One line for screen readers after an action: the user's own news first, then how much more is in the panel. */
@@ -82,11 +90,12 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   const viewRef = useRef<HTMLElement>(null);
   const closePlayer = useCallback(() => setPlayerId(null), []);
   useDocumentTitle(game?.name ?? 'Replay League');
-  // The draft room unmounts when the season starts, taking focus with it: hand focus to the new screen.
+  // A whole-screen phase (the draft room, keepers, the cut-down) comes or goes taking focus with it: hand focus to the new screen.
   const phase = game?.phase;
   const previousPhase = useRef(phase);
   useEffect(() => {
-    if (previousPhase.current === 'draft' && phase !== 'draft') viewRef.current?.focus();
+    const previous = previousPhase.current;
+    if (previous !== undefined && previous !== phase && (isScreenPhase(previous) || isScreenPhase(phase))) viewRef.current?.focus();
     previousPhase.current = phase;
   }, [phase]);
 
@@ -110,31 +119,40 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
   }
 
   const { step, label } = game.next_action;
-  const isDraft = game.phase === 'draft';
+  const screen = isScreenPhase(game.phase) ? SCREENS[game.phase] : null;
   const isRefreshStep = step === 'refresh';
   const press = async () => {
     if (isRefreshStep) return refresh.run();
-    if (step !== 'wednesday' && step !== 'play') return viewRef.current?.focus();       // "pick": go to the draft
+    if (step === 'next_season') {
+      setIsAdvancing(true);
+      await act(() => startReplayNextSeason(game.id));
+      return setIsAdvancing(false);
+    }
+    if (step !== 'wednesday' && step !== 'play') return viewRef.current?.focus();       // "pick", "keepers": go to that screen
     clearRefresh();
     setIsAdvancing(true);
     await act(() => advanceReplay(game.id, step, game.week));
     setIsAdvancing(false);
   };
-  const pendingLabel = step === 'wednesday' ? 'Running waivers…' : `Playing week ${game.week}…`;
-  const View = isDraft ? DraftView : VIEWS[view];
-  const viewLabel = isDraft ? 'Draft' : (REPLAY_VIEWS.find((tab) => tab.value === view)?.label ?? '');
+  const pendingLabel = step === 'next_season' ? 'Starting the offseason…' : step === 'wednesday' ? 'Running waivers…' : `Playing week ${game.week}…`;
+  // "cut" waits for the roster to be legal: the server then starts the season by itself.
+  const isStepClosed = step === 'done' || step === 'cut' || (step === 'next_season' && game.next_season?.available === false);
+  const View = screen?.View ?? VIEWS[view];
+  const viewLabel = screen?.label ?? (REPLAY_VIEWS.find((tab) => tab.value === view)?.label ?? '');
 
   return (
     <>
       <header className="game-top">
         <Scorebug game={game} advanceLabel={isAdvancing ? pendingLabel : isRefreshStep && refresh.isRunning ? 'Refreshing…' : label}
-          isAdvanceDisabled={isBusy || refresh.isRunning || step === 'done'} onAdvance={press}
+          isAdvanceDisabled={isBusy || refresh.isRunning || isStepClosed} onAdvance={press}
           refreshLabel={refresh.isRunning ? 'Refreshing…' : 'Refresh'}
           onRefresh={game.refresh.allowed && !isRefreshStep ? refresh.run : undefined} />
-        {!isDraft && <GameNav game={game} view={view} />}
+        {!screen && <GameNav game={game} view={view} />}
       </header>
       <main id="main-content" className="game-body game-main" tabIndex={-1}>
         <ChampionBanner game={game} />
+        <NextSeasonNote game={game} />
+        <CutdownNotice game={game} />
         <ExpiringOffers game={game} />
         {actError && <p className="error-text replay-alert" role="alert">{actError}</p>}
         {/* Mounted (empty) while the league can refresh, kept while it has news, so its first line is announced. */}
@@ -144,7 +162,7 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
         <p className="sr-only" role="status">{announce(game, events)}</p>
         {events.length > 0 && <EventsPanel key={events[0].id} events={events} onDismiss={dismissEvents} />}
         {/* A game named in the URL is a new screen: the Matchup tab opens on it (and the plain tab link goes back). */}
-        <section ref={viewRef} key={isDraft ? 'draft' : `${view}:${matchupAt?.week}:${matchupAt?.teamId}`} className="game-view" tabIndex={-1} aria-label={viewLabel} data-game-view>
+        <section ref={viewRef} key={screen ? game.phase : `${view}:${matchupAt?.week}:${matchupAt?.teamId}`} className="game-view" tabIndex={-1} aria-label={viewLabel} data-game-view>
           <View game={game} version={version} act={act} isBusy={isBusy || refresh.isRunning} actError={actError} openPlayer={setPlayerId} matchupAt={matchupAt} />
         </section>
       </main>

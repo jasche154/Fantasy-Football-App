@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { getReplayDraft, replayDraftAuto, replayDraftPick } from '../../api/replay';
-import type { ReplayActionResult, ReplayDraft, ReplayDraftSort } from '../../api/types';
+import type { ReplayActionResult, ReplayDraft, ReplayDraftInfo, ReplayDraftSort } from '../../api/types';
 import { AsyncView } from '../../components/AsyncView';
 import { nextSort, type SortDirection, type SortState } from '../../components/SortableHeader';
 import { Skeleton } from '../../components/StatusViews';
@@ -53,6 +53,18 @@ function Clock({ draft, statusRef, children }: ClockProps) {
   );
 }
 
+/** A rookie or keeper draft says which it is and how far along; the startup draft needs no title. */
+function DraftHeading({ info, round }: { info: ReplayDraftInfo | null; round: number | null }) {
+  if (!info || info.kind === 'startup') return null;
+  return (
+    <div className="replay-draft__heading">
+      <h2 className="replay-draft__title">{info.kind === 'rookie' ? 'Rookie draft' : 'Keeper draft'}</h2>
+      {round !== null && <p className="replay-draft__rounds">Round {round} of {info.rounds}</p>}
+      {info.linear && <p className="hint">The order is the same every round.</p>}
+    </div>
+  );
+}
+
 /** The draft room: the board, the picks so far and the user's roster (shown alone while phase is "draft"). */
 export function DraftView({ game, version, act, isBusy, actError, openPlayer }: ReplayViewProps) {
   const [position, setPosition] = useState<ReplayPositionTab>('ALL');
@@ -84,6 +96,7 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
         const hasMore = data.results.length < data.total && limit < MAX_PAGE_SIZE;
         return (
           <div className="replay-draft">
+            <DraftHeading info={game.draft} round={data.round} />
             <Clock draft={data} statusRef={statusRef}>
               <button type="button" className="btn btn--ghost" disabled={!canAct} onClick={() => run('auto', () => replayDraftAuto(game.id, undefined, data.overall))}>
                 {isPending('auto') ? 'Picking…' : 'Auto-pick for me'}

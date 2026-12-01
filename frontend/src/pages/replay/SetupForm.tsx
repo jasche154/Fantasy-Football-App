@@ -11,6 +11,7 @@ import { Skeleton } from '../../components/StatusViews';
 import { useAction } from '../../hooks/useAction';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { DEFAULT_BENCH, LeagueFormatFields, presetRules, sameStarters, ScoringFields, STANDARD_STARTERS, startersBody } from './LeagueRulesFields';
+import { BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_LINEUPS, dynastyLineup, LeagueTypeFields, leagueTypeBody, type DynastyLineup } from './LeagueTypeFields';
 import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoice } from './SeasonChoice';
 import { adpSource, STEP_LABELS } from './shared';
 
@@ -141,6 +142,16 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [starters, setStarters] = useState(STANDARD_STARTERS);
   const [bench, setBench] = useState(DEFAULT_BENCH);
   const [rules, setRules] = useState<ReplayScoringRules>(presetRules('half'));
+  const [leagueType, setLeagueType] = useState(DEFAULT_LEAGUE_TYPE);
+  // Bumped when a dynasty lineup preset sets the lineup and scoring: the format and scoring fields start over from them.
+  const [presetVersion, setPresetVersion] = useState(0);
+  const isDynasty = leagueType.mode === 'dynasty';
+  const chosenBench = isDynasty ? bench : Math.min(bench, BENCH_MAX);
+  const applyLineup = (lineup: DynastyLineup) => {
+    setStarters({ ...DYNASTY_LINEUPS[lineup].starters });
+    setRules({ ...rules, te_premium: DYNASTY_LINEUPS[lineup].tePremium });
+    setPresetVersion((n) => n + 1);
+  };
 
   const { data: loaded, reload } = seasons;
   // Every settled answer (or failed poll) while an import runs books the next poll. Not while one is in
@@ -198,10 +209,11 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
             playoff_teams: playoffTeams ?? undefined,       // untouched: the server's default for the league size
             // Left out when standard / equal to the preset: the server's defaults.
             starters: sameStarters(starters, STANDARD_STARTERS) ? undefined : startersBody(starters),
-            bench: bench === DEFAULT_BENCH ? undefined : bench,
+            bench: chosenBench === DEFAULT_BENCH ? undefined : chosenBench,
             scoring_rules: isCustom ? rules : undefined,
             start: isLive ? (isNow ? 'now' : 'full') : undefined,
             live: (isLive && liveOnly) || undefined,
+            ...leagueTypeBody(leagueType),
           });
           isSubmitting.current = false;
           if (result) onCreated(result.game);
@@ -253,8 +265,10 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
                 wasStartedHere={prepare.status === 'success'} onPrepare={startPrepare} />
               {isPollFailure && <p className="hint" role="status">Couldn't check the progress just now. Trying again…</p>}
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
-              <LeagueFormatFields starters={starters} bench={bench} onChange={setStarters} onBench={setBench} />
-              <ScoringFields scoring={scoring} rules={rules} onScoring={setScoring} onRules={setRules} />
+              <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
+              <LeagueFormatFields key={`format-${presetVersion}`} starters={starters} bench={chosenBench} onChange={setStarters} onBench={setBench}
+                maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} />
+              <ScoringFields key={`scoring-${presetVersion}`} scoring={scoring} rules={rules} onScoring={setScoring} onRules={setRules} />
               <RadioCards legend="Waivers" options={WAIVER_MODES} value={waiverMode} onChange={setWaiverMode} />
               <RadioCards legend="Difficulty" options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} />
             </fieldset>

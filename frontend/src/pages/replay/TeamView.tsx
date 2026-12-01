@@ -30,7 +30,8 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     return keyed.send(key, run);
   };
   const isCurrent = team.week === game.week && !team.played;
-  const canEdit = team.team.is_user && isCurrent && EDIT_PHASES.includes(game.phase);
+  // A cut-down after the rookie draft is edited like a week: the drop is how the user gets under the limit.
+  const canEdit = team.team.is_user && isCurrent && (EDIT_PHASES.includes(game.phase) || game.phase === 'cutdown');
   const spots = lineupSpots(team.results, game.settings.starters);
   const source = (canEdit && spots.find((spot) => spot.key === movingKey && spot.row)) || null;
   const warnings = isCurrent ? lineupWarnings(spots) : [];
@@ -145,12 +146,13 @@ export function TeamView({ game, version, ...rest }: ReplayViewProps) {
   const [pickedWeek, setPickedWeek] = useState<number | null>(null);       // null: follow the current week
   const week = Math.min(pickedWeek ?? game.week, game.week);
   const roster = useAsync((signal) => getReplayTeam(game.id, { team_id: teamId, week }, signal), [game.id, teamId, week, version]);
+  const weeks = weekOptions(game.week, game.start_week);       // none before week 1 (a cut-down)
   return (
     <>
       <div className="weekly-controls replay-team__controls">
         <TeamSelect game={game} value={teamId} onChange={setTeamId} />
-        <SelectField label="Week" isInline value={week} options={weekOptions(game.week, game.start_week)}
-          onChange={(value) => setPickedWeek(Number(value) === game.week ? null : Number(value))} />
+        {weeks.length > 0 && <SelectField label="Week" isInline value={week} options={weeks}
+          onChange={(value) => setPickedWeek(Number(value) === game.week ? null : Number(value))} />}
       </div>
       <AsyncView state={roster} loading={<TableSkeleton rows={12} columns={8} label="Loading the roster…" />} errorTitle="Couldn't load this roster">
         {(team) => (

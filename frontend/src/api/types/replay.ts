@@ -16,7 +16,15 @@ export interface ReplayScoringRules {
   /** INT and fumble lost. */
   turnover: number;
 }
-export type ReplayPhase = 'draft' | 'waivers' | 'open' | 'complete';
+/** "keepers": a keeper league between seasons, the user picks keepers; "cutdown": after a rookie draft, the user is over the roster limit. */
+export type ReplayPhase = 'draft' | 'waivers' | 'open' | 'complete' | 'keepers' | 'cutdown';
+/** redraft: one season; dynasty: every player kept, a rookie draft each year; keeper: a few kept, then a full redraft. */
+export type ReplayMode = 'redraft' | 'dynasty' | 'keeper';
+/** standings: worst non-playoff team first; lottery: a weighted draw among the non-playoff teams. */
+export type ReplayRookieOrder = 'standings' | 'lottery';
+/** free: keepers use up a team's first rounds; round: a keeper costs the round he was drafted in, one earlier each year. */
+export type ReplayKeeperCost = 'free' | 'round';
+export type ReplayDraftKind = 'startup' | 'rookie' | 'keeper';
 export type ReplayWaiverMode = 'wednesday' | 'faab' | 'none';
 export type ReplayDifficulty = 'normal' | 'hard';
 export type ReplayEventKind = 'draft' | 'add' | 'drop' | 'claim' | 'trade' | 'result' | 'playoffs' | 'champion' | 'ir';
@@ -318,6 +326,8 @@ export interface ReplayGameListing {
   kind: ReplayLeagueKind;
   created_at: string;
   updated_at: string;
+  /** Left out by servers that list no league type. */
+  mode?: ReplayMode;
 }
 
 export interface ReplayGames {
@@ -348,6 +358,16 @@ export interface ReplayCreateBody {
   start?: ReplayStart;
   /** The live season only: Play is locked on a week whose real games are not final; Refresh pulls them in. Default false. */
   live?: boolean;
+  /** Left out: redraft. The fields below only for the mode that uses them. */
+  mode?: ReplayMode;
+  /** Dynasty: 3..5, default 4. */
+  rookie_rounds?: number;
+  rookie_order?: ReplayRookieOrder;
+  /** Dynasty: 1..3, default 1. */
+  ir_slots?: number;
+  /** Keeper: 1..6, default 3. */
+  keepers?: number;
+  keeper_cost?: ReplayKeeperCost;
 }
 
 export type ReplayStart = 'full' | 'now';
@@ -375,10 +395,30 @@ export interface ReplaySettings {
   scoring_rules?: ReplayScoringRules | null;
   /** A live league: Play waits for each week's real games (next_action "refresh" until they are final). */
   live_only: boolean;
+  mode: ReplayMode;
+  rookie_rounds: number;
+  rookie_order: ReplayRookieOrder;
+  keepers: number;
+  keeper_cost: ReplayKeeperCost;
 }
 
-/** "refresh": a live league whose next week's real games are not in yet. */
-export type ReplayStep = 'pick' | 'wednesday' | 'play' | 'refresh' | 'done';
+/** "refresh": a live league whose next week's real games are not in yet. "next_season": a finished dynasty or keeper
+ * season ("Start the {season} offseason"); "keepers": choose them; "cut": the user is over the roster limit after a rookie draft. */
+export type ReplayStep = 'pick' | 'wednesday' | 'play' | 'refresh' | 'done' | 'next_season' | 'keepers' | 'cut';
+
+/** The draft now running: linear = the same order every round (a rookie draft). */
+export interface ReplayDraftInfo {
+  kind: ReplayDraftKind;
+  rounds: number;
+  linear: boolean;
+}
+
+/** The season after a finished dynasty or keeper one; `available` false with the reason while it can't be played yet. */
+export interface ReplayNextSeason {
+  season: number;
+  available: boolean;
+  reason: string | null;
+}
 
 export interface ReplayNextAction {
   step: ReplayStep;
@@ -433,6 +473,44 @@ export interface ReplaySummary {
   chat: number;
   /** Real weeks can be pulled in now (a live league before its first simulated week); `reason`: why a live league can't. */
   refresh: { allowed: boolean; reason: string | null };
+  /** Null outside a draft. */
+  draft: ReplayDraftInfo | null;
+  /** Finished seasons in this league (multi-season leagues; 0 in the first season). */
+  seasons_played: number;
+  /** Null unless the phase is "complete" in a dynasty or keeper league. */
+  next_season: ReplayNextSeason | null;
+}
+
+// ---------------- the offseason ----------------
+
+export interface ReplayKeeperRow extends ReplayPlayerRow {
+  /** The round he costs (keeper cost "round"); null when cost is "free". */
+  cost_round: number | null;
+  /** Chosen (or suggested) to keep. */
+  kept: boolean;
+}
+
+/** GET /games/{id}/keepers: the user's roster while the phase is "keepers". */
+export interface ReplayKeepers {
+  limit: number;
+  cost: ReplayKeeperCost;
+  results: ReplayKeeperRow[];
+}
+
+/** The user's line in one finished season. */
+export interface ReplaySeasonLine {
+  season: number;
+  champion: ReplayTeamRef;
+  place: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  points_for: number;
+}
+
+/** GET /games/{id}/history: newest season first. */
+export interface ReplayHistory {
+  results: ReplaySeasonLine[];
 }
 
 /** What every POST under /games answers; `events` is what the action caused, oldest first. */
