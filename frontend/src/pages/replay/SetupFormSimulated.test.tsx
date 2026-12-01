@@ -220,4 +220,31 @@ describe('SetupForm simulated seasons', () => {
     expect(screen.getByLabelText('Playoff teams')).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Create league and draft' })).toBeEnabled();
   });
+
+  it('offers a live league for the live season only and sends live when checked', async () => {
+    const { api, user } = renderForm([{ path: SEASONS_PATH, reply: json(BOTH) }, createRoute()]);
+    await screen.findByRole('group', { name: 'What to play' });
+    expect(screen.queryByRole('checkbox', { name: /Live league/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /2027/ }));
+    expect(screen.queryByRole('checkbox', { name: /Live league/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: /2026 · live/ }));
+    const live = screen.getByRole('checkbox', { name: /Live league: wait for real games/ });
+    expect(live).not.toBeChecked();
+    expect(live.closest('label')).toHaveTextContent('Play is locked until that week’s NFL games are final. Refresh pulls them in.');
+    await user.click(live);
+    await user.click(screen.getByRole('button', { name: 'Create league and draft' }));
+    await vi.waitFor(() => expect(api.callsTo(GAMES_PATH, 'POST')).toHaveLength(1));
+    expect(api.callsTo(GAMES_PATH, 'POST')[0].body).toMatchObject({ season: 2026, start: 'full', live: true });
+  });
+
+  it('does not send live for another season even after it was checked on the live one', async () => {
+    const { api, user } = renderForm([{ path: SEASONS_PATH, reply: json(BOTH) }, createRoute()]);
+    await user.click(await screen.findByRole('radio', { name: /2026 · live/ }));
+    await user.click(screen.getByRole('checkbox', { name: /Live league/ }));
+    await user.click(screen.getByRole('radio', { name: /2027/ }));
+    await user.click(screen.getByRole('button', { name: 'Create league and draft' }));
+    await vi.waitFor(() => expect(api.callsTo(GAMES_PATH, 'POST')).toHaveLength(1));
+    expect(api.callsTo(GAMES_PATH, 'POST')[0].body).not.toHaveProperty('live');
+  });
 });

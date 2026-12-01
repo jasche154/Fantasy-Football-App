@@ -142,7 +142,7 @@ export function summary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
     settings: {
       teams: 12, scoring: 'half', starters: { QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, K: 1, DST: 1 }, bench: 6, roster_size: 15,
       draft_slot: 4, waiver_mode: 'wednesday', difficulty: 'normal', regular_season_weeks: 14, playoff_teams: 4,
-      trade_deadline_week: 11, ir_slots: 1,
+      trade_deadline_week: 11, ir_slots: 1, live_only: false,
     },
     teams: TEAMS, on_the_clock: null, next_action: nextAction('play'), record: record(),
     matchup: {
@@ -151,7 +151,7 @@ export function summary(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
     },
     pending: { claims: 0, offers: 0 }, champion: null, created_at: '2026-11-01T09:00:00', updated_at: '2026-11-20T12:00:00',
     ir_blocked: [], has_injuries: true, trades_open: true, rank_source: 'experts', kind: 'replay', sim_from: null, start_week: 1,
-    chat: 0,
+    chat: 0, refresh: { allowed: false, reason: null },
     ...overrides,
   };
 }

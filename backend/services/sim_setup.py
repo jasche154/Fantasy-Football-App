@@ -92,6 +92,14 @@ def build(session: Session, settings: Settings, seed: int) -> tuple[bytes, Seaso
     """The whole season a new simulated league plays (real weeks before settings.sim_from, its own simulated
     future after), to be frozen with it: (its save's bytes, the season as the save holds it; replay_blob.freeze).
     NoDataError when the season's data is not ready."""
+    return replay_blob.freeze(season_data(session, settings, seed))
+
+
+def season_data(session: Session, settings: Settings, seed: int, market: bool = True) -> SeasonData:
+    """`build`'s season before it is frozen. `market` False keeps the real ADP list of a league that starts now
+    (a refresh carries the ADP its draft was held on, services/replay_refresh). A live league whose every week is
+    real (refreshed after the last one, sim_from past the last week) is the real season as loaded: nothing to
+    simulate."""
     from services import sim_depth, sim_next_year, sim_season      # the engine, imported only when a league is built
 
     if settings.sim_from is None:
@@ -104,6 +112,8 @@ def build(session: Session, settings: Settings, seed: int) -> tuple[bytes, Seaso
     else:
         base = replay_pool.load_season_data(session, settings.season, settings.scoring, settings.scoring_rules,
                                             settings.adp_format, through=settings.sim_from - 1)
+        if settings.sim_from > base.last_week:
+            return base
         first = _per_data(base, "first seasons", lambda: MappingProxyType(first_seasons(session)))
         rookies = [pid for pid, season in first.items() if season == settings.season]
         base = sim_depth.with_real_qbs(base, qb_rooms(session), settings.sim_from)
@@ -111,8 +121,8 @@ def build(session: Session, settings: Settings, seed: int) -> tuple[bytes, Seaso
                                    rookies=rookies, qbs=qb_inputs(session, settings.season),
                                    team_prior=team_prior(session, settings.season),
                                    posted=posted_lines(base, settings.sim_from))
-        data = _market_adp(data, settings) if settings.start_week > 1 else data
-    return replay_blob.freeze(data)
+        data = _market_adp(data, settings) if market and settings.start_week > 1 else data
+    return data
 
 
 def qb_rooms(session: Session) -> dict[str, list[tuple[int, str]]]:

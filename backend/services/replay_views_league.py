@@ -22,14 +22,16 @@ from services.replay_views_playoffs import playoffs  # noqa: F401 - re-exported:
 EVENT_KINDS = ("draft", "add", "drop", "claim", "trade", "ir", "result", "playoffs", "champion")
 
 
-def listing(row: ReplayLeague) -> dict:
+def listing(row: ReplayLeague, last_week: int = 0) -> dict:
     """A saved game for the list of games, read from the stored JSON without rebuilding the state. kind: as in
-    Summary (replay | live | future)."""
+    Summary (replay | live | future); `last_week`, its season's last week when the schedule is stored, makes a
+    live league refreshed through it read as a replay (replay_refresh.shown_sim_from) without decoding its season."""
     state, settings = json.loads(row.state), json.loads(row.settings)
+    sim_from = settings.get("sim_from")
     champion = next((t["name"] for t in state["teams"] if t["id"] == state.get("champion")), None)
     return {"id": row.id, "name": row.name, "season": row.season, "phase": state["phase"], "week": state["week"],
             "teams": settings["teams"], "scoring": settings["scoring"], "champion": champion,
-            "kind": league_kind(settings.get("sim_from")),
+            "kind": league_kind(None if sim_from and 0 < last_week < sim_from else sim_from),
             "created_at": row.created_at.isoformat(), "updated_at": row.updated_at.isoformat()}
 
 

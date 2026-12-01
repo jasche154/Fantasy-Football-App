@@ -26,6 +26,7 @@ import type {
   ReplayPlayersQuery,
   ReplayPrepareStatus,
   ReplayProposeResult,
+  ReplayRefreshResult,
   ReplayRespondResult,
   ReplaySchedule,
   ReplayScoreboard,
@@ -211,6 +212,11 @@ export function replayIrActivate(gameId: number, playerId: number, options: { dr
 /** "wednesday" runs the waivers, "play" scores the week. `week` is the week on screen: 409 when stale. */
 export function advanceReplay(gameId: number, step: 'wednesday' | 'play', week: number): Promise<ReplayAdvanceResult> {
   return post(`${game(gameId)}/advance`, { step, week });
+}
+
+/** Pull in the newest real weeks; `download` first fetches new NFL results in the background (see ReplayRefreshResult). */
+export function refreshReplay(gameId: number, download: boolean): Promise<ReplayRefreshResult> {
+  return post(`${game(gameId)}/refresh`, { download });
 }
 
 /** Would that CPU take it? Changes nothing. */

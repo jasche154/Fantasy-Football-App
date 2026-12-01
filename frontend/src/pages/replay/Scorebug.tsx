@@ -47,10 +47,13 @@ interface ScorebugProps {
   advanceLabel?: string;
   isAdvanceDisabled?: boolean;
   onAdvance?: () => void;
+  /** A secondary Refresh button beside the primary one (a live league that can pull in real weeks). */
+  refreshLabel?: string;
+  onRefresh?: () => void;
 }
 
 /** The sticky top of the game: Exit, the league, the week, this week's score, the record and the one primary button. */
-export function Scorebug({ game, advanceLabel, isAdvanceDisabled = false, onAdvance }: ScorebugProps) {
+export function Scorebug({ game, advanceLabel, isAdvanceDisabled = false, onAdvance, refreshLabel, onRefresh }: ScorebugProps) {
   const mine = game?.teams.find((team) => team.team_id === game.user_team_id);
   return (
     <div className="scorebug">
@@ -73,9 +76,16 @@ export function Scorebug({ game, advanceLabel, isAdvanceDisabled = false, onAdva
       )}
       <div className="scorebug__theme"><ThemeToggle /></div>
       {game && onAdvance && (
-        <button type="button" className="btn btn--primary scorebug__advance" disabled={isAdvanceDisabled} onClick={onAdvance}>
-          {advanceLabel}
-        </button>
+        <div className="scorebug__actions">
+          {onRefresh && (
+            <button type="button" className="btn btn--ghost scorebug__refresh" title="Check for new NFL games" disabled={isAdvanceDisabled} onClick={onRefresh}>
+              {refreshLabel}
+            </button>
+          )}
+          <button type="button" className="btn btn--primary scorebug__advance" disabled={isAdvanceDisabled} onClick={onAdvance}>
+            {advanceLabel}
+          </button>
+        </div>
       )}
     </div>
   );

@@ -229,6 +229,7 @@ class CreateBody(BaseModel):
     scoring_rules: RulesBody | None = None              # None: the `scoring` preset as is
     start: Literal["full", "now"] = "full"              # "now": the live season, drafted today, from the next week
     bench: int = Field(6, ge=replay_slots.BENCH_RANGE[0], le=replay_slots.BENCH_RANGE[1])
+    live: bool = False                                  # the live season only: never play a simulated week
 
 
 def _lineup_and_scoring(body: CreateBody) -> tuple[dict[str, int], str, replay_scoring.ScoringRules | None]:
@@ -263,8 +264,10 @@ def _window(body: CreateBody, kind: str, through: int) -> dict:
     now = body.start == "now"
     if now and kind != sim_setup.LIVE:
         raise ValueError("Only the season in progress can start now: other leagues start with a preseason draft.")
+    if body.live and kind != sim_setup.LIVE:
+        raise ValueError("Only the season in progress can be a live league.")
     playoff_teams = body.playoff_teams or (sim_setup.NOW_PLAYOFF_TEAMS if now else rs.default_playoff_teams(body.teams))
-    window = {"playoff_teams": playoff_teams, "sim_from": None if kind == sim_setup.REPLAY else through + 1,
+    window = {"playoff_teams": playoff_teams, "live_only": body.live, "sim_from": None if kind == sim_setup.REPLAY else through + 1,
               "regular_season_weeks": body.playoff_end_week - rs.playoff_rounds(playoff_teams)}
     if now:
         regular, deadline = sim_setup.now_window(through, body.playoff_end_week, playoff_teams)
@@ -274,7 +277,8 @@ def _window(body: CreateBody, kind: str, through: int) -> dict:
 
 @router.get("/games")
 def games(session: Session = Depends(get_session)) -> dict:
-    return {"results": [league_views.listing(row) for row in rs.list_leagues(session)]}
+    last = replay_live.last_weeks(session)
+    return {"results": [league_views.listing(row, last.get(row.season, 0)) for row in rs.list_leagues(session)]}
 
 
 @router.post("/games")
@@ -312,11 +316,13 @@ def _sim_seed() -> int:
     return secrets.randbelow(MAX_SEED + 1)
 
 
-def _build(session: Session, settings: Settings, seed: int) -> tuple[bytes, SeasonData]:
-    """sim_setup.build. NoDataError (the season isn't ready, or future_problem's reason) stays a 503; anything else
-    is a fault in the simulation, never bad input: logged, and a 500 naming only the exception's type."""
+def _build(session: Session, settings: Settings, seed: int,
+           make: Callable[[Session, Settings, int], tuple[bytes, SeasonData]] | None = None) -> tuple[bytes, SeasonData]:
+    """sim_setup.build (or `make`: a refresh's rebuild). NoDataError (the season isn't ready, or future_problem's
+    reason) stays a 503; anything else is a fault in the simulation, never bad input: logged, and a 500 naming
+    only the exception's type."""
     try:
-        return sim_setup.build(session, settings, seed)
+        return (make or sim_setup.build)(session, settings, seed)
     except NoDataError:
         raise
     except Exception as exc:

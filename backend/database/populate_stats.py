@@ -17,6 +17,7 @@ if __package__ in (None, ""):
 
 import argparse  # noqa: E402
 import logging
+import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -140,11 +141,19 @@ def feed_rows(feed: Feed, frame: pl.DataFrame, index: PlayerIndex) -> list[dict]
     return rows
 
 
+# One load at a time: the loaders delete a season's rows and insert them again in separate commits, so the
+# 6-hourly update (services/auto_update) and a Replay refresh's download (services/replay_data.load_results)
+# must never interleave.
+LOAD_LOCK = threading.Lock()
+_failed: list[str] = []                 # this load's downloads that failed (read under LOAD_LOCK)
+
+
 def fetch_season(fetch: Callable[[list[int]], pl.DataFrame], label: str, season: int) -> pl.DataFrame | None:
     try:
         return fetch([season])
     except Exception as exc:  # nflreadpy raises a mix of HTTP and parsing errors
         log.warning("%s %s: download failed, keeping existing rows (%s)", label, season, exc)
+        _failed.append(f"{label} {season}")
         return None
 
 
@@ -356,8 +365,17 @@ def main(argv: list[str] | None = None) -> None:
     load_data(args.seasons, args.all)
 
 
-def load_data(seasons: list[int] | None = None, reload_all: bool = False) -> None:
-    """Upgrade the schema, load the seasons (default: missing ones plus the current one), learn weights."""
+def load_data(seasons: list[int] | None = None, reload_all: bool = False) -> tuple[str, ...]:
+    """Upgrade the schema, load the seasons (default: missing ones plus the current one), learn weights.
+    One load at a time (LOAD_LOCK). Returns the downloads that failed ("feed season"; their rows were kept), so
+    a caller can tell "nothing new yet" from "the fetch failed"."""
+    with LOAD_LOCK:
+        _failed.clear()
+        _load(seasons, reload_all)
+        return tuple(_failed)
+
+
+def _load(seasons: list[int] | None, reload_all: bool) -> None:
     log.info("Schema: %s", ensure_schema(engine))
     with Session(engine) as session:
         seasons = seasons or seasons_to_load(session, nfl.get_current_season(), reload_all)

@@ -23,7 +23,8 @@ import logging
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 
 import httpx
 from sqlalchemy import delete, func, insert, select
@@ -54,6 +55,7 @@ SOURCES = ((espn_history.SOURCE, espn_history.week_projections),
 UNMATCHED_SHOWN = 10
 FFC_BORROWED = "ffc_borrowed"                    # a row adp_rows took from another format's FFC list
 _prepare_lock = threading.Lock()
+FAILED_SHOWN = 3                        # failed downloads named in a refresh's status
 
 
 class ReplayDataError(RuntimeError):
@@ -483,42 +485,95 @@ def _state(season: int, state: str, step: str | None, error: str | None = None) 
 
 
 def status(session: Session) -> dict | None:
-    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}."""
+    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}.
+    While the import lock is held without a running record (a refresh's rebuild, `exclusive`, writes none) it reads
+    as running, so a page that asked for an import in that window keeps polling: the old "done" would tell it a
+    season was prepared that never started."""
     value = system_status.read(session, STATUS_KEY)
-    if value and value.get("status") == "running" and not _prepare_lock.locked():
+    running = bool(value) and value.get("status") == "running"
+    if running and not _prepare_lock.locked():
         return {**value, "status": "failed", "error": "Interrupted"}      # the app stopped mid-import
+    if not running and _prepare_lock.locked():
+        return _state(value["season"] if value else 0, "running", None)
     return value
 
 
-def _run_prepare(bind: Engine, season: int, force: bool) -> None:
+def load_results(seasons: list[int]) -> tuple[str, ...]:
+    """The newest real results, loaded as services/auto_update does (populate_stats.load_data, on the app's own
+    engine; one load at a time, its LOAD_LOCK). Returns the downloads that failed: the loaders skip those and
+    keep the old rows, so without this a failed fetch would read as "no new games yet"."""
+    from database.populate_stats import load_data
+
+    return load_data(seasons)
+
+
+@contextmanager
+def exclusive() -> Iterator[bool]:
+    """Whether no season import and no stats load is running, held for the block: a refresh's rebuild reads the
+    tables they write, and what it reads is frozen into a save for good. Never waits: False when either runs."""
+    from database.populate_stats import LOAD_LOCK
+
+    held: list = []
+    try:
+        for lock in (_prepare_lock, LOAD_LOCK):
+            if not lock.acquire(blocking=False):
+                break
+            held.append(lock)
+        yield len(held) == 2
+    finally:
+        for lock in reversed(held):
+            lock.release()
+
+
+def busy_status(session: Session, season: int) -> dict:
+    """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
+    its own: the 6-hourly update)."""
+    value = system_status.read(session, STATUS_KEY)                 # the record itself: `status` reads the lock too
+    return value if value and value.get("status") == "running" else _state(season, "running", None)
+
+
+def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:
+    at = ["results" if results else "starting"]         # the step running now, for a failure's status
+
+    def on_step(session: Session, step: str) -> None:
+        at[0] = step
+        system_status.record(session, STATUS_KEY, _state(season, "running", step))
+
     try:
         with Session(bind) as session:
             try:
-                summary = prepare_season(session, season, force=force, on_step=lambda step: system_status.record(
-                    session, STATUS_KEY, _state(season, "running", step)))
-                problems = ", ".join(sorted(set(summary["errors"].values()))) or None
-                system_status.record(session, STATUS_KEY, _state(season, "done", None, problems))
+                problems: set[str] = set()
+                if results:                             # a live league's refresh: the newest weeks first
+                    on_step(session, "results")
+                    failed = load_results([season])     # any feed of the load, not only the game results
+                    if failed:
+                        problems.add("downloads failed: " + ", ".join(failed[:FAILED_SHOWN]))
+                summary = prepare_season(session, season, force=force, on_step=lambda step: on_step(session, step))
+                problems |= set(summary["errors"].values())
+                system_status.record(session, STATUS_KEY, _state(season, "done", None, ", ".join(sorted(problems)) or None))
             except Exception as exc:                    # never let a background thread die silently
                 log.exception("replay prepare failed")
                 session.rollback()
-                system_status.record(session, STATUS_KEY, _state(season, "failed", None, type(exc).__name__))
+                system_status.record(session, STATUS_KEY, _state(season, "failed", at[0], type(exc).__name__))
     finally:
         replay_experts.clear_cache()
         _prepare_lock.release()
 
 
-def start_prepare(season: int, bind: Engine | None = None, force: bool = False) -> dict:
+def start_prepare(season: int, bind: Engine | None = None, force: bool = False, results: bool = False) -> dict:
     """Prepare a season on a background thread; poll status(). Only one runs at a time: while one is
-    running this returns ITS status (maybe another season) and starts nothing."""
+    running this returns ITS status (maybe another season; "running" for this season while a refresh's rebuild
+    holds the lock, so the caller polls and asks again) and starts nothing. `results`: first load the
+    season's newest real results (`load_results`, step "results"), as a live league's refresh needs."""
     if bind is None:
         from database.db import engine as bind
     with Session(bind) as session:
         _check_season(season, session)
-        if not _prepare_lock.acquire(blocking=False):
-            return status(session) or _state(season, "running", None)
+        if not _prepare_lock.acquire(blocking=False):     # an import, or a refresh's rebuild (`exclusive`, which
+            return busy_status(session, season)           # writes no record: never answer with a stale "done")
         started = _state(season, "running", "starting")
         system_status.record(session, STATUS_KEY, started)
-    threading.Thread(target=_run_prepare, args=(bind, season, force), name="replay-prepare", daemon=True).start()
+    threading.Thread(target=_run_prepare, args=(bind, season, force, results), name="replay-prepare", daemon=True).start()
     return started
 
 

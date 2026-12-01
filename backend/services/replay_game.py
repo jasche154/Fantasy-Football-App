@@ -39,7 +39,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 
 from services import (
-    replay_chat, replay_counter, replay_draft, replay_ir, replay_mood, replay_season, replay_state as rs,
+    replay_chat, replay_counter, replay_draft, replay_ir, replay_mood, replay_refresh, replay_season, replay_state as rs,
     replay_trade_ai, replay_trades, replay_values as rv, replay_waiver_ai, replay_waivers,
 )
 from services.replay_pool import SeasonData
@@ -179,6 +179,8 @@ def advance(state: State, settings: Settings, data: SeasonData, seed: int, step:
         raise ValueError("Finish the draft before starting the season.")
     if state.phase == "complete":
         raise ValueError("This season is over.")
+    if step == PLAY and replay_refresh.waiting(settings, state):
+        raise ValueError(f"Week {state.week}'s NFL games are not final yet: refresh when they are.")
     return (_wednesday if step == WEDNESDAY else _play)(state, settings, data, seed)
 
 

@@ -346,6 +346,8 @@ export interface ReplayCreateBody {
   scoring_rules?: ReplayScoringRules;
   /** The live season only: "now" drafts today and plays from the next week. Default "full". */
   start?: ReplayStart;
+  /** The live season only: Play is locked on a week whose real games are not final; Refresh pulls them in. Default false. */
+  live?: boolean;
 }
 
 export type ReplayStart = 'full' | 'now';
@@ -371,9 +373,12 @@ export interface ReplaySettings {
   trade_deadline_week: number;
   /** null: the scoring preset as is. Optional: answers saved before custom scoring. */
   scoring_rules?: ReplayScoringRules | null;
+  /** A live league: Play waits for each week's real games (next_action "refresh" until they are final). */
+  live_only: boolean;
 }
 
-export type ReplayStep = 'pick' | 'wednesday' | 'play' | 'done';
+/** "refresh": a live league whose next week's real games are not in yet. */
+export type ReplayStep = 'pick' | 'wednesday' | 'play' | 'refresh' | 'done';
 
 export interface ReplayNextAction {
   step: ReplayStep;
@@ -426,12 +431,24 @@ export interface ReplaySummary {
   start_week: number;
   /** Lines in the league chat so far (GET chat total), for the unread dot. */
   chat: number;
+  /** Real weeks can be pulled in now (a live league before its first simulated week); `reason`: why a live league can't. */
+  refresh: { allowed: boolean; reason: string | null };
 }
 
 /** What every POST under /games answers; `events` is what the action caused, oldest first. */
 export interface ReplayActionResult {
   game: ReplaySummary;
   events: ReplayEvent[];
+}
+
+/** POST /games/{id}/refresh. `refreshed`: real weeks from_week..through were loaded; `download`: a background download
+ * started (poll GET /seasons, then POST again with download false); neither: `message` says why nothing changed. */
+export interface ReplayRefreshResult extends ReplayActionResult {
+  refreshed: { from_week: number; through: number } | null;
+  download: ReplayPrepareStatus | null;
+  /** This call started `download` (false: another import was already running; ask again when it ends). */
+  started: boolean;
+  message: string | null;
 }
 
 export interface ReplayDeleted {
