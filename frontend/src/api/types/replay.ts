@@ -524,6 +524,8 @@ export interface ReplayActionResult {
 export interface ReplayRefreshResult extends ReplayActionResult {
   refreshed: { from_week: number; through: number } | null;
   download: ReplayPrepareStatus | null;
+  /** This call started `download` (false: another import was already running; ask again when it ends). */
+  started: boolean;
   message: string | null;
 }
 

@@ -1557,7 +1557,7 @@ trades, IR, playoffs, no hindsight) are the same as in a past season. A new leag
   them), every player it holds stays in the pool, everyone keeps the ADP the league drafted on, and its
   rosters, results and moves are untouched. When no new week is usable yet, Refresh downloads the newest
   results (the same load as the 6-hourly update) and Prepares the season in the background, and the app
-  refreshes by itself when that ends; nothing is rebuilt while a Prepare is running (another season's is
+  refreshes by itself when that ends; nothing is rebuilt while a Prepare or the 6-hourly stats load is running (another season's is
   waited out first). Two limits: the moves the CPUs made earlier that week on the simulated injury news
   stand, and nothing locks your lineup, so a live league counts on you setting it before the real games. Once every week of the season is real the league
   plays on as a plain replay. A league created with **Live league** on never plays a simulated week: when its

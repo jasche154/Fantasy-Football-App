@@ -137,7 +137,8 @@ caused, oldest first (the CPUs' picks, the waiver run, the week's results). Extr
   POST .../lineup                 team: Team (the user's, with the new lineup)
   POST .../advance                step, week (the week it acted on)
   POST .../refresh {download}     refreshed: {from_week, through} | null, download: PrepareStatus | null,
-                                  message: string | null (api/replay_refresh_routes.py)
+                                  started: bool (this call started that download), message: string | null
+                                  (api/replay_refresh_routes.py)
   POST .../trades/evaluate        instead of the above: {verdict: Verdict} (nothing changes)
   POST .../trades/propose         verdict: Verdict, executed: bool, counter: Offer | null
       counter       the CPU's counter offer after a decline (pending, for the user to answer), or null
