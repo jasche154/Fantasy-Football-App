@@ -1573,6 +1573,40 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   (`replay_trade_ai.PICK_WEEKS`, set by hand), and only as the race says once it has formed (league week 4):
   a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when it is out of one. Measured on
   the test league: about one CPU offer in six carries a pick (three in four before these rules).
+- **Rebuilding and contending** (dynasty, `services/replay_outlook.py`, `services/replay_rebuild.py`): each CPU
+  reads its season as **contend**, **rebuild** or **hold**, from what anyone can see. From league week 4 it works
+  out its odds of ending on the right side of the playoff line: its wins against the last team in (or the first
+  team out), half a game for holding the tiebreak, over two coin-flip records for the weeks left (one game out in
+  week 5 is about 25%; three out in week 10 about 1%). It contends at 50% or better and keeps contending down to
+  35%; it rebuilds below 15% (20% when its value sits in old players: the league's oldest third of rosters by the
+  chart-weighted dynasty age multiple, `replay_dynasty_age.multiplier`) and keeps rebuilding up to 15 points
+  above that; a young roster (the youngest third) never rebuilds, it holds. The bands are replayed from the
+  results each time, so one game never flips a team, and nothing is stored. During the offseason and the rookie
+  draft, and until the new race forms, the read is last season's finish: playoff teams contend, the bottom half
+  of the rest rebuild (or any old non-playoff roster), a young non-playoff roster holds. With no ages on record
+  the record alone decides. These odds thresholds are hand-set (when a manager gives up is about people, not
+  football). Keeper and redraft leagues keep the plain read (in a playoff spot or out of one).
+  - **Prices**: a rebuilder marks his players by a quarter of the market's age multiple past 1, at most 2% either
+    way (an old player down, a young one up) and rookie picks 2% up; a contender the reverse (a contender persona
+    keeps its own pick terms instead). A rebuilder feels losing a starter at half weight. The 2% caps are what the
+    two-CPU chain allows (`tests/test_replay_rebuild_chains.py`): buying a veteran from a rebuilder and selling him
+    to a contender, or a pick the other way, may gain nothing past one CPU's round-trip ceiling over what two
+    different CPUs already allowed before outlooks. Measured over all 121 persona pairs: no veteran chain gained
+    anything; the best pick chain ends 0.4% ahead (inside the 2% ceiling). At 6% a contender-to-contender veteran
+    chain gained 9.6 points, so the caps stay at 2%.
+  - **Selling veterans**: a rebuilder shops a veteran (a skill player the market marks down 10% or more for age)
+    to the contenders for one or two of their picks, with or without one of their young players, in a seeded half
+    of its weeks, and makes at most one such sale a week; a player named in an offer from or to his team in the
+    last three weeks is not offered again. It also offers the user a veteran for his picks (a seeded 15% of weeks,
+    when the user is not rebuilding and has no offer that week), and when the user is rebuilding a contender
+    offers its picks for the user's veteran. The search adds at most 12 full evaluations per rebuilder a week. The
+    chat says it: a rebuild offer names the veteran in the manager's voice, and a CPU that turns to rebuilding
+    posts that it is open for business, naming his best veteran. The standings and the trade builder show a
+    **Rebuilding** or **Contending** chip (public: it follows the standings and roster ages).
+  - **Measured** on the 12-team test league over six seeds through the deadline, with a stand-in age curve (the
+    real one comes from birth dates): 13 CPU-CPU rebuild sales (one or two veterans per rebuilder a season); CPU-CPU
+    deals moving a pick 14 of 52 (1 of 38 without rebuild sales); offers to the user carrying a pick 10 of 35, of
+    which 4 rebuild offers (6 of 31, 19%, without them); a week's CPU moves 0.37 s on average (0.29 s without).
 - **Taxi squad** (dynasty, 0-5 spots, `services/replay_taxi.py`): a rookie or second-year player can sit on it,
   freeing his roster spot; he never starts and counts against no limit, and can be traded (he lands on the
   receiver's taxi squad when it has room). He stays there over a rollover, except one who is now past his second season: he
