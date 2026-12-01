@@ -116,13 +116,51 @@ def test_place_refusals():
         (lambda: taxi.place(placed, SETTINGS, k, USER.id, ROOKIE), f"{name(ROOKIE)} is already on the taxi squad."),
         (lambda: taxi.place(state, SETTINGS, k, USER.id, 999_999), "That player is not in this season's player pool."),
         (lambda: taxi.place(placed, replace(SETTINGS, taxi=1), k, USER.id, SOPH),
-         "You's taxi squad is full (1): activate or drop a player first."),
+         f"You's taxi squad is full (1): swap {name(SOPH)} with a taxi player, or activate or drop one first."),
         (lambda: taxi.place(state, fakes.fake_settings(), k, USER.id, ROOKIE), "This league has no taxi squad."),
     ]
     for call, sentence in cases:
         with pytest.raises(ValueError) as caught:
             call()
         assert str(caught.value) == sentence
+
+
+# ---------------- swap ----------------
+
+def full_taxi(phase: str = "open") -> State:
+    """The user's one taxi spot holds ROOKIE and the active roster is full."""
+    state = with_taxi(league(phase), USER.id, ROOKIE)
+    team = rs.team(state, USER.id)
+    extra = next(v.player_id for v in know().values if v.player_id not in rs.rostered(state))
+    return rs.with_team(state, replace(team, roster=(*team.roster, extra)))
+
+
+def test_a_swap_trades_places_in_one_move_and_drops_nobody():
+    state = full_taxi()
+    swapped = taxi.place(state, replace(SETTINGS, taxi=1), know(), USER.id, SOPH, swap=ROOKIE)
+    team, before = rs.team(swapped, USER.id), rs.team(state, USER.id)
+
+    assert team.taxi == (SOPH,) and ROOKIE in team.roster and SOPH not in team.roster
+    assert len(team.roster) == len(before.roster) == SETTINGS.roster_size and swapped.locked == state.locked
+    assert len(swapped.events) == len(state.events) + 1
+    assert (swapped.events[-1].kind, swapped.events[-1].text, swapped.events[-1].player_ids) == (
+        "taxi", f"You moved {name(SOPH)} to the taxi squad and activated {name(ROOKIE)}", (SOPH, ROOKIE))
+    check_invariants(swapped, replace(SETTINGS, taxi=1))
+
+
+def test_swap_refusals_and_a_squad_with_room_still_takes_a_plain_place():
+    state, k, one = full_taxi(), know(), replace(SETTINGS, taxi=1)
+    with pytest.raises(ValueError, match=f"^{name(VET)} can't go on the taxi squad: only a rookie"):
+        taxi.place(state, one, k, USER.id, VET, swap=ROOKIE)
+    with pytest.raises(ValueError, match=f"^{name(SOPH)} can't swap with {name(VET)}: he isn't on You's taxi squad.$"):
+        taxi.place(state, one, k, USER.id, SOPH, swap=VET)
+    roomy = taxi.place(state, SETTINGS, k, USER.id, SOPH)                    # two spots: no swap needed
+    assert rs.team(roomy, USER.id).taxi == (ROOKIE, SOPH)
+
+
+def test_a_swap_works_in_the_cutdown():
+    swapped = taxi.place(full_taxi("cutdown"), replace(SETTINGS, taxi=1), know(), USER.id, SOPH, swap=ROOKIE)
+    assert rs.team(swapped, USER.id).taxi == (SOPH,)
 
 
 # ---------------- activate ----------------
@@ -261,6 +299,20 @@ def test_a_full_cpu_stashes_its_least_valuable_eligible_bench_player():
     check_invariants(after)
 
 
+def test_a_full_cpu_taxi_squad_swaps_a_better_player_up_and_settles():
+    star = max(CPU.roster, key=lambda pid: know().by_id[pid].chart)
+    data = replace(DATA, experience={**EXPERIENCE, star: 1})
+    k, one = know(WEEK, data), replace(SETTINGS, taxi=1)
+    state = with_taxi(league(), CPU.id, star)
+    after = taxi.cpu_taxi(state, one, k)
+    cpu = rs.team(after, CPU.id)
+
+    assert cpu.taxi == (CPU_ROOKIES[0],) and star in cpu.roster          # the least valuable bench rookie went down
+    assert len(cpu.roster) == len(rs.team(state, CPU.id).roster) and after.locked == state.locked
+    assert taxi.cpu_taxi(after, one, k) == after                         # a second call changes nothing
+    check_invariants(after, one)
+
+
 def test_start_week_fills_the_spot_the_taxi_squad_freed():
     week = rg.start_week(league(), SETTINGS, DATA, SEED)
     cpu = rs.team(week, CPU.id)
@@ -385,6 +437,23 @@ def test_place_and_activate_over_http(client):
     back = http.post(base + "/activate", json={"player_id": ROOKIE, "week": WEEK})
     assert back.status_code == 200, back.text
     assert ROOKIE in [r["player"]["id"] for r in http.get(f"/api/replay/games/{game_id}/team").json()["results"]]
+
+
+def test_place_with_a_swap_over_http(client):
+    http, game_id = client
+    base = f"/api/replay/games/{game_id}/taxi"
+    assert http.post(base + "/place", json={"player_id": ROOKIE, "week": WEEK}).status_code == 200
+    assert http.post(base + "/place", json={"player_id": SOPH, "swap": 0}).status_code == 422
+    missing = http.post(base + "/place", json={"player_id": SOPH, "swap": VET})
+    assert missing.status_code == 422 and missing.json()["detail"].endswith("he isn't on You's taxi squad.")
+
+    swapped = http.post(base + "/place", json={"player_id": SOPH, "swap": ROOKIE, "week": WEEK})
+    assert swapped.status_code == 200, swapped.text
+    assert [p["id"] for p in swapped.json()["events"][-1]["players"]] == [SOPH, ROOKIE]
+    team = http.get(f"/api/replay/games/{game_id}/team").json()
+    assert [r["player"]["id"] for r in team["taxi"]] == [SOPH]
+    assert ROOKIE in [r["player"]["id"] for r in team["results"]]
+    assert http.post(base + "/activate", json={"player_id": SOPH, "week": WEEK}).status_code == 200   # as it was
 
 
 def test_the_create_body_bounds_the_taxi_squad(client):      # dynasty-only: test_taxi_settings_are_validated

@@ -19,15 +19,20 @@ class TaxiBody(AtWeek):
     player_id: int = PlayerId
 
 
+class TaxiPlaceBody(TaxiBody):
+    swap: int | None = Field(None, ge=1)            # a taxi player who comes up in his place (a full taxi squad)
+
+
 class TaxiActivateBody(TaxiBody):
     drop: int | None = Field(None, ge=1)            # who goes when the active roster is full
 
 
 @router.post("/place")
-def taxi_place(game_id: GameId, body: TaxiBody, session: Session = Depends(get_session)) -> dict:
-    """Move a rookie or second-year player from the active roster to an open taxi spot."""
+def taxi_place(game_id: GameId, body: TaxiPlaceBody, session: Session = Depends(get_session)) -> dict:
+    """Move a rookie or second-year player from the active roster to an open taxi spot, or swap him with the taxi
+    player `swap`, who comes up in his place."""
     with turn(session, game_id, body.week) as t:
-        return t.done(rg.taxi_place(*t.args, body.player_id, seed=t.seed))
+        return t.done(rg.taxi_place(*t.args, body.player_id, body.swap, seed=t.seed))
 
 
 @router.post("/activate")

@@ -128,6 +128,7 @@ caused, oldest first (the CPUs' picks, the waiver run, the week's results). Extr
        draft/auto?whole_draft=&overall=, claims {add, drop?, bid?}, claims/{id}/bid {bid},
        claims/{id}/cancel, claims/reorder, add-drop {add, drop?}, drop, ir/place {player_id},
        ir/activate {player_id, drop?, swap?}          none
+       taxi/place {player_id, swap?} (swap: a taxi player who comes up in his place), taxi/activate {player_id, drop?}
        claims bid: whole dollars 0..100 and at most the budget left; required in FAAB leagues, refused
        otherwise. claims/{id}/bid changes a pending claim's bid (FAAB, before the waiver run). A FAAB
        claim's event text names the winning bid ("... claimed X for $12").
