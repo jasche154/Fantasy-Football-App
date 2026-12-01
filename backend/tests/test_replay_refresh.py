@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 from starlette.testclient import TestClient
 
 from api import replay_routes
@@ -277,6 +278,7 @@ def test_a_save_that_fails_leaves_the_league_as_it_was(app, monkeypatch):
     assert response.status_code == 500
     assert stored.blob == season.blob and stored.known_through == season.known_through
     assert after.settings == league.settings and _frozen(engine, game) is old
+    assert not replay_data._prepare_lock.locked() and not populate_stats.LOAD_LOCK.locked()
     assert get(client, game)["sim_from"] == FIRST_SIM
 
 
@@ -367,7 +369,37 @@ def test_a_results_download_that_fetched_nothing_is_reported(app, monkeypatch):
 
     steps = _download(app, monkeypatch, load)
 
-    assert (steps[-1]["status"], steps[-1]["error"]) == ("done", "results download failed")
+    assert (steps[-1]["status"], steps[-1]["error"]) == ("done", f"downloads failed: player_stats {LIVE}")
+
+
+def test_the_stats_load_names_the_downloads_that_failed_and_forgets_them_next_time(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    feed = populate_stats.Feed("player_stats", populate_stats.PlayerStatsWeekly, lambda seasons: 1 / 0, "", "", "", "")
+    monkeypatch.setattr(populate_stats, "engine", engine)
+    monkeypatch.setattr(populate_stats, "FEEDS", [feed])
+    for step in ("apply_latest_teams", "sync_crosswalk", "load_snap_counts", "load_schedules", "load_injury_reports",
+                 "load_depth_charts", "load_expert_rankings", "load_advanced_stats", "record_load",
+                 "learn_source_weights"):
+        monkeypatch.setattr(populate_stats, step, lambda *args: None)
+
+    failed = populate_stats.load_data([LIVE])
+    monkeypatch.setattr(populate_stats, "FEEDS", [])
+    clean = populate_stats.load_data([LIVE])
+
+    assert (failed, clean) == ((f"player_stats {LIVE}",), ()) and not populate_stats.LOAD_LOCK.locked()
+
+
+def test_a_prepare_asked_for_during_a_rebuild_is_told_to_wait_not_that_it_is_done(app):
+    _, engine = app
+    with Session(engine) as session:
+        system_status.record(session, replay_data.STATUS_KEY, {"season": 2019, "status": "done", "step": None, "error": None})
+
+    with replay_data.exclusive() as free:                       # a refresh's rebuild holds the import lock
+        answer = replay_data.start_prepare(LIVE, bind=engine)
+
+    assert free and (answer["season"], answer["status"]) == (LIVE, "running")
+    assert not replay_data._prepare_lock.locked()               # and nothing was started
 
 
 # ---------------- live only ----------------
