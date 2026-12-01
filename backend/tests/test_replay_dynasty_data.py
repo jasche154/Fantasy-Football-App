@@ -47,6 +47,18 @@ def test_both_lists_are_stored_as_published_without_an_mfl_tail_or_borrowed_play
     assert replay_pool.readiness(db, SEASON)["dynasty_adp"] is True
 
 
+def test_a_list_drafted_after_the_season_began_is_not_stored(db, monkeypatch):
+    """The season in progress: FFC's current-year lists cover drafts made after its first games."""
+    late = {**DYNASTY, "meta": {**DYNASTY["meta"], "start_date": f"{SEASON}-09-05", "end_date": f"{SEASON}-10-05"}}
+    early = {**ROOKIE, "meta": {**ROOKIE["meta"], "end_date": f"{SEASON}-09-01"}}
+    monkeypatch.setattr(replay_dynasty_data, "kickoff", lambda session, season: f"{season}-09-08")
+
+    summary = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(Sites(formats={"dynasty": late, "rookie": early})))
+
+    assert summary["no_data"] == ["dynasty"] and summary["errors"] == {}
+    assert stored(db, "dynasty") == {} and stored(db, "rookie") == {"00-MW1": (1.5, "ffc")}
+
+
 def test_a_second_run_asks_nothing_and_a_forced_one_asks_again(db):
     sites = Sites(formats={"dynasty": DYNASTY, "rookie": ROOKIE})
     replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites))

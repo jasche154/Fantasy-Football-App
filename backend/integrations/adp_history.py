@@ -143,15 +143,20 @@ def _ffc_says_no_data(payload: Any) -> bool:
     return payload.get("status") == "Error" and "no" in text.split() and "data" in text
 
 
-def parse_ffc(payload: Any, adp_format: str = "ppr") -> list[AdpEntry]:
+def parse_ffc(payload: Any, adp_format: str = "ppr", kickoff: str | None = None) -> list[AdpEntry]:
     """FFC answers HTTP 200 with status "Error", or "Success" with no players, when it has no data. A list of
     another format (FFC's meta "type") is refused rather than stored under the wrong one; so is a list without
-    a type for any format but PPR (FFC's default list, which a meta-less answer may be)."""
+    a type for any format but PPR (FFC's default list, which a meta-less answer may be). `kickoff` (ISO date of
+    the season's first game): a list whose drafts ran past it (meta "end_date") is no preseason list, so it
+    counts as no data (the season in progress: FFC's window then covers its first weeks)."""
     ok = isinstance(payload, dict) and payload.get("status") == "Success" and isinstance(payload.get("players"), list)
     meta = payload.get("meta") if isinstance(payload, dict) else None
     kind = meta.get("type") if isinstance(meta, dict) else None
+    ended = meta.get("end_date") if isinstance(meta, dict) else None
     if _ffc_says_no_data(payload):                 # before the format guard: an empty answer carries no meta
         raise FfcNoDataError("Fantasy Football Calculator has no ADP for that season.")
+    if kickoff and isinstance(ended, str) and ended[:10] > kickoff[:10]:
+        raise FfcNoDataError("Fantasy Football Calculator's list for that season was drafted after it began.")
     if ok and (kind is not None or adp_format != "ppr") and kind != FFC_PATHS[adp_format][1]:
         raise HistoryError("Fantasy Football Calculator returned ADP for another format.")
     entries = parse_rows("Fantasy Football Calculator ADP", payload["players"], _ffc_entry) if ok else []
@@ -160,10 +165,10 @@ def parse_ffc(payload: Any, adp_format: str = "ppr") -> list[AdpEntry]:
     return sorted(entries, key=lambda e: e.adp)
 
 
-def fetch_ffc(http: HistoryClient, season: int, adp_format: str = "ppr") -> list[AdpEntry]:
+def fetch_ffc(http: HistoryClient, season: int, adp_format: str = "ppr", kickoff: str | None = None) -> list[AdpEntry]:
     url = FFC_URL.format(format=FFC_PATHS[adp_format][0])
     return parse_ffc(http.get_json("Fantasy Football Calculator ADP", url, params={"teams": 12, "year": season}),
-                     adp_format)
+                     adp_format, kickoff)
 
 
 def _first_last(name: str) -> str:

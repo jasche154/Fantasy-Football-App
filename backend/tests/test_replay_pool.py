@@ -570,7 +570,7 @@ def test_readiness_reports_a_loaded_season_as_ready(seeded_db):
     assert replay_pool.readiness(seeded_db, fakes.SEASON) == {
         "season": fakes.SEASON, "ready": True, "has_stats": True, "has_schedule": True, "has_kdst": True,
         "adp_players": 220, "projection_weeks": 17, "kickers": 32, "defenses": 32, "injury_weeks": 14,
-        "expert_snapshots": 18, "last_week": 17, "dynasty_adp": False, "rookie_adp": False}
+        "expert_snapshots": 18, "last_week": 17, "dynasty_adp": False, "rookie_adp": True}
     assert replay_pool.ready_seasons(seeded_db) == [fakes.SEASON]
     assert replay_pool.ready_seasons(seeded_db, min_last_week=17) == [fakes.SEASON]
     assert replay_pool.ready_seasons(seeded_db, min_last_week=18) == []      # 17 weeks: no week-18 final
@@ -635,7 +635,7 @@ def test_a_season_needs_projections_for_every_regular_season_week(small_db, miss
 
 @pytest.mark.parametrize("kept, ready", [(179, False), (180, True)])
 def test_a_season_needs_adp_for_a_full_draft(small_db, kept, ready):
-    ranked = small_db.scalars(select(ReplayAdp.id).order_by(ReplayAdp.adp)).all()
+    ranked = small_db.scalars(select(ReplayAdp.id).where(ReplayAdp.format != "rookie").order_by(ReplayAdp.adp)).all()
     small_db.execute(delete(ReplayAdp).where(ReplayAdp.id.in_(ranked[kept:])))
     small_db.commit()
 
