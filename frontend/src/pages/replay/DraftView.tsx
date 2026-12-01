@@ -117,7 +117,7 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
               onDraft={(playerId) => run(playerId, () => replayDraftPick(game.id, playerId, data.overall))} />
             <div className="replay-draft__side">
               <DraftRoster roster={data.roster} settings={game.settings} openPlayer={openPlayer} />
-              <DraftPicks draft={data} openPlayer={openPlayer} />
+              <DraftPicks draft={data} openPlayer={openPlayer} hasEvenRounds={game.draft?.kind !== 'keeper'} />
             </div>
           </div>
         );

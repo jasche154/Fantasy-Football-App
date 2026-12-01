@@ -15,10 +15,10 @@ Errors carry exception type names only.
 """
 import logging
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
 
-from database.models import ReplayAdp
+from database.models import NflGame, ReplayAdp
 from integrations import adp_history
 from integrations.adp_history import AdpEntry, HistoryClient, HistoryError, SeasonMatcher
 from services import replay_data, sim_draft_picks
@@ -45,6 +45,12 @@ def _store(session: Session, season: int, fmt: str, pairs: list[tuple[AdpEntry, 
     return len(rows)
 
 
+def kickoff(session: Session, season: int) -> str | None:
+    """The date of the season's first game (None without a schedule): a list drafted past it is in-season data.
+    A live season is only prepared after its week 1, when FFC's current-year window already covers played games."""
+    return session.scalar(select(func.min(NflGame.gameday)).where(NflGame.season == season, NflGame.week == 1))
+
+
 def load_dynasty_adp(session: Session, season: int, client: HistoryClient, force: bool = False) -> dict:
     """The "dynasty_adp" step (module docstring): {format: {rows, matched, unmatched}} per list fetched."""
     stored = set(session.scalars(select(ReplayAdp.format).distinct().where(
@@ -57,9 +63,10 @@ def load_dynasty_adp(session: Session, season: int, client: HistoryClient, force
     out: dict = {"errors": {}}
     missing: set[str] = set()
     matcher = SeasonMatcher(session, season)
+    began = kickoff(session, season)
     for fmt in wanted:
         try:
-            entries = adp_history.fetch_ffc(client, season, fmt)
+            entries = adp_history.fetch_ffc(client, season, fmt, began)
             pairs = [(e, replay_data.adp_player(matcher, e, {}, {})) for e in entries]
             rows = _store(session, season, fmt, pairs)
         except HistoryError as exc:

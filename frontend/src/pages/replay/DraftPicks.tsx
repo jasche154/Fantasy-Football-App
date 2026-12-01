@@ -41,12 +41,13 @@ export function DraftRoster({ roster, settings, openPlayer }: DraftRosterProps) 
   );
 }
 
-/** "3.05": round 3, the 5th pick of that round. */
+/** "3.05": round 3, the 5th pick of that round. `teams` 0: a keeper draft, where a team skips the rounds its
+ * keepers cost, so a round has no fixed number of picks and only the round is shown. */
 function pickLabel(pick: ReplayDraftPick, teams: number): string {
-  return `${pick.round}.${String(pick.overall - (pick.round - 1) * teams).padStart(2, '0')}`;
+  return teams ? `${pick.round}.${String(pick.overall - (pick.round - 1) * teams).padStart(2, '0')}` : `${pick.round}`;
 }
 
-function PickLog({ draft, openPlayer }: DraftPicksProps) {
+function PickLog({ draft, openPlayer, hasEvenRounds = true }: DraftPicksProps) {
   if (draft.picks.length === 0) return <p className="hint">No picks yet.</p>;
   return (
     <div className="table-wrap replay-draft__scroll">
@@ -64,7 +65,7 @@ function PickLog({ draft, openPlayer }: DraftPicksProps) {
           {[...draft.picks].reverse().map((pick) => (
             <tr key={pick.overall} className={pick.team.is_user ? 'row--mine replay-draft__mine' : undefined}>
               <td className="num">{pick.round}</td>
-              <td className="num">{pickLabel(pick, draft.order.length)}</td>
+              <td className="num">{pickLabel(pick, hasEvenRounds ? draft.order.length : 0)}</td>
               <td>{pick.team.name}{pick.team.is_user && <> <span className="sr-only">(you)</span></>}</td>
               <td className="td--player"><ReplayPlayerCell player={pick.player} onOpen={openPlayer} /></td>
             </tr>
@@ -91,7 +92,7 @@ export function UpcomingPicks({ draft }: { draft: ReplayDraft }) {
 
 /** Teams across (in first-round order), rounds down; each cell is the pick of that team's place in that round (in a
  * rookie draft whoever owns it now makes it). */
-function PickGrid({ draft, openPlayer }: DraftPicksProps) {
+function PickGrid({ draft, openPlayer, hasEvenRounds = true }: DraftPicksProps) {
   const original = new Map((draft.slots ?? []).map((slot) => [slot.overall, slot.original_team.team_id]));
   const column = (overall: number, teamId: number) => original.get(overall) ?? teamId;
   const taken = new Map(draft.picks.map((pick) => [`${pick.round}:${column(pick.overall, pick.team.team_id)}`, pick]));
@@ -124,7 +125,7 @@ function PickGrid({ draft, openPlayer }: DraftPicksProps) {
                       <>
                         <button type="button" className="replay-player__name" onClick={() => openPlayer(pick.player.id)}>{pick.player.name}</button>
                         <span className="replay-draft__cell-meta">
-                          {pickLabel(pick, draft.order.length)} · {pick.player.position}
+                          {pickLabel(pick, hasEvenRounds ? draft.order.length : 0)} · {pick.player.position}
                           {pick.team.team_id !== team.team_id && ` · by ${pick.team.name}`}
                         </span>
                       </>
@@ -144,10 +145,12 @@ function PickGrid({ draft, openPlayer }: DraftPicksProps) {
 interface DraftPicksProps {
   draft: ReplayDraft;
   openPlayer: (playerId: number) => void;
+  /** Every team picks once a round: false in a keeper draft. */
+  hasEvenRounds?: boolean;
 }
 
 /** Every pick made so far: a log (most recent first) or the snake grid. */
-export function DraftPicks({ draft, openPlayer }: DraftPicksProps) {
+export function DraftPicks({ draft, openPlayer, hasEvenRounds = true }: DraftPicksProps) {
   const [isGrid, setIsGrid] = useState(false);
   const toggle = (
     <div className="segmented" role="group" aria-label="Show picks as">
@@ -161,7 +164,8 @@ export function DraftPicks({ draft, openPlayer }: DraftPicksProps) {
   );
   return (
     <Card title="Picks" eyebrow={`${draft.picks.length} of ${draft.total_picks} made`} actions={toggle}>
-      {isGrid ? <PickGrid draft={draft} openPlayer={openPlayer} /> : <PickLog draft={draft} openPlayer={openPlayer} />}
+      {isGrid ? <PickGrid draft={draft} openPlayer={openPlayer} hasEvenRounds={hasEvenRounds} />
+        : <PickLog draft={draft} openPlayer={openPlayer} hasEvenRounds={hasEvenRounds} />}
     </Card>
   );
 }

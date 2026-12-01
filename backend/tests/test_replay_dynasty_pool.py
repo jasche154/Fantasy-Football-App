@@ -32,6 +32,7 @@ def db(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     with Session(engine) as session:
         fakes.seed_db(session, fakes.fake_season())
+        session.execute(delete(ReplayAdp).where(ReplayAdp.format == "rookie"))      # seed_db's own class: not this test's
         session.execute(insert(ReplayAdp), [
             _adp(SEASON, DRAFTED_EARLY, "dynasty", 1.0), _adp(SEASON, DRAFTED_NOW, "dynasty", 2.0),
             _adp(SEASON, DRAFTED_NOW, "rookie", 1.0), _adp(SEASON, UNDRAFTED_NOW, "rookie", 2.0),

@@ -530,8 +530,9 @@ def _stash_added(state: State, settings: Settings, know: Knowledge, team_id: int
     team = rs.team(state, team_id)
     if len(team.ir) < settings.ir_slots:
         return replay_ir.place(state, know, team_id, added, settings.ir_slots)
-    held = team.ir[0]
-    if replay_ir.eligible(know, held) and know.by_id[added].chart > know.by_id[held].chart:
+    held = min((pid for pid in team.ir if replay_ir.eligible(know, pid)),
+               key=lambda pid: (know.by_id[pid].chart, pid), default=None)        # the spot it would give up
+    if held is not None and know.by_id[added].chart > know.by_id[held].chart:
         return replay_ir.activate(state, settings, know, team_id, held, swap=added)
     return state
 
@@ -553,9 +554,11 @@ def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
     player back on the roster, as he would be): a player the news expects back when the slot's is out for the
     season, else one worth IR_SWAP_GAP chart points more whose news has him out past next week (a one-week absence
     is not worth trading places twice for; "no timetable yet" counts as longer, whatever week it guesses)."""
-    held = ctx.know.by_id[team.ir[0]]
-    if not replay_ir.eligible(ctx.know, held.player_id):
-        return state                                  # he lost his tag and could not come back: still blocked
+    stashed = [ctx.know.by_id[pid] for pid in team.ir if replay_ir.eligible(ctx.know, pid)]
+    if not stashed:
+        return state                                  # they lost their tags and could not come back: still blocked
+    # the spot it would give up: `_stash_pick`'s order, read from the bottom
+    held = min(stashed, key=lambda v: (not _season_over(v), v.chart, v.healthy_value, -v.player_id))
     pick = _stash_pick([*(ctx.know.by_id[pid] for pid in team.roster), held], ctx)
     if pick is None or pick is held:
         return state

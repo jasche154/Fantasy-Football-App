@@ -297,6 +297,15 @@ def test_a_player_seen_only_through_his_old_simulated_projection_stays_visible()
     assert backup.player_id in kept.as_of(FIRST_SIM).players
 
 
+def test_a_refresh_keeps_the_dynasty_board_the_league_drafted_on():
+    listed = MappingProxyType({next(iter(FULL.players)): 3.0})
+    new = replace(FULL, dynasty_adp=listed, rookie_adp=listed, experience=MappingProxyType({1: 0}))   # imported since
+
+    kept = replay_refresh.carry_over(FULL, new, FIRST_SIM)
+
+    assert (kept.dynasty_adp, kept.rookie_adp, kept.experience) == (FULL.dynasty_adp, FULL.rookie_adp, FULL.experience)
+
+
 def test_a_carried_player_keeps_the_teams_of_his_past_games():
     gone = next(pid for pid, games in FULL.team_by_week.items() if games and games[0][0] < FIRST_SIM)
     new = replace(FULL, players=MappingProxyType({pid: p for pid, p in FULL.players.items() if pid != gone}),

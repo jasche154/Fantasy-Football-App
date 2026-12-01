@@ -31,11 +31,12 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     return keyed.send(key, run);
   };
   const isCurrent = team.week === game.week && !team.played;
-  // A cut-down after the rookie draft is edited like a week: the drop is how the user gets under the limit.
-  const canEdit = team.team.is_user && isCurrent && (EDIT_PHASES.includes(game.phase) || game.phase === 'cutdown');
+  // A cut-down after the rookie draft: Drop is how the user gets under the limit, and all the server allows.
+  const isCutdown = game.phase === 'cutdown';
+  const canEdit = team.team.is_user && isCurrent && (EDIT_PHASES.includes(game.phase) || isCutdown);
   const spots = lineupSpots(team.results, game.settings.starters);
   const source = (canEdit && spots.find((spot) => spot.key === movingKey && spot.row)) || null;
-  const warnings = isCurrent ? lineupWarnings(spots) : [];
+  const warnings = isCurrent && !isCutdown ? lineupWarnings(spots) : [];
   const onIr = team.ir[0]?.player ?? null;
   const taxiMoves = useTaxiMoves({ game, team, moves: keyed, send, onDone: (text) => setDone({ text }), isDisabled: isBusy || isStale, canEdit });
 
@@ -92,6 +93,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     onIr: (playerId: number) => void toIr(playerId),
     onActivate: () => { if (onIr) void activate(onIr); },
     taxi: taxiMoves.taxi,
+    isDropOnly: isCutdown,
   } : undefined;
 
   return (
@@ -104,7 +106,8 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
           Add them under New league on the Replay page.
         </p>
       )}
-      {canEdit && (
+      {canEdit && isCutdown && <p ref={statusRef} tabIndex={-1} className="hint" role="status">{done?.text}</p>}
+      {canEdit && !isCutdown && (
         <div className="replay-lineup-status">
           <strong>{team.manual_lineup ? 'Lineup set by you' : 'Best lineup (auto)'}</strong>
           {team.manual_lineup && (
@@ -133,7 +136,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
         {team.played
           ? `Week ${team.week} as it was played, with the real points. A dash means he did not play.${team.bench_recorded ? '' : ` ${BENCH_NOT_SAVED}`}`
           : 'Proj is this week’s pre-game projection; Pts fills in once the week is played.'}
-        {isCurrent && ' A player tagged O, IR or PUP can go on IR, which frees his roster spot.'}
+        {isCurrent && !isCutdown && ' A player tagged O, IR or PUP can go on IR, which frees his roster spot.'}
         {isCurrent && (game.settings.taxi ?? 0) > 0 && ' A rookie or second-year player can go on the taxi squad: it frees his roster spot, but he can’t start from there.'}
       </p>
       {taxiMoves.drawer}

@@ -253,6 +253,18 @@ describe('TeamView lineup editing', () => {
     expect(api.callsTo(LINEUP_PATH, 'POST')[0].body).toEqual({ starters: null, week: 5 });
   });
 
+  it('offers Drop only during a cut-down (the server allows nothing else), with the week it is in', async () => {
+    const cutting = summary({ phase: 'cutdown', week: 0, matchup: null, next_action: { step: 'cut', label: 'Cut 2 players' } });
+    const { api, user } = renderTeam(team({ week: 0 }), { game: cutting }, [{ method: 'POST', path: DROP_PATH, reply: json(actionResult()) }]);
+    await screen.findByRole('table', { name: 'Your Team roster, week 0' });
+
+    expect(screen.queryByRole('button', { name: /^(Move|Swap|Reset|IR|Activate)/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/can go on IR/)).not.toBeInTheDocument();
+    await user.click(within(rowOf('Chris Olave')).getByRole('button', { name: 'Drop Chris Olave' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, drop Chris Olave' }));
+    await waitFor(() => expect(api.callsTo(DROP_PATH, 'POST')[0]?.body).toEqual({ player_id: OLAVE.id, week: 0 }));
+  });
+
   it('drops a player after a confirmation, showing the pending state on that button', async () => {
     let finish: (reply: MockReply) => void = () => undefined;
     const reply = () => new Promise<MockReply>((resolve) => { finish = resolve; });

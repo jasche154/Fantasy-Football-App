@@ -504,7 +504,7 @@ export interface ReplaySummary {
   refresh: { allowed: boolean; reason: string | null };
   /** Null outside a draft. */
   draft: ReplayDraftInfo | null;
-  /** Finished seasons in this league (multi-season leagues; 0 in the first season). */
+  /** Finished seasons in this league (a season counts from its final: 0 until the first one ends). */
   seasons_played: number;
   /** Null unless the phase is "complete" in a dynasty or keeper league. */
   next_season: ReplayNextSeason | null;
@@ -515,7 +515,7 @@ export interface ReplaySummary {
 export interface ReplayKeeperRow extends ReplayPlayerRow {
   /** The round he costs (keeper cost "round"); null when cost is "free". */
   cost_round: number | null;
-  /** Chosen (or suggested) to keep. */
+  /** Kept into the season just played (pre-ticked: last year's keepers are the likely choice). */
   kept: boolean;
 }
 
@@ -529,7 +529,8 @@ export interface ReplayKeepers {
 /** The user's line in one finished season. */
 export interface ReplaySeasonLine {
   season: number;
-  champion: ReplayTeamRef;
+  /** Null when the season has no champion on record. */
+  champion: ReplayTeamRef | null;
   place: number;
   wins: number;
   losses: number;
