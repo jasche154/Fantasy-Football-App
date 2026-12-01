@@ -42,7 +42,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import lru_cache
 
-from services import (replay_chart, replay_fans, replay_league_size, replay_personas, replay_pool,
+from services import (replay_chart, replay_fans, replay_league_size, replay_personas, replay_picks, replay_pool,
                       replay_rookie_draft, replay_slots, replay_state as rs)
 from services.replay_pool import ALL_POSITIONS, PoolPlayer, SeasonData
 from services.replay_state import Pick, Settings, State, Team
@@ -127,9 +127,11 @@ total_picks = _total_picks
 
 
 def _slot(state: State, overall: int) -> tuple[int, int]:
-    """(round, team id) of the 1-based overall pick: `state.slots`' entry, else the snake's."""
+    """(round, team id making it) of the 1-based overall pick: `state.slots`' entry (a rookie draft's pick made by
+    whoever owns it now, `replay_picks.slot_owner`, so a pick traded mid-draft moves), else the snake's."""
     if state.slots or state.draft_kind != "startup":
-        return state.slots[overall - 1]
+        round_, team = state.slots[overall - 1]
+        return round_, replay_picks.slot_owner(state, round_, team)
     round_index, spot = divmod(overall - 1, len(state.draft_order))
     order = state.draft_order[::-1] if round_index % 2 else state.draft_order
     return round_index + 1, order[spot]

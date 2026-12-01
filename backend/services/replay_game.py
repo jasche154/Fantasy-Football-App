@@ -20,7 +20,9 @@ each other.
   in the waivers phase waits for this, as every unrostered player is on waivers until then.
 - Trades are open through `trade_deadline_week` and its waiver phase (`replay_state.trades_open`): the
   deadline passes when the user presses "Sim to Wednesday" after the deadline week's games. A declined
-  proposal may come back as the CPU's counter offer; the user may counter a CPU's offer too.
+  proposal may come back as the CPU's counter offer; the user may counter a CPU's offer too. During a dynasty
+  league's rookie draft the user may trade as well (`replay_trades.offseason`; CPUs make no offers of their own
+  then): a deal done there lets the draft go on from the pick on the clock (`_after_trade`).
 - `advance("wednesday")` (phase "waivers"): CPU IR moves, then CPU claims plus the user's, awarded by rolling
   priority, then `start_week`.
 - `advance("play")` (phase "open"): the week is scored and the CPUs talk about it (`replay_chat.after_week`).
@@ -249,7 +251,12 @@ def drop(state: State, settings: Settings, data: SeasonData, player_id: int, *, 
         return replay_waivers.drop(state, settings, know, rs.user_team(state).id, player_id)
     value = know.by_id.get(player_id)
     state = rs.release(state, settings, rs.user_team(state).id, player_id, value.name if value else None)
-    if replay_offseason.over_limit(state, settings):
+    return _cut_down(state, settings, data, seed)
+
+
+def _cut_down(state: State, settings: Settings, data: SeasonData, seed: int) -> State:
+    """In phase "cutdown": the season starts the moment the user's active roster is within the limit."""
+    if state.phase != "cutdown" or replay_offseason.over_limit(state, settings):
         return state
     return start_week(replay_offseason.start_season(state, settings, seed), settings, data, seed)
 
@@ -290,16 +297,18 @@ def ir_activate(state: State, settings: Settings, data: SeasonData, player_id: i
 
 
 def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
-    """The user moves a rookie or second-year player from the active roster to the taxi squad."""
+    """The user moves a rookie or second-year player from the active roster to the taxi squad (in the cut-down it
+    counts as a cut: the season starts once the active roster fits)."""
     know = knowledge(state, settings, data, seed=seed)
-    return replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id)
+    return _cut_down(replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id), settings, data, seed)
 
 
 def taxi_activate(state: State, settings: Settings, data: SeasonData, player_id: int, drop: int | None = None, *,
                   seed: int) -> State:
     """The user brings a player up from the taxi squad (dropping `drop` when the roster is full)."""
     know = knowledge(state, settings, data, seed=seed)
-    return replay_taxi.activate(state, settings, know, rs.user_team(state).id, player_id, drop)
+    activated = replay_taxi.activate(state, settings, know, rs.user_team(state).id, player_id, drop)
+    return _cut_down(activated, settings, data, seed)
 
 
 # ---------------- trades ----------------
@@ -319,7 +328,7 @@ def _propose(state: State, settings: Settings, data: SeasonData, seed: int, to_t
                                            counter_to=counter_to)
     if verdict.accepted:            # the CPU fills any starting slot the deal emptied (waivers phase: at start_week)
         state = replay_chat.trade_reactions(state, [o.id for o in state.offers[before:]], know, seed)
-        return replay_waiver_ai.cpu_cover(state, settings, know, [to_team]), verdict, None
+        return _after_trade(state, settings, data, seed, know, to_team), verdict, None
     if len(state.offers) == before:                 # the same proposal was already declined this week: same reply
         same = next((o for o in reversed(state.offers) if o.status == "declined" and o.to_team == to_team
                      and replay_trades.same_players(o, give, get) and o.week == state.week), None)
@@ -364,4 +373,14 @@ def respond_offer(state: State, settings: Settings, data: SeasonData, offer_id: 
         return state if haggled is state else replay_chat.label_offers(haggled, know, seed, data.as_of(state.week),
                                                                          settings)
     state = replay_chat.trade_reactions(state, [offer_id], know, seed)
-    return replay_waiver_ai.cpu_cover(state, settings, know, [offer.from_team])
+    return _after_trade(state, settings, data, seed, know, offer.from_team)
+
+
+def _after_trade(state: State, settings: Settings, data: SeasonData, seed: int, know: rv.Knowledge,
+                 cpu: int) -> State:
+    """After a deal the CPU covers any starting slot it emptied; during a rookie draft nobody covers (the draft's
+    rookies are not free agents) and the draft goes on from the pick on the clock: a pick the user traded away is
+    made by its new owner, and CPUs pick on up to the user's next turn (`_cpus_pick`)."""
+    if replay_trades.offseason(state, settings):
+        return _cpus_pick(state, settings, data, seed)
+    return replay_waiver_ai.cpu_cover(state, settings, know, [cpu])

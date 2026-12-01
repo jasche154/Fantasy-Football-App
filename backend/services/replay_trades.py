@@ -32,7 +32,8 @@ Dynasty leagues trade rookie draft picks too (replay_picks: negative ids in `giv
 it owns in the tradeable window; a pick is value on the side that gets it (`replay_picks.value`, priced by its Mind)
 and nothing else: no roster spot, lineup, position, premium or re-trade lock. A done deal moves its ownership and
 expires every other pending offer naming it. Everything below that walks players takes the ids apart first
-(`replay_picks.split`).
+(`replay_picks.split`). During a dynasty league's rookie draft (`offseason`) the user may trade too, at week 0 of
+the new season: nobody is cut and no free agent covers (rosters may run over the limit until the cut-down).
 """
 import logging
 from collections.abc import Sequence
@@ -121,10 +122,23 @@ def _chart(know: Knowledge, player_ids: Sequence[int], just_added: frozenset[int
     return sum(tv.chart(know, pid, just_added) for pid in player_ids)
 
 
+def offseason(state: State, settings: Settings) -> bool:
+    """A dynasty league's rookie draft is running: the user may trade with the CPUs (players and picks, the draft's
+    unused ones too); nobody is cut and no free agent covers, as the cut-down after the draft brings every roster to
+    the limit and the season's first week fills the lineups."""
+    return rs.rookie_draft(state) and replay_picks.enabled(settings)
+
+
+def open_now(state: State, settings: Settings) -> bool:
+    """Can the user trade now (Summary.trades_open)? In the season through the deadline, and during a rookie draft."""
+    return (state.phase in TRADE_PHASES or offseason(state, settings)) and rs.trades_open(state, settings)
+
+
 def trading(state: State, settings: Settings) -> None:
     """ValueError unless trades are open now (checked before anything else, so the deadline is the reason given)."""
-    if state.phase not in TRADE_PHASES:
-        raise ValueError("Trades are open from the end of the draft to the end of the season.")
+    if state.phase not in TRADE_PHASES and not offseason(state, settings):
+        raise ValueError("Trades are open from the end of the draft to the end of the season"
+                         + (", and during the rookie draft." if replay_picks.enabled(settings) else "."))
     if not rs.trades_open(state, settings):
         raise ValueError(f"The trade deadline has passed: no trades after week {settings.trade_deadline_week}.")
 
@@ -193,14 +207,19 @@ def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: 
     (sends, picks_out), (receives, picks_in) = replay_picks.split(sends), replay_picks.split(receives)
     values_out, values_in = _pick_values(state, settings, know, picks_out), _pick_values(state, settings, know, picks_in)
     after, ir = _landing(team, other, sends, receives, settings.ir_slots, settings.taxi)
-    if team.is_user:
-        cut = _user_drops(team, settings, after, drops)
-    elif drops:
+    free = offseason(state, settings)
+    if not team.is_user and drops:
         raise ValueError("A CPU team chooses its own drops.")
+    if free and drops:
+        raise ValueError("Nobody is dropped in a trade during the rookie draft: the cut-down after it does that.")
+    if free:
+        cut = ()
+    elif team.is_user:
+        cut = _user_drops(team, settings, after, drops)
     else:
         cut = _cpu_drops(settings, know, after, ir, rs.counted(team))
     roster = tuple(pid for pid in after if pid not in (cut or ()))
-    filled = cover(know, settings, roster, pool, used, team)
+    filled = () if free else cover(know, settings, roster, pool, used, team)
     gain = round(_season(settings, know, (*roster, *(filled or ()), *ir))
                  - _season(settings, know, rs.counted(team)), 2)
     taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
@@ -253,7 +272,7 @@ def _suggestion(state: State, settings: Settings, know: Knowledge, mine: _Side, 
     def worth(receives: tuple[int, ...]) -> float:  # what they count receiving these for, net of cuts, spots freed
         after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.ir_slots,
                              settings.taxi)                     # as _side lands it
-        drops = _cpu_drops(settings, know, after, ir, rs.counted(theirs.team)) or ()
+        drops = () if offseason(state, settings) else _cpu_drops(settings, know, after, ir, rs.counted(theirs.team)) or ()
         kept = [worth_of(pid) for pid in receives if pid not in drops]
         return (tv.depth_counted([*kept, *theirs.picks_in], sent_charts)
                 + tv.SPOT_VALUE * max(0, len(theirs.sends) - len(kept))

@@ -78,10 +78,16 @@ def rebuilding(state: State, settings: Settings, team_id: int) -> bool:
 
 
 def _in_race(state: State) -> bool:
+    """During a rookie draft (week 0, no games yet) the race is last season's: on when there was one."""
+    if rs.rookie_draft(state):
+        return bool(state.history)
     return sum(not result.playoff for result in state.results) >= CONTEND_FROM - 1
 
 
 def _in_spot(state: State, settings: Settings, team_id: int) -> bool:
+    """Holds a playoff spot now; during a rookie draft, finished last season in one."""
+    if rs.rookie_draft(state):
+        return any(row.team_id == team_id and row.place <= settings.playoff_teams for row in state.history[-1].standings)
     return any(row["team_id"] == team_id and row["rank"] <= settings.playoff_teams for row in rs.standings(state))
 
 

@@ -63,6 +63,7 @@ PLACEHOLDERS = MappingProxyType({
     "decline_attached": ("me", "you", "player"), "decline_need": ("me", "you", "position"),
     "decline_value": ("me", "you", "player"), "decline_close": ("me", "you", "player"),
     "decline_rule_traded": ("me", "you", "player"), "decline_rule_cap": ("me", "you"), "decline_rule_ir": ("me", "you"),
+    "decline_rule_taxi": ("me", "you"),
     "decline_rule_lineup": ("me", "you", "position"),
 })
 KINDS = tuple(PLACEHOLDERS)

@@ -92,7 +92,8 @@ def place(state: State, settings: Settings, know: Knowledge, team_id: int, playe
 
 def activate(state: State, settings: Settings, know: Knowledge, team_id: int, player_id: int,
              drop: int | None = None) -> State:
-    """Bring a player up from the taxi squad: into an open roster spot, or dropping `drop`."""
+    """Bring a player up from the taxi squad: into an open roster spot, or dropping `drop` (in the cut-down, with
+    or without one: the roster is over the limit until the cut-down ends)."""
     _check(state, settings)
     team = rs.team(state, team_id)
     name = _name(know, player_id)
@@ -100,7 +101,8 @@ def activate(state: State, settings: Settings, know: Knowledge, team_id: int, pl
         raise ValueError(f"{name} is not on {team.name}'s taxi squad.")
     if drop is not None and drop not in team.roster:
         raise ValueError(f"{team.name} can't drop {_name(know, drop)}: he isn't on the active roster.")
-    if len(team.roster) - (drop is not None) >= settings.roster_size:
+    # the cut-down (after a rookie draft) is over the limit already: an activation adds one to the players to cut
+    if state.phase != "cutdown" and len(team.roster) - (drop is not None) >= settings.roster_size:
         raise ValueError(f"The roster is full ({settings.roster_size} players): pick a player to drop to activate {name}.")
     if drop is not None:
         state = rs.release(state, settings, team_id, drop, log=False)     # one event for the move, below

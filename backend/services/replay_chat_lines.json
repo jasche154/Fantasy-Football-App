@@ -3229,6 +3229,85 @@
    "League rule: IR first. Great."
   ]
  },
+ "decline_rule_taxi": {
+  "balanced": [
+   "{you}, I have to sort out my taxi squad before I can trade.",
+   "One of my taxi guys has outgrown the squad. I need to fix that first.",
+   "Can't trade until I move a veteran off my taxi squad.",
+   "League rule: my taxi squad has to be legal first.",
+   "Let me clear up my taxi squad, then ask again."
+  ],
+  "panicky": [
+   "{you}, my taxi squad is a mess and the league won't let me trade!",
+   "I forgot to call up a taxi guy and now everything is frozen!",
+   "Can't trade yet! My taxi squad needs fixing.",
+   "Taxi squad first, trades later. The rules say so.",
+   "My taxi situation is blocking everything. Sorry!"
+  ],
+  "shark": [
+   "{you}, taxi squad to clean up first. Then we deal.",
+   "A veteran is sitting on my taxi squad. Fixing it, then we talk.",
+   "Can't trade until my taxi squad is legal. Rules.",
+   "Taxi first. Come back once it's sorted.",
+   "League says fix the taxi squad before any deal."
+  ],
+  "steady": [
+   "{you}, I need to sort my taxi squad before trading.",
+   "My taxi squad comes first.",
+   "Can't trade until my taxi squad is in order.",
+   "Taxi squad first, then we can talk.",
+   "League rule: my taxi squad has to be fixed first."
+  ],
+  "gambler": [
+   "{you}, gotta call up my taxi guy before I can play!",
+   "Taxi squad first! Then let's deal!",
+   "My taxi squad is blocking me! Hold on!",
+   "Can't trade until my taxi squad's sorted!",
+   "League rule! Taxi first, fun later!"
+  ],
+  "fan": [
+   "{you}, I have to fix my taxi squad first.",
+   "My taxi squad needs sorting before any trade.",
+   "Can't trade until my taxi squad is cleared up.",
+   "Taxi squad first, friend. Then we'll talk.",
+   "League rule: taxi squad before trades."
+  ],
+  "stasher": [
+   "{you}, even my taxi squad needs sorting first. Ironic, I know.",
+   "One of my stashed kids grew up. I have to call him up first.",
+   "Taxi squad first. Then we'll talk about your guys.",
+   "Can't trade until my taxi squad is in order.",
+   "My stash is over its limit on veterans. Give me a minute."
+  ],
+  "haggler": [
+   "{you}, my taxi squad has to be legal before we haggle.",
+   "Taxi squad first, then we talk price.",
+   "Can't make a deal until my taxi guy is called up.",
+   "Rules say I fix my taxi squad before any bargaining.",
+   "Hold that thought: taxi squad first."
+  ],
+  "contender": [
+   "{you}, I'm sorting my taxi squad before any deal.",
+   "My taxi squad has a veteran on it. Fixing that first.",
+   "Can't trade until my taxi squad is legal.",
+   "Taxi squad first, then let's talk about winning now.",
+   "League rule: taxi squad before trades."
+  ],
+  "dealer": [
+   "{you}, believe me, I want to deal. My taxi squad says not yet.",
+   "Taxi squad first, then I'm all yours.",
+   "Can't trade until I call up a taxi guy. Painful.",
+   "League rule: my taxi squad has to be legal before I deal.",
+   "Give me a minute to sort my taxi squad, then let's trade."
+  ],
+  "tilted": [
+   "{you}, of course my taxi squad is a mess too.",
+   "Taxi squad first. Nothing goes my way.",
+   "Can't even trade until my taxi squad is fixed. Figures.",
+   "League rule: taxi squad first. Great.",
+   "My taxi squad is blocking me now. Naturally."
+  ]
+ },
  "decline_rule_lineup": {
   "balanced": [
    "{you}, that would leave you with nobody at {position}. Fix that first.",

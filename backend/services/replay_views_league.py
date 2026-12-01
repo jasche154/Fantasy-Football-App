@@ -178,7 +178,7 @@ def trades(game: Game) -> dict:
     state, settings = game.state, game.settings
     pending = replay_trades.offers_for_user(state)
     waiting = {offer.id for offer in pending}
-    return {"open": state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, settings),
+    return {"open": replay_trades.open_now(state, settings),
             "deadline_week": settings.trade_deadline_week, "max_players": replay_trades.MAX_PLAYERS_PER_SIDE,
             "offers": [{**offer_row(game, offer), **_preview(game, offer)} for offer in pending],
             "results": [offer_row(game, offer) for offer in reversed(state.offers) if offer.id not in waiting],
@@ -189,7 +189,7 @@ def trades(game: Game) -> dict:
 def _shops(game: Game) -> list[dict]:
     """Players CPUs are shopping to the user now, with the message each sent (never the discount)."""
     state = game.state
-    if not (state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, game.settings)):
+    if not replay_trades.open_now(state, game.settings):
         return []
     rows = []
     for team in (t for t in state.teams if not t.is_user):

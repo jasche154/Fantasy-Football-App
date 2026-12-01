@@ -153,7 +153,9 @@ GET  .../draft?position=&search=&sort=&direction=&limit=&offset=
       projection); players without that number come last either way. round: the round pre_rank implies,
       ceil(pre_rank / teams), or null. projection: raw preseason points a game. buzz: as in PlayerRow, at the draft.
       + {phase, on_the_clock, is_user_turn, round, overall, rounds, total_picks, order: TeamRef[], picks: [{overall, round, team: TeamRef, player: PlayerRef}],
-      roster: {position: PlayerRef[]}}     round / overall: the pick now on the clock, null when done
+      roster: {position: PlayerRef[]},     round / overall: the pick now on the clock, null when done
+      slots: [{overall, round, team: TeamRef, original_team: TeamRef}]}   a rookie draft's every pick, `team` its
+      owner now (traded picks move, replay_picks); [] in any other draft
 GET  .../team?team_id=&week=      Team {team: TeamRef, week, played, manual_lineup, projected_total, actual_total,
                                         record: Record, results: [PlayerRow + {slot, starting}],
                                         bench_total, bench_recorded,
@@ -573,7 +575,7 @@ def summary(game: Game) -> dict:
         "ir_blocked": refs(game, replay_ir.ineligible(state, game.know, game.user.id)),
         "taxi_blocked": refs(game, replay_taxi.ineligible(state, game.know, game.user.id)),
         "has_injuries": game.has_injuries,
-        "trades_open": state.phase in replay_trades.TRADE_PHASES and rs.trades_open(state, settings),
+        "trades_open": replay_trades.open_now(state, settings),
         "rank_source": game.know.rank_source,
         "kind": league_kind(sim_from), "sim_from": sim_from, "refresh": replay_refresh.status(settings, state, last),
         "start_week": settings.start_week, "chat": len(replay_chat.chat_for(state)),
@@ -650,4 +652,7 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
                    "player": player_ref(know.by_id[pick.player_id])} for pick in state.picks],
         "roster": {pos: [player_ref(know.by_id[pid]) for pid in mine if know.by_id[pid].position == pos]
                    for pos in ALL_POSITIONS},
+        "slots": [{"overall": n, "round": round_, "team": teams[replay_draft.slot(state, n)[1]],
+                   "original_team": teams[original]}
+                  for n, (round_, original) in enumerate(state.slots, start=1)] if rookie else [],
     }

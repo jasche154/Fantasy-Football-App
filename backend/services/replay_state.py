@@ -473,6 +473,11 @@ def add_event(state: State, kind: str, team_id: int | None, text: str, player_id
     return replace(state, events=(*state.events, event), next_id=state.next_id + 1)
 
 
+def rookie_draft(state: State) -> bool:
+    """Is a dynasty league's rookie draft running (the offseason's trade window: replay_trades.TRADE_PHASES)?"""
+    return state.phase == "draft" and state.draft_kind == "rookie"
+
+
 def trades_open(state: State, settings: Settings) -> bool:
     """Can trades be made now? Through the deadline week, plus the waiver phase right after its games
     (week = deadline + 1, phase "waivers"); with no waivers it closes once the deadline week is played."""

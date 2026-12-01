@@ -14,7 +14,8 @@ was offered, decline_value (a lowball) when further apart, naming the best playe
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
-from services import replay_fans, replay_ir, replay_slots, replay_state as rs, replay_styles, replay_trade_value as tv
+from services import replay_fans, replay_ir, replay_slots, replay_state as rs, replay_styles, replay_taxi
+from services import replay_trade_value as tv
 from services import replay_values as rv
 from services.replay_state import Settings, State, Team
 from services.replay_trade_rosters import positions
@@ -23,7 +24,7 @@ from services.replay_values import Knowledge
 VALUE_REASON = "Value is too far apart"     # a value decline starts so ...
 LINEUP_REASON = "It would weaken their starting lineup"    # ... or so, when the lineup loss sank it
 VALUE_REASONS = (VALUE_REASON, LINEUP_REASON)               # a counter-offer answers only these
-RULE_KINDS = ("decline_rule_traded", "decline_rule_cap", "decline_rule_ir", "decline_rule_lineup")
+RULE_KINDS = ("decline_rule_traded", "decline_rule_cap", "decline_rule_taxi", "decline_rule_ir", "decline_rule_lineup")
 DECLINE_KINDS = (*RULE_KINDS, "decline_rival", "decline_room", "decline_attached", "decline_need", "decline_close",
                  "decline_value")                     # first wins
 CLOSE_SHARE = 0.15          # a value decline this close (missing at most 15% of what he was offered) says so
@@ -179,6 +180,8 @@ def rule_decline(state: State, settings: Settings, know: Knowledge, receiver: Te
         return "decline_rule_traded", locked[0], None
     if not receiver.is_user and rs.trades_this_week(state, receiver.id) >= rs.MAX_TRADES_PER_WEEK:
         return "decline_rule_cap", None, None
+    if not receiver.is_user and replay_taxi.blocked_reason(state, know, receiver.id):
+        return "decline_rule_taxi", None, None
     if not receiver.is_user and replay_ir.blocked_reason(state, know, receiver.id):
         return "decline_rule_ir", None, None
     if mine.cover is None:
