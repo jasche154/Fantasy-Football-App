@@ -124,6 +124,12 @@ class SeasonData:
     experience: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
     # player -> his age in whole years on September 1 of this season (a preseason fact); a player it lacks: unknown
     age: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
+    # player in his first two seasons -> (his place on his rookie season's rookie-draft list, his NFL games before
+    # this season): the draft capital a dynasty league's value floor reads (replay_dynasty_value)
+    rookie_pick: Mapping[int, tuple[float, int]] = field(default_factory=lambda: MappingProxyType({}))
+    # the season as a dynasty league prices it (replay_dynasty.view sets it; never stored): the chart pays for age
+    # and draft capital (replay_dynasty_value)
+    dynasty: bool = False
 
     def as_of(self, week: int) -> "SeasonData":
         """A copy holding only what was known before `week` was played (0 = draft time); cached.
@@ -445,6 +451,7 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                 if row.player_id in players}
     expert_ranks, expert_age = _expert_ranks(session, season, schedule, players, weeks)
     dynasty_adp, rookie_adp = replay_dynasty_lists.lists(session, season, players)
+    experience = replay_dynasty_lists.experience(session, season, players)
     unplaced = sum(1 for key in actual if key not in teams)
     if unplaced > len(actual) * 0.05:
         log.warning("Replay %s: %d of %d games have no team (schedule and stats team codes may differ)",
@@ -459,7 +466,9 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                       scoring_adp=MappingProxyType(replay_adp_format.scoring_list(
                           session, season, scoring, rules, players, adp_format)),
                       dynasty_adp=MappingProxyType(dynasty_adp), rookie_adp=MappingProxyType(rookie_adp),
-                      experience=MappingProxyType(replay_dynasty_lists.experience(session, season, players)),
+                      experience=MappingProxyType(experience),
+                      age=MappingProxyType(replay_dynasty_lists.ages(session, season, players)),
+                      rookie_pick=MappingProxyType(replay_dynasty_lists.rookie_picks(session, season, experience)),
                       defense_prior=MappingProxyType(replay_defense.load_prior(session, season, rescored))))
 
 

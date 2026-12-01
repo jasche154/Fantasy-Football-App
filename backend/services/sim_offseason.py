@@ -3,7 +3,7 @@
 backend/sim_data/offseason_<season>.json holds the incoming rookies (name, position, mock landing team, projected
 overall pick, college, optional `lock`; from current mock drafts: each league's seeded draft places the unlocked
 ones, services/sim_rookie_draft.py; optional `hype` from 1 to MAX_HYPE for a prospect the market and the coaches
-rate beyond his pick, sim_next_year) and a short list of moves (retirements: team null, and big
+rate beyond his pick, sim_next_year; optional `age` on September 1, for dynasty values) and a short list of moves (retirements: team null, and big
 free agents with their most reported destination). Everyone else stays on his current team. `load` validates
 the file and raises ValueError naming the bad entry; a season with no file has no rookies and no moves.
 `match` finds each move's player in a pool by the name key the replay imports already match on
@@ -22,6 +22,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "sim_data"
 POSITIONS = ("QB", "RB", "WR", "TE", "K")
 MAX_PICK = 262                          # 7 rounds of 32 plus the most compensatory picks a draft has had
 MAX_HYPE = 3.0
+MIN_AGE, MAX_AGE = 19, 30               # a rookie's optional age: the range only catches a typo
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,8 @@ class Rookie:
     college: str
     hype: float = 1.0                   # optional: above 1 for a prospect hyped beyond his pick (sim_next_year)
     lock: bool = False                  # True: he goes to `team` at `pick` in every league (sim_rookie_draft)
+    age: int | None = None              # optional: his age on September 1 of the season (dynasty values); else the
+                                        # usual rookie age at his position (replay_dynasty_lists.ROOKIE_AGE)
 
 
 @dataclass(frozen=True)
@@ -80,8 +83,11 @@ def _rookie(row: Mapping, where: str) -> Rookie:
     lock = row.get("lock", False)
     if not isinstance(lock, bool):
         raise ValueError(f"{where} ({name}): lock {lock!r} must be true or false.")
+    age = row.get("age")
+    if age is not None and (isinstance(age, bool) or not isinstance(age, int) or not MIN_AGE <= age <= MAX_AGE):
+        raise ValueError(f"{where} ({name}): age {age!r} must be a whole number from {MIN_AGE} to {MAX_AGE}.")
     return Rookie(name, position, _team(row.get("team"), f"{where} ({name})"), pick, _text(row, "college", where),
-                  hype=float(hype), lock=lock)
+                  hype=float(hype), lock=lock, age=age)
 
 
 def _move(row: Mapping, where: str) -> Move:

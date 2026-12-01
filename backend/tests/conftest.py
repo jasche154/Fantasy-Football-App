@@ -190,15 +190,18 @@ def own_cpu() -> None:
 
 
 @pytest.fixture(autouse=True)
-def isolated_state(monkeypatch):
+def isolated_state(monkeypatch, tmp_path):
     """Fresh settings (no secrets) and an empty value cache for every test."""
     for name in SECRET_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     _clear_caches()
-    from services import agent
+    from services import agent, replay_birth_dates
 
     monkeypatch.setattr(agent, "_sleep", lambda _seconds: None)     # rate-limit waits are instant in tests
+    # Replay ages: no nflverse download, and no developer's own birth-dates cache (a prepare writes an empty one here)
+    monkeypatch.setattr(replay_birth_dates, "BIRTHS_CACHE", tmp_path / "birth_dates.json")
+    monkeypatch.setattr(replay_birth_dates, "_download", lambda: {})
     yield
     get_settings.cache_clear()
     _clear_caches()
