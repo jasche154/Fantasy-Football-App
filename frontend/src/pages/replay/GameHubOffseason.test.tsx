@@ -6,7 +6,7 @@ import { json, mockFetch, type MockRoute } from '../../test/mockFetch';
 import { META_ROUTE, renderWithProviders } from '../../test/render';
 import { actionResult, GAME_ID, nextAction, record, summary, teamRef } from './fixtures';
 import { GameHub } from './GameHub';
-import type { ReplayViewProps } from './shared';
+import type { ReplayView, ReplayViewProps } from './shared';
 
 // The screens are other files' business: each is a probe naming itself.
 const { probe } = vi.hoisted(() => ({ probe: (name: string) => () => `${name} screen` }));
@@ -29,9 +29,9 @@ function finished(overrides: Partial<ReplaySummary> = {}): ReplaySummary {
     next_season: { season: 2024, available: true, reason: null }, ...overrides });
 }
 
-function renderHub(game: ReplaySummary, routes: MockRoute[] = []) {
+function renderHub(game: ReplaySummary, routes: MockRoute[] = [], view: ReplayView = 'team') {
   const api = mockFetch([META_ROUTE, ...routes, { path: GAME_PATH, reply: json(game) }]);
-  renderWithProviders(<GameHub gameId={GAME_ID} view="team" />, { hash: `#/play?game=${GAME_ID}` });
+  renderWithProviders(<GameHub gameId={GAME_ID} view={view} />, { hash: `#/play?game=${GAME_ID}&view=${view}` });
   return { api, user: userEvent.setup() };
 }
 
@@ -51,6 +51,34 @@ describe('GameHub between seasons', () => {
     expect(await screen.findByText('draft screen')).toBeInTheDocument();
     expect(api.callsTo(NEXT_PATH, 'POST')).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Draft' })).toHaveFocus();
+    expect(screen.queryByRole('navigation', { name: 'League sections' })).not.toBeInTheDocument();
+  });
+
+  const rookieDraft = (overrides: Partial<ReplaySummary> = {}) => summary({ season: 2024, phase: 'draft', week: 0,
+    settings: DYNASTY, matchup: null, seasons_played: 1, next_action: nextAction('pick'), trades_open: true,
+    draft: { kind: 'rookie', rounds: 4, linear: true }, ...overrides });
+
+  it('reaches the Trades screen from the rookie draft room and comes back', async () => {
+    renderHub(rookieDraft({ pending: { claims: 0, offers: 1 } }));
+    expect(await screen.findByText('draft screen')).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Rookie draft' });
+    expect(within(nav).getByRole('link', { name: 'Draft room' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: /^Trades1 ?offers to answer$/ })).toHaveAttribute('href', `#/play?game=${GAME_ID}&view=trades`);
+    expect(screen.queryByRole('navigation', { name: 'League sections' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Trades screen during a rookie draft when the URL asks for it', async () => {
+    renderHub(rookieDraft(), [], 'trades');
+    expect(await screen.findByText('trades screen')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Trades' })).toBeInTheDocument();
+    const back = within(screen.getByRole('navigation', { name: 'Rookie draft' })).getByRole('link', { name: 'Draft room' });
+    expect(back).toHaveAttribute('href', `#/play?game=${GAME_ID}&view=team`);
+    expect(back).not.toHaveAttribute('aria-current');
+  });
+
+  it('keeps a startup or keeper draft as it was: the draft room alone, whatever the URL', async () => {
+    renderHub(rookieDraft({ trades_open: false, draft: { kind: 'keeper', rounds: 15, linear: false } }), [], 'trades');
+    expect(await screen.findByText('draft screen')).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
   });
 

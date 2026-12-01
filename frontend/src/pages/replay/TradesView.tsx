@@ -162,7 +162,7 @@ export function TradesView({ game, version, act, isBusy, openPlayer }: ReplayVie
               actions={actions} openPlayer={openPlayer} onCounter={startCounter} isCountering={countering !== null} />
             {trades.open && (
               <Card title={<span ref={builderTitleRef} tabIndex={-1}>{countering ? `Counter ${countering.from_team.name}'s offer` : 'Propose a trade'}</span>}
-                eyebrow={`Open through week ${trades.deadline_week}'s waivers`}>
+                eyebrow={game.phase === 'draft' ? 'Open during the rookie draft' : `Open through week ${trades.deadline_week}'s waivers`}>
                 <TradeBuilder key={builderKey} game={game} version={loadedVersion} roster={mine.results} ir={mine.ir}
                   maxPlayers={trades.max_players} picks={trades.picks ?? []} counterTo={countering} onCounterDone={() => setCounteringId(null)}
                   initialPartner={shopPick?.partner ?? parsePositiveInt(query.with)}

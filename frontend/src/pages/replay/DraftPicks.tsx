@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ReplayDraft, ReplayDraftPick, ReplayPosition, ReplaySettings } from '../../api/types';
+import type { ReplayDraft, ReplayDraftPick, ReplayDraftSlot, ReplayPosition, ReplaySettings } from '../../api/types';
 import { Card } from '../../components/Card';
 import { ReplayPlayerCell, ReplayPositionChip } from './shared';
 import { slotLabel, STARTING_SLOTS } from './teamLineup';
@@ -75,9 +75,27 @@ function PickLog({ draft, openPlayer }: DraftPicksProps) {
   );
 }
 
-/** Teams across (in first-round order), rounds down; each cell is that team's pick in that round. */
+/** "3.05" of a rookie draft's slot (the order is the same every round). */
+function draftSlotLabel(slot: ReplayDraftSlot, teams: number): string {
+  return `${slot.round}.${String(slot.overall - (slot.round - 1) * teams).padStart(2, '0')}`;
+}
+
+/** A rookie draft: the user's picks still to make, a traded one with the team it came from. */
+export function UpcomingPicks({ draft }: { draft: ReplayDraft }) {
+  const made = draft.picks.length;
+  const mine = (draft.slots ?? []).filter((slot) => slot.overall > made && slot.team.is_user);
+  if (!draft.slots?.length) return null;
+  const text = mine.map((slot) => `${draftSlotLabel(slot, draft.order.length)}${slot.original_team.is_user ? '' : ` (via ${slot.original_team.name})`}`);
+  return <p className="hint">{mine.length > 0 ? `Your picks: ${text.join(', ')}.` : 'You have no picks left in this draft.'}</p>;
+}
+
+/** Teams across (in first-round order), rounds down; each cell is the pick of that team's place in that round (in a
+ * rookie draft whoever owns it now makes it). */
 function PickGrid({ draft, openPlayer }: DraftPicksProps) {
-  const taken = new Map(draft.picks.map((pick) => [`${pick.round}:${pick.team.team_id}`, pick]));
+  const original = new Map((draft.slots ?? []).map((slot) => [slot.overall, slot.original_team.team_id]));
+  const column = (overall: number, teamId: number) => original.get(overall) ?? teamId;
+  const taken = new Map(draft.picks.map((pick) => [`${pick.round}:${column(pick.overall, pick.team.team_id)}`, pick]));
+  const clockColumn = draft.overall !== null ? column(draft.overall, draft.on_the_clock ?? 0) : null;
   const rounds = Array.from({ length: draft.rounds }, (_, index) => index + 1);
   return (
     <div className="table-wrap replay-draft__scroll">
@@ -99,13 +117,16 @@ function PickGrid({ draft, openPlayer }: DraftPicksProps) {
               <th scope="row" className="num">{round}</th>
               {draft.order.map((team) => {
                 const pick = taken.get(`${round}:${team.team_id}`);
-                const isNext = round === draft.round && team.team_id === draft.on_the_clock;
+                const isNext = round === draft.round && team.team_id === clockColumn;
                 return (
                   <td key={team.team_id} className={team.is_user ? 'replay-draft__mine' : undefined}>
                     {pick && (
                       <>
                         <button type="button" className="replay-player__name" onClick={() => openPlayer(pick.player.id)}>{pick.player.name}</button>
-                        <span className="replay-draft__cell-meta">{pickLabel(pick, draft.order.length)} · {pick.player.position}</span>
+                        <span className="replay-draft__cell-meta">
+                          {pickLabel(pick, draft.order.length)} · {pick.player.position}
+                          {pick.team.team_id !== team.team_id && ` · by ${pick.team.name}`}
+                        </span>
                       </>
                     )}
                     {!pick && isNext && <span className="status-badge status-badge--ok">On the clock</span>}

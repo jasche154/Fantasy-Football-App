@@ -585,6 +585,15 @@ export interface ReplayDraftPick {
   player: ReplayPlayerRef;
 }
 
+/** One pick of a rookie draft: `team` makes it (its owner now: picks can be traded during the draft), `original_team`
+ * is the team whose place in the order it is. */
+export interface ReplayDraftSlot {
+  overall: number;
+  round: number;
+  team: ReplayTeamRef;
+  original_team: ReplayTeamRef;
+}
+
 /** Undrafted players in draft order (empty after the draft) plus the room's state. */
 export interface ReplayDraft extends ReplayPage<ReplayDraftRow> {
   phase: ReplayPhase;
@@ -599,6 +608,8 @@ export interface ReplayDraft extends ReplayPage<ReplayDraftRow> {
   picks: ReplayDraftPick[];
   /** The user's picks by position. */
   roster: Record<ReplayPosition, ReplayPlayerRef[]>;
+  /** A rookie draft's every pick with its owner now; [] in any other draft (absent in old fixtures). */
+  slots?: ReplayDraftSlot[];
 }
 
 export type ReplayDraftSort = 'rank' | 'adp' | 'projection';

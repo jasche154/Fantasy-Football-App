@@ -185,7 +185,9 @@ export function TradeBuilder({ game, version, roster, ir, maxPlayers, picks, cou
   const isIn = (rows: readonly PickerRow[]) => (id: number) => rows.some((row) => row.player.id === id);
   const freeIr = game.settings.ir_slots - ir.filter((row) => !giveIds.includes(row.player.id)).length;
   const toIr = Math.min(Math.max(freeIr, 0), getIds.filter(isIn(theirRows.filter((row) => row.slot === 'IR'))).length);
-  const over = overLimit(roster, giveIds.filter(isIn(roster)).length, getIds.length - toIr, game.settings.roster_size);
+  // A rookie draft's trades cut nobody: the cut-down after the draft brings the roster to the limit.
+  const over = game.phase === 'draft' ? 0
+    : overLimit(roster, giveIds.filter(isIn(roster)).length, getIds.length - toIr, game.settings.roster_size);
   const spare = roster.filter((row) => !giveIds.includes(row.player.id));
   const drops = over > 0 ? picked.filter((id) => spare.some((row) => row.player.id === id)) : [];
   const giving = giveIds.length + givePickIds.length;

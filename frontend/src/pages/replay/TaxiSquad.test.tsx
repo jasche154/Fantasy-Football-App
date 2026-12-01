@@ -107,6 +107,34 @@ describe('TeamView taxi squad', () => {
     expect(screen.queryByRole('button', { name: /^Activate|^Taxi/ })).not.toBeInTheDocument();
   });
 
+  describe('in the cut-down after a rookie draft', () => {
+    // over the limit: 11 spots for a longer roster (the server counts the active roster only)
+    const cutdown = summary({ ...DYNASTY, phase: 'cutdown', settings: { ...DYNASTY.settings, roster_size: 11 } });
+
+    it('moves a rookie to the taxi squad as a cut', async () => {
+      const { api, user } = renderTeam(team({ taxi: [], taxi_eligible: [COOK.id] }), { game: cutdown },
+        [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
+      await table();
+      await user.click(screen.getByRole('button', { name: 'Taxi James Cook: move to the taxi squad' }));
+      expect(api.callsTo(PLACE_PATH, 'POST')[0].body).toEqual({ player_id: COOK.id, week: 5 });
+      await expectStatus('Moved James Cook to the taxi squad.');
+    });
+
+    it('activates without asking for a drop: the roster is over the limit until the cut-down ends', async () => {
+      const { api, user } = renderTeam(team({ taxi: [taxiRow()] }), { game: cutdown },
+        [{ method: 'POST', path: ACTIVATE_PATH, reply: json(actionResult()) }]);
+      await table();
+      await user.click(screen.getByRole('button', { name: 'Activate Raheem Mostert' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(api.callsTo(ACTIVATE_PATH, 'POST')[0].body).toEqual({ player_id: MOSTERT.id, week: 5 });
+      await expectStatus('Activated Raheem Mostert.');
+    });
+
+    it('says a stale taxi player blocks trades in the cut-down too', () => {
+      expect(taxiBlockedText(summary({ ...cutdown, taxi_blocked: [MOSTERT] }))).toMatch(/^Activate Raheem Mostert from the taxi squad/);
+    });
+  });
+
   it('warns while a taxi player is past his second season', async () => {
     renderTeam(team({ taxi: [taxiRow()] }), { game: summary({ ...DYNASTY, taxi_blocked: [MOSTERT] }) });
     await table();

@@ -82,7 +82,7 @@ export function TaxiRows({ rows, spots, renderCells, renderDrop, hasActions, tax
 /** The user's taxi players past their second season block adds, claims and trades; null when nothing is blocked. */
 export function taxiBlockedText(game: ReplaySummary): string | null {
   const blocked = game.taxi_blocked ?? [];
-  if (blocked.length === 0 || !EDIT_PHASES.includes(game.phase)) return null;
+  if (blocked.length === 0 || !(EDIT_PHASES.includes(game.phase) || game.phase === 'cutdown')) return null;
   const many = blocked.length > 1;
   return `Activate ${blocked.map((player) => player.name).join(' and ')} from the taxi squad to add, claim or trade: `
     + (many ? 'they are no longer rookies or second-year players (or drop them).'
@@ -119,7 +119,8 @@ export function useTaxiMoves({ game, team, moves, send, onDone, isDisabled, canE
   };
 
   const activate = async (player: ReplayPlayerRef) => {
-    if (team.results.length >= game.settings.roster_size) return setActivating(player);
+    // In the cut-down the roster is over the limit anyway: an activation adds one to the players to cut, no drop.
+    if (game.phase !== 'cutdown' && team.results.length >= game.settings.roster_size) return setActivating(player);
     if (await send(`promote:${player.id}`, () => replayTaxiActivate(game.id, player.id, { week: game.week }))) onDone(`Activated ${player.name}.`);
   };
 
