@@ -539,14 +539,15 @@ def _projection_rows(data: SeasonData) -> list[dict]:
     return rows
 
 
-def seed_db(session: Session, data: SeasonData, scores: bool = False) -> None:
-    """Write the season into the real tables (players keep their fake ids) and commit.
+def seed_db(session: Session, data: SeasonData, scores: bool = False, players: bool = True) -> None:
+    """Write the season into the real tables (players keep their fake ids) and commit. `players` False: the player
+    rows are already there (a second season of the same league: every season shares the ids).
 
     Afterwards `replay_pool.load_season_data(session, data.season, data.scoring)` returns the same pool,
     points, usage, projections, injury tags, expert ranks, returns, teams and schedule, and with `scores` the
     final scores (off by default: the live-season tests decide which weeks are final by writing scores). K and DST points must be whole numbers (DST -4
     or more)."""
-    tables = {Player: _player_rows(data), NflGame: _game_rows(data, scores), **_result_rows(data),
+    tables = {Player: _player_rows(data) if players else [], NflGame: _game_rows(data, scores), **_result_rows(data),
               ReplayAdp: [{"season": data.season, "player_id": pid, "adp": p.adp, "stdev": p.adp_stdev,
                            "source": "ffc", "team": p.adp_team}
                           for pid, p in data.players.items() if p.adp is not None],
