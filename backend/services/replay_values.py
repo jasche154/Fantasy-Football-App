@@ -103,6 +103,7 @@ class Knowledge:
     through_week: int
     rank_source: str = "model"                       # "experts" | "model": what this week's chart leans on
     experience: Mapping[int, int] = field(default_factory=dict)   # SeasonData.experience (preseason): replay_taxi
+    age: Mapping[int, int] = field(default_factory=dict)          # SeasonData.age (preseason): dynasty values, rebuilds
 
 
 class ReplayProjector(lineup_gain.Projector):
@@ -185,7 +186,7 @@ def _knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: in
                      by_id=MappingProxyType({v.player_id: v for v in values}),
                      replacement=base.replacement, schedule=data.schedule, defense=NEUTRAL,
                      weeks_remaining=max(1, end_week - through), through_week=through, rank_source=base.source,
-                     experience=data.experience)
+                     experience=data.experience, age=data.age)
 
 
 def knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: int, seed: int = 0,

@@ -122,6 +122,8 @@ class SeasonData:
     rookie_adp: Mapping[int, float] = field(default_factory=lambda: MappingProxyType({}))    # that year's rookie-draft ADP
     # player -> NFL seasons before this one (0 = a rookie this season); a player it lacks is a veteran or unknown
     experience: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
+    # player -> his age in whole years on September 1 of this season (a preseason fact); a player it lacks: unknown
+    age: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))
 
     def as_of(self, week: int) -> "SeasonData":
         """A copy holding only what was known before `week` was played (0 = draft time); cached.
