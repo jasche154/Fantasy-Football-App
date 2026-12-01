@@ -12,6 +12,7 @@ import { TradeBuilder } from './TradeBuilder';
 import { TradeOffers } from './TradeOffers';
 import { DealNames, ManagerQuote, useTradeActions } from './TradeParts';
 import { ReplayIrBlockedNotice, type ReplayViewProps } from './shared';
+import { TaxiBlockedNotice } from './TaxiSquad';
 
 const STATUS: Readonly<Record<ReplayOffer['status'], { label: string; tone: string }>> = {
   accepted: { label: 'Accepted', tone: 'ok' },
@@ -145,6 +146,7 @@ export function TradesView({ game, version, act, isBusy, openPlayer }: ReplayVie
   return (
     <>
       <ReplayIrBlockedNotice game={game} />
+      <TaxiBlockedNotice game={game} />
       <p className="hint">{rulesText(game)}</p>
       {game.rank_source === 'model' && (
         <p className="hint">No expert ranks are loaded for this week: values come from the app's model ranks.</p>
@@ -163,7 +165,7 @@ export function TradesView({ game, version, act, isBusy, openPlayer }: ReplayVie
             {trades.open && (
               <Card title={<span ref={builderTitleRef} tabIndex={-1}>{countering ? `Counter ${countering.from_team.name}'s offer` : 'Propose a trade'}</span>}
                 eyebrow={game.phase === 'draft' ? 'Open during the rookie draft' : `Open through week ${trades.deadline_week}'s waivers`}>
-                <TradeBuilder key={builderKey} game={game} version={loadedVersion} roster={mine.results} ir={mine.ir}
+                <TradeBuilder key={builderKey} game={game} version={loadedVersion} roster={mine.results} ir={mine.ir} taxi={mine.taxi ?? []}
                   maxPlayers={trades.max_players} picks={trades.picks ?? []} counterTo={countering} onCounterDone={() => setCounteringId(null)}
                   initialPartner={shopPick?.partner ?? parsePositiveInt(query.with)}
                   initialWant={shopPick?.want ?? parsePositiveInt(query.want)}

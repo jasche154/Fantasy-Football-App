@@ -21,7 +21,7 @@ export function DraftNav({ game, view }: { game: ReplaySummary; view: ReplayView
   const offers = game.pending.offers;
   return (
     <nav className="game-nav" aria-label="Rookie draft">
-      <ul className="game-nav__list">
+      <ul className="game-nav__list game-nav__list--pair">
         <li>
           <a className="game-nav__tab" href={viewHash(game.id, 'team')} aria-current={isTrades ? undefined : 'page'}>
             <Icon name="team" /><span className="game-nav__label">Draft room</span>

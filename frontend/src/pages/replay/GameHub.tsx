@@ -128,6 +128,8 @@ export function GameHub({ gameId, view, matchupAt }: GameHubProps) {
       await act(() => startReplayNextSeason(game.id));
       return setIsAdvancing(false);
     }
+    // on the Trades screen of a rookie draft the pick is made in the draft room: go there
+    if (step === 'pick' && isDraftTrading(game) && view === 'trades') { window.location.hash = viewHash(game.id, 'team'); return undefined; }
     if (step !== 'wednesday' && step !== 'play') return viewRef.current?.focus();       // "pick", "keepers": go to that screen
     clearRefresh();
     setIsAdvancing(true);

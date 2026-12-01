@@ -32,7 +32,8 @@ function OfferCard({ game, version, offer, roster, isOpen, actions, openPlayer, 
   const sends = playerIds(offer.get);                      // the offer is written from the CPU's side
   const receives = playerIds(offer.give);
   // A verdict from the server means the deal fits the roster as it is: only an unpriced offer can need drops.
-  const over = offer.verdict ? 0 : overLimit(roster, sends.length, receives.length, game.settings.roster_size);
+  // (nor one answered during a rookie draft: nobody is dropped in a trade there, the cut-down follows)
+  const over = offer.verdict || game.phase === 'draft' ? 0 : overLimit(roster, sends.length, receives.length, game.settings.roster_size);
   const spare = roster.filter((row) => !sends.includes(row.player.id));
   const drops = over > 0 ? picked.filter((id) => spare.some((row) => row.player.id === id)) : [];
   const hasDrops = drops.length === Math.max(over, 0);

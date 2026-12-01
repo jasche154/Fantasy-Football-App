@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { counterReplayOffer, evaluateReplayTrade, getReplayTeam, proposeReplayTrade } from '../../api/replay';
-import type {
-  ReplayIrRow, ReplayOffer, ReplayPendingOffer, ReplayPickRef, ReplayRosterRow, ReplaySummary, ReplayTradeBody, ReplayVerdict,
-} from '../../api/types';
+import type { ReplayIrRow, ReplayOffer, ReplayPendingOffer, ReplayPickRef, ReplayRosterRow, ReplaySummary, ReplayTaxiRow, ReplayTradeBody, ReplayVerdict } from '../../api/types';
 import { AsyncView } from '../../components/AsyncView';
 import { Skeleton, TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
@@ -15,7 +13,7 @@ const EVALUATE_DELAY_MS = 300;
 const PROPOSE_KEY = 'propose';
 
 /** Both teams' IR players are listed and tradable. */
-type PickerRow = ReplayRosterRow | ReplayIrRow;
+type PickerRow = ReplayRosterRow | ReplayIrRow | ReplayTaxiRow;
 
 /** Why he can't be in a deal with the user (the rules in backend/services/replay_trades.py), or null. */
 function blockedReason(row: PickerRow): string | null {
@@ -139,6 +137,8 @@ interface TradeBuilderProps {
   roster: readonly ReplayRosterRow[];
   /** The user's IR players now. */
   ir: readonly ReplayIrRow[];
+  /** The user's taxi squad now (dynasty leagues): tradeable like anyone he holds. */
+  taxi?: readonly ReplayTaxiRow[];
   maxPlayers: number;
   /** Every team's tradeable rookie draft picks (dynasty leagues; empty elsewhere). */
   picks: readonly ReplayPickRef[];
@@ -153,7 +153,7 @@ interface TradeBuilderProps {
 }
 
 /** Pick a partner and players from both rosters; the verdict follows the selection, then propose it. */
-export function TradeBuilder({ game, version, roster, ir, maxPlayers, picks, counterTo, onCounterDone, initialPartner, initialWant, actions, openPlayer }: TradeBuilderProps) {
+export function TradeBuilder({ game, version, roster, ir, taxi = [], maxPlayers, picks, counterTo, onCounterDone, initialPartner, initialWant, actions, openPlayer }: TradeBuilderProps) {
   const partners = game.teams.filter((team) => !team.is_user);
   const linked = partners.find((team) => team.team_id === (counterTo?.from_team.team_id ?? initialPartner));
   const [partnerId, setPartnerId] = useState(linked?.team_id ?? partners[0]?.team_id ?? 0);
@@ -172,9 +172,10 @@ export function TradeBuilder({ game, version, roster, ir, maxPlayers, picks, cou
   const theirs = useAsync((signal) => getReplayTeam(game.id, { team_id: partnerId }, signal), [game.id, partnerId, version]);
   const partner = partners.find((team) => team.team_id === partnerId)?.name ?? 'That team';
   // While another partner's roster loads, the previous one must not be offered.
-  const theirRows: PickerRow[] = theirs.data?.team.team_id === partnerId ? [...theirs.data.results, ...theirs.data.ir] : [];
+  const theirRows: PickerRow[] = theirs.data?.team.team_id === partnerId
+    ? [...theirs.data.results, ...theirs.data.ir, ...(theirs.data.taxi ?? [])] : [];
 
-  const myRows: PickerRow[] = [...roster, ...ir];
+  const myRows: PickerRow[] = [...roster, ...ir, ...taxi];
   const giveIds = tradableIds(myRows, give);
   const getIds = tradableIds(theirRows, get);
   const myPicks = picks.filter((pick) => pick.owner.team_id === game.user_team_id);

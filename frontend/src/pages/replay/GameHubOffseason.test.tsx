@@ -76,6 +76,14 @@ describe('GameHub between seasons', () => {
     expect(back).not.toHaveAttribute('aria-current');
   });
 
+  it('takes "Make your pick" on the Trades screen of a rookie draft back to the draft room', async () => {
+    const { user } = renderHub(rookieDraft({ next_action: nextAction('pick') }), [], 'trades');
+    await screen.findByText('trades screen');
+    window.location.hash = `#/play?game=${GAME_ID}&view=trades`;
+    await user.click(screen.getByRole('button', { name: nextAction('pick').label }));
+    expect(window.location.hash).toBe(`#/play?game=${GAME_ID}&view=team`);
+  });
+
   it('keeps a startup or keeper draft as it was: the draft room alone, whatever the URL', async () => {
     renderHub(rookieDraft({ trades_open: false, draft: { kind: 'keeper', rounds: 15, linear: false } }), [], 'trades');
     expect(await screen.findByText('draft screen')).toBeInTheDocument();

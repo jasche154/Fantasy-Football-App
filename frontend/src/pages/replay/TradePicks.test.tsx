@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReplayPendingOffer, ReplayPickRef, ReplayTrades, ReplayVerdict } from '../../api/types';
 import { json, mockFetch, type MockReply, type MockRequest, type MockRoute } from '../../test/mockFetch';
 import { META_ROUTE, renderWithProviders } from '../../test/render';
-import { ETIENNE, GAME_ID, MOSTERT, rosterRow, team, teamRef, USER_TEAM_ID, viewProps } from './fixtures';
+import { ETIENNE, GAME_ID, MOSTERT, playerRef, rosterRow, team, teamRef, USER_TEAM_ID, viewProps } from './fixtures';
 import { TradesView } from './TradesView';
 
 const PATH = `/api/replay/games/${GAME_ID}`;
@@ -71,6 +71,22 @@ describe('Trading rookie draft picks', () => {
     await user.click(screen.getByRole('button', { name: 'Propose trade' }));
     expect(await screen.findByText('Trade executed with Gridiron Ghosts.')).toBeInTheDocument();
     expect(api.callsTo(PROPOSE_PATH, 'POST')[0].body).toMatchObject({ give: [ETIENNE.id, MY_FIRST.id], get: [THEIR_SECOND.id] });
+  });
+
+  it('offers taxi-squad players on both sides, like anyone a team holds', async () => {
+    const [MINE, THEIRS] = [playerRef(901, 'Stash Rookie', 'WR', 'NO'), playerRef(902, 'Their Rookie', 'RB', 'BUF')];
+    const taxiRow = (player: typeof MINE) => ({ ...rosterRow(player, 'WR', { value: 22 }), slot: 'TAXI' as const, starting: false as const });
+    const reply = ({ url }: MockRequest): MockReply => {
+      const teamId = Number(url.searchParams.get('team_id'));
+      return json(teamId === USER_TEAM_ID ? team({ taxi: [taxiRow(MINE)] })
+        : team({ team: teamRef(teamId), results: [rosterRow(MOSTERT, 'RB', { value: 35 })], taxi: [taxiRow(THEIRS)] }));
+    };
+    mockFetch([META_ROUTE, { method: 'POST', path: EVALUATE_PATH, reply: json({ verdict: verdict() }) },
+      { path: TRADES_PATH, reply: json(trades()) }, { path: `${PATH}/team`, reply }]);
+    renderWithProviders(<TradesView {...viewProps()} />);
+
+    expect(await screen.findByRole('checkbox', { name: 'Give Stash Rookie' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Get Their Rookie' })).toBeInTheDocument();
   });
 
   it('counts ticked picks toward the most a side may hold', async () => {
