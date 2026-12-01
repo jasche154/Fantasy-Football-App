@@ -29,6 +29,11 @@ from services.replay_state import SeasonSummary, Settings, Standing, State
 from services.replay_values import Knowledge
 
 MULTI_SEASON = ("dynasty", "keeper")
+
+
+def not_played(season: int) -> str:
+    """Why a league can't move on to `season`: there is no data, real or simulated, for it yet."""
+    return f"The {season} season has not been played or simulated yet."
 OFFSEASON_PHASES = ("keepers", "cutdown")
 
 

@@ -135,6 +135,9 @@ def _slot(state: State, overall: int) -> tuple[int, int]:
     return round_index + 1, order[spot]
 
 
+slot = _slot
+
+
 def on_the_clock(state: State, settings: Settings) -> int | None:
     """The team id whose pick it is; None when the draft is done."""
     if state.phase != "draft" or len(state.picks) >= _total_picks(state, settings):
@@ -269,6 +272,20 @@ def _candidates(state: State, known: SeasonData, allowed: Sequence[str], round_:
     return [p for p in ranked if p.adp <= overall + reach] or ranked, True
 
 
+def _candidates_or_fallback(state: State, known: SeasonData, mine: Sequence[str], round_: int, overall: int,
+                            team: Team, priced: Mapping[int, PoolPlayer], settings: Settings) -> tuple[list[PoolPlayer], bool]:
+    """`_candidates` at the positions it wants; with nobody left there (a deep dynasty bench on a thin pool), at a
+    legal position its lineup can start, then at any legal one."""
+    legal = _legal(mine, settings)
+    starts = [p for p in legal if any(p in rv.eligible(slot) for slot, n in settings.starters.items() if n)]
+    for allowed in (_positions(mine, round_, settings), starts):
+        try:
+            return _candidates(state, known, allowed, round_, overall, team, priced)
+        except ValueError:
+            continue
+    return _candidates(state, known, legal, round_, overall, team, priced)
+
+
 def _scores(team: Team, players: Sequence[PoolPlayer], counts: Counter, round_: int, settings: Settings,
             noise: Sequence[float]) -> list[float]:
     chaos = 0.0 if team.is_user else team.chaos * rs.DRAFT_CHAOS_SCALE[settings.difficulty]
@@ -309,10 +326,7 @@ def cpu_pick(state: State, settings: Settings, data: SeasonData, seed: int) -> i
         known = replay_chart.superflex_view(known)
     round_ = _slot(state, overall)[0]
     mine = [known.players[pid].position for pid in team.roster]
-    try:
-        players, ranked = _candidates(state, known, _positions(mine, round_, settings), round_, overall, team, priced)
-    except ValueError:        # nobody left at the positions it wants (a deep dynasty bench on a thin pool): any legal
-        players, ranked = _candidates(state, known, _legal(mine, settings), round_, overall, team, priced)
+    players, ranked = _candidates_or_fallback(state, known, mine, round_, overall, team, priced, settings)
     if not ranked:
         return players[0].player_id
     noise = rs.rng(seed, "draft", overall).standard_normal(len(players))

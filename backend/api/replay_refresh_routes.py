@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from api.replay_routes import GameId, _build, _game, _season_data, _sim_seed, errors, game_lock
+from api.replay_routes import GameId, _build, _game, _raw_season, _sim_seed, errors, game_lock, league_season
 from database.db import get_session
 from services import replay_data, replay_refresh, replay_state as rs, replay_views as views
 
@@ -30,7 +30,7 @@ def refresh(game_id: GameId, body: RefreshBody | None = None, session: Session =
     download = body.download if body else True
     with errors(), game_lock(game_id):
         row, settings, state = rs.load(session, game_id)
-        data = old = _season_data(session, settings, row.id)
+        data = old = _raw_season(session, settings, row.id)        # as stored: the rebuild carries it over
         problem = replay_refresh.problem(settings, state, old.last_week)
         if problem:
             raise ValueError(problem)
@@ -51,6 +51,6 @@ def refresh(game_id: GameId, body: RefreshBody | None = None, session: Session =
             final = replay_refresh.results_through(session, settings.season) >= old_from
             message = (f"Week {old_from}'s games are final, but its projections or injury reports are not loaded "
                        "yet. Try again." if final else f"Week {old_from}'s NFL games are not final yet.")
-        game = _game(row, settings, state, data)
+        game = _game(row, settings, state, league_season(data, settings, state.carried), session)
         return {"game": views.summary(game), "events": [], "refreshed": refreshed, "download": started,
                 "message": message}
