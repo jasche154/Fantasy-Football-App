@@ -47,8 +47,8 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import (replay_chart_injury, replay_fillin, replay_league_size, replay_news, replay_pool, replay_role,
-                      replay_shocks, replay_superflex)
+from services import (replay_chart_injury, replay_dynasty_value, replay_fillin, replay_league_size, replay_news,
+                      replay_pool, replay_role, replay_shocks, replay_superflex)
 from services.replay_pool import SeasonData
 
 TAU = 40.0                     # pick_value decay: 1 -> 1000, 12 -> 760, 24 -> 563, 50 -> 294, 100 -> 84
@@ -290,6 +290,7 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
     parts: dict[int, tuple[float, float, tuple[int, int, str]]] = {}
     source = "model"
     no_experts = not data.expert_ranks and STAND_IN_EXPERTS     # 2018-19: no expert ranks were ever loaded
+    floors, pre_floors = replay_dynasty_value.floors(data), replay_dynasty_value.floors(data, preseason=True)
     for position, group in by_position.items():
         ranks = [listed[r["player_id"]] for r in group if r["player_id"] in listed]
         w = age_weight if ranks else 0.0
@@ -309,6 +310,11 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             expert = w * value_at(curve, position, consensus[pid]) * bump if w else 0.0
             model_value = value_at(curve, position, model[pid])
             model_part = (1 - w) * model_value * bump
+            scale = replay_dynasty_value.factor(data, pid, position)       # 1.0 outside a dynasty league
+            expert, model_part = expert * scale, model_part * scale
+            if floors.get(pid, 0.0) > expert + model_part:          # a fresh rookie pick: his draft slot's price
+                lift = floors[pid] / (expert + model_part)
+                expert, model_part = expert * lift, model_part * lift
             if expert + model_part > CHART_MAX:         # the bye bump never lifts anyone past the top of the scale
                 expert, model_part = (part * CHART_MAX / (expert + model_part) for part in (expert, model_part))
             missed = None
@@ -325,9 +331,10 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             chart, _ = _injured(data, row, None, week, end_week, expert, model_part)
             fields[pid] = {
                 "chart": round(chart, 1), "healthy_chart": round(expert + model_part, 1),
-                "pre_chart": round(pick_value(priced[pid]), 1) if pid in priced else 0.0,
+                "pre_chart": round(min(CHART_MAX, max(pick_value(priced[pid]) * scale, pre_floors.get(pid, 0.0))), 1)
+                if pid in priced else 0.0,
                 "expert_rank": listed.get(pid), "pre_rank": overall.get(pid), "star": round(stars[pid], 3),
-                "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump, 1),
+                "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale, 1),
                 "news": None,
             }
     return fields, parts, source

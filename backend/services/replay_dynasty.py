@@ -1,24 +1,26 @@
 """Replay League: the season as a dynasty league prices it.
 
-A dynasty league keeps its players for good, so it prices them on that year's dynasty startup ADP
-(SeasonData.dynasty_adp, FantasyFootballCalculator's dynasty list), not the one-season list. `view(data)`:
+A dynasty league keeps its players for good. `view(data)` marks the season `dynasty` (the chart then pays for age
+and draft capital: replay_dynasty_value) and, when the season has a dynasty startup list (SeasonData.dynasty_adp,
+FantasyFootballCalculator's), moves its ADP onto that board, which the CPU draft and the ADP column read:
 
 - every player that list names takes its pick; the players it lacks follow, in their order on the league-scoring
   1-QB list (replay_superflex.one_qb), one pick apart after its last pick; kickers and defenses keep their redraft
   pick (replay_chart.slot_curve floors them at KDST_FIRST_PICK as on any board). A moved player's ADP spread is
-  dropped (the draft's own spread by pick stands in: replay_draft). The chart reads the board as it reads any ADP:
-  the value curve per position, pre_rank and `star`; expert ranks, form and injuries move a player on top of it.
+  dropped (the draft's own spread by pick stands in: replay_draft).
 - superflex: a season on the 2-QB list keeps it in `players` and gets the dynasty board as its league-scoring
   list (`scoring_adp`), so replay_superflex.view places each QB at the dynasty pick of the non-QB slot the 2-QB
   list puts him in.
-- no dynasty list (a season FFC has none for, a simulated future): `data` itself (redraft prices).
+- no dynasty list (a season FFC has none for, the live season, a simulated future): the season itself, marked.
 
-Measured (`python -m services.replay_chart_eval --dynasty`, 2018-2025 on the real lists): the preseason chart's
-Spearman correlation with real points over replacement summed over seasons S..S+2 is 0.602 on this view against
-0.578 for the redraft chart (mean of 2018-2023, the six seasons with three to sum: higher in five, equal in 2023;
-0.603 vs 0.585 over all eight). By position over all eight it gains at RB (0.657 vs 0.652) and WR (0.607 vs
-0.582) and loses at QB (0.523 vs 0.549) and TE (0.480 vs 0.518). Also replacing the experts' preseason ranks with
-the board's position ranks scored worse (0.595 on the six) and was left out.
+The trade chart does not read the board: `redraft(view)` hands replay_freeze.chart_view the season before the move
+(still marked), so a dynasty value is the one-season chart x what the dynasty market pays for his age
+(replay_dynasty_age) with the rookie floor, the same formula with or without a list. Measured
+(`python -m services.replay_chart_eval --dynasty`, the age curve fitted without the season scored): Spearman with
+real points over replacement summed over seasons S..S+2, mean of 2018-2023 (the six with three to sum): 0.621 against
+0.602 for the old board-priced chart and 0.578 for the one-season chart; QB 0.582 (one-season 0.576, board 0.564),
+RB 0.658, WR 0.652, TE 0.562 (0.545, 0.505), first- and second-year players 0.488 (0.464). Over all eight seasons
+0.617 (0.603, 0.585), but QB 0.538 against 0.549: 2024 (two seasons to sum) is the one that loses.
 
 Cached per season object; `view(data.as_of(w))` is `view(data).as_of(w)`, so a view's as_of copies are the
 season's own. `for_league` is the one place a league's season passes through on its way to the engine and the
@@ -28,6 +30,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from functools import lru_cache
 from types import MappingProxyType
+from weakref import WeakKeyDictionary
 
 from services import replay_pool, replay_superflex
 from services.replay_adp_format import TWO_QB
@@ -60,13 +63,44 @@ def priced(data: SeasonData, picks: Mapping[int, float]) -> SeasonData:
 
 @lru_cache(maxsize=64)
 def view(data: SeasonData) -> SeasonData:
-    """The season as a dynasty league prices it (module docstring); `data` itself without a dynasty list."""
-    if not data.dynasty_adp:
-        return data
+    """The season as a dynasty league prices it (module docstring): marked `dynasty` (the chart pays for age and
+    draft capital, replay_dynasty_value), on the dynasty board when the season has a list."""
     source = replay_pool.source_of(data)
     if source is not data:                              # an as_of copy: cut the same week from the whole view
         return view(source).as_of(data.known_before)
-    return priced(data, board(data.dynasty_adp, replay_superflex.one_qb(data).players))
+    marked = replace(data, dynasty=True)
+    if not data.dynasty_adp:
+        return marked
+    moved = priced(marked, board(data.dynasty_adp, replay_superflex.one_qb(data).players))
+    _REDRAFT[moved] = marked
+    return moved
+
+
+def redraft(data: SeasonData) -> SeasonData:
+    """The season a dynasty view's chart values are read on: the view (or its as_of copy) before its ADP moved to
+    the dynasty board, still marked `dynasty`; `data` itself for anything else (module docstring)."""
+    source = replay_pool.source_of(data)
+    raw = _REDRAFT.get(source)
+    if raw is None or source is data:
+        return raw or data
+    found = _CUTS.get(data)
+    if found is None:           # the cut's own players (the board's ADP may keep one the redraft cut would drop)
+        found = _CUTS[data] = _restored(data, raw)
+    return found
+
+
+def _restored(cut: SeasonData, raw: SeasonData) -> SeasonData:
+    """An as_of copy of a moved view with the redraft ADP back (None for a player the redraft list lacks)."""
+    def back(p: PoolPlayer) -> PoolPlayer:
+        old = raw.players.get(p.player_id)
+        adp, spread = (old.adp, old.adp_stdev) if old is not None else (None, None)
+        return p if (p.adp, p.adp_stdev) == (adp, spread) else replace(p, adp=adp, adp_stdev=spread)
+    return replace(cut, players=MappingProxyType({pid: back(p) for pid, p in cut.players.items()}),
+                   scoring_adp=raw.scoring_adp)
+
+
+_REDRAFT: WeakKeyDictionary = WeakKeyDictionary()       # moved view -> the marked season before the move
+_CUTS: WeakKeyDictionary = WeakKeyDictionary()          # a moved view's as_of copy -> it with the redraft ADP back
 
 
 def clear_cache() -> None:

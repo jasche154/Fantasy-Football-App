@@ -17,7 +17,9 @@ Sundays (`sunday`) so seed_db's expert rows load back to the same weeks.
 
 Dynasty facts: every season has its own rookie class (`ROOKIE_EVERY`: skill players whose preseason rank plus the
 season is a multiple of it), `experience` 0 for them, 1 for last season's class, `VETERAN_YEARS` for the rest, and
-a `rookie_adp` in their preseason order with a little noise (own stream). `next_season(data)` is the same league's
+a `rookie_adp` in their preseason order with a little noise (own stream); skill players' `age` (ROOKIE_AGE for
+rookies, one more for last season's class, veterans spread by id) and `rookie_pick` (this class at its rookie_adp
+place, last season's at its own with SECOND_YEAR_GAMES games). `next_season(data)` is the same league's
 following season (the same player ids, a new schedule, new points and a new rookie class).
 """
 import math
@@ -59,6 +61,9 @@ MISS_RATE = 0.03                        # chance a skill player sits out any one
 TALENT_NOISE = {"QB": 0.08, "RB": 0.15, "WR": 0.15, "TE": 0.15, "K": 0.06, "DST": 0.08}   # talent vs reputation
 ROOKIE_EVERY = 4                        # one skill player in four is in a season's rookie class
 VETERAN_YEARS = 4
+ROOKIE_AGE = 22                         # skill ages: rookies 22, second-years 23, veterans 23 + pid % VETERAN_AGES
+VETERAN_AGES = 10
+SECOND_YEAR_GAMES = 12                  # a second-year player's games before the season (his rookie_pick)
 
 
 def player_id(position: str, rank: int) -> int:
@@ -277,6 +282,11 @@ def _season(season: int, scoring: str, seed: int, weeks: int) -> SeasonData:
     scores = {(team, g.week): int(score) for g, pair in zip(schedule.games, points, strict=True)
               for team, score in ((g.home_team, pair[0]), (g.away_team, pair[1]))}
     experience, rookie_adp = _rookie_class(season, players, np.random.default_rng([season, seed, 97]))
+    _, last_class = _rookie_class(season - 1, players, np.random.default_rng([season - 1, seed, 97]))
+    ages = {pid: ROOKIE_AGE + min(years, 1) + (pid % VETERAN_AGES if years > 1 else 0)
+            for pid, years in experience.items() if players[pid].position in SKILL}
+    capital = {**{pid: (pick, 0) for pid, pick in rookie_adp.items()},
+               **{pid: (pick, SECOND_YEAR_GAMES) for pid, pick in last_class.items() if experience.get(pid) == 1}}
     return SeasonData(season=season, scoring=scoring, players=MappingProxyType(players), schedule=schedule,
                       actual=MappingProxyType(actual), projected=MappingProxyType(projected),
                       team_by_week=MappingProxyType(team_by_week), last_week=weeks,
@@ -286,7 +296,8 @@ def _season(season: int, scoring: str, seed: int, weeks: int) -> SeasonData:
                                                    **dict.fromkeys(range(1, weeks + 1), EXPERT_AGE["ros"])}),
                       returns=MappingProxyType(hard_tag_returns(injuries, actual, weeks)),
                       scores=MappingProxyType(scores), experience=MappingProxyType(experience),
-                      rookie_adp=MappingProxyType(rookie_adp))
+                      rookie_adp=MappingProxyType(rookie_adp), age=MappingProxyType(ages),
+                      rookie_pick=MappingProxyType(capital))
 
 
 def is_rookie(pid: int, season: int) -> bool:

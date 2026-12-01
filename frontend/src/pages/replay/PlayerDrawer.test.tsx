@@ -29,6 +29,12 @@ describe('PlayerDrawer card', () => {
     expect(dialog.getAllByRole('definition').map((value) => value.textContent)).toEqual(['4', '60.40', '15.10', '13.80', '32']);
   });
 
+  it("shows a dynasty league's age and second year in the card header", async () => {
+    renderCard(playerDetail({ ...MOSTERT, age: 24, experience: 1 }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Raheem Mostert details' }));
+    expect(await dialog.findByText(/MIA · Age 24 · 2nd year · RB8/)).toBeInTheDocument();
+  });
+
   it('logs a quarterback\'s completions and attempts, a dash where a saved league never recorded them', async () => {
     const detail = cardDetail(MAHOMES);
     renderCard({ ...detail, weeks: detail.weeks.map((week) => (week.box

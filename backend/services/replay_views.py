@@ -27,7 +27,11 @@ Shared pieces
                     week 4 or later), once the season is over, or with no
                     feelings
   Injury     {tag: Q | D | O | IR | PUP | SUS | EXE, practice: DNP | LP | FP | null, injury: string | null}
-  PlayerRef  {id, name, position, team, injury: Injury | null, hype: {reason} | null}
+  PlayerRef  {id, name, position, team, injury: Injury | null, hype: {reason} | null, age: int | null,
+              experience: int | null}
+      age, experience  a dynasty league only (null in any other league, or when unknown): his age on September 1
+                    of the season and his NFL seasons before this one (0 = a rookie, 1 = his second year); the UI
+                    shows "Age 24" and "Rookie" / "2nd year" on his row and card. Preseason facts.
       team          his NFL team as known before the week shown, or null
       hype          the trade market is hyping him: an opportunity shock (services/replay_shocks.py) lifted his
                     value this week (same week as `injury`). reason: public words for why, e.g. "Puka Nacua went
@@ -324,7 +328,8 @@ def player_ref(value: ReplayValue) -> dict:
     tag = value.injury
     return {"id": value.player_id, "name": value.name, "position": value.position, "team": value.team,
             "injury": {"tag": tag.tag, "practice": tag.practice, "injury": tag.injury} if tag else None,
-            "hype": {"reason": value.hype_reason} if value.hype_reason else None}
+            "hype": {"reason": value.hype_reason} if value.hype_reason else None,
+            "age": value.age, "experience": value.experience}
 
 
 def refs(game: Game, player_ids: Sequence[int]) -> list[dict]:

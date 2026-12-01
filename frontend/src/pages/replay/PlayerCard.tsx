@@ -5,7 +5,7 @@ import { formatInteger } from '../../lib/format';
 import { ADVANCED_POSITIONS, PlayerAdvanced } from './PlayerAdvanced';
 import { PlayerGameLog } from './PlayerGameLog';
 import { PlayerUpcoming } from './PlayerUpcoming';
-import { formatPoints, hypeLabel, injuryLabel, ReplayHypeStar, ReplayInjuryBadge, ReplayOutBadge, ReplayPositionChip, showsOut } from './shared';
+import { ageNote, formatPoints, hypeLabel, injuryLabel, ReplayHypeStar, ReplayInjuryBadge, ReplayOutBadge, ReplayPositionChip, showsOut } from './shared';
 
 function statusText(player: ReplayWireRow): string {
   if (player.owner) return player.owner.is_user ? 'On your team' : `Rostered by ${player.owner.name}`;
@@ -15,10 +15,11 @@ function statusText(player: ReplayWireRow): string {
 
 function Header({ row }: { row: ReplayWireRow }) {
   const { injury } = row.player;
+  const age = ageNote(row.player);
   return (
     <header className="replay-card__head">
       <p className="replay-drawer__status">
-        <ReplayPositionChip position={row.player.position} /> {row.player.team ?? 'No team'} · {row.pos_rank} · {statusText(row)}
+        <ReplayPositionChip position={row.player.position} /> {row.player.team ?? 'No team'}{age && ` · ${age}`} · {row.pos_rank} · {statusText(row)}
         {row.player.hype && <> <ReplayHypeStar player={row.player} /></>}
         {injury && <> <ReplayInjuryBadge injury={injury} /></>}
         {showsOut(row.out, injury) && <ReplayOutBadge className="replay-drawer__badge" />}
