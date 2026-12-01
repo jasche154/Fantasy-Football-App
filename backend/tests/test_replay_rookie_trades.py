@@ -43,14 +43,15 @@ def owners(state: rs.State, slots) -> list[int]:
 # ---------------- step 1: traded picks decide the rookie draft ----------------
 
 def test_odd_ownership_drafts_through_for_the_user_and_the_cpus():
-    """The user holds all of a CPU's picks but its round 2, which goes with the user's own round 2 to another CPU:
-    the user has two picks in rounds 1, 3 and 4 and none in round 2, one CPU has none, another three in round 2."""
+    """A CPU holds all of another CPU's picks and the user's round 2; the user holds a third CPU's rounds 1, 3 and 4:
+    the user has two picks in rounds 1, 3 and 4 and none in round 2, one CPU has none, another two a round and
+    three in round 2."""
     settings = small()
     first = order(settings)
     user = user_id(complete(settings))
-    x, y = [team for team in first if team != user][:2]
-    moves = {picks.pick_id(S, r, x): user for r in (1, 3, 4)} | {picks.pick_id(S, 2, x): y,
-                                                                    picks.pick_id(S, 2, user): y}
+    x, y, z = [team for team in first if team != user][:3]
+    moves = ({picks.pick_id(S, r, x): y for r in (1, 2, 3, 4)} | {picks.pick_id(S, r, z): user for r in (1, 3, 4)}
+             | {picks.pick_id(S, 2, user): y})
     done = complete(settings)
     for pid, team in moves.items():
         done = picks.transfer(done, pid, team)
@@ -65,7 +66,8 @@ def test_odd_ownership_drafts_through_for_the_user_and_the_cpus():
     assert [made[n] for n in range(1, len(slots) + 1)] == expected
     by_team = Counter((pick.team_id, pick.round) for pick in drafted.picks)
     assert [by_team[(user, r)] for r in (1, 2, 3, 4)] == [2, 0, 2, 2]
-    assert by_team[(y, 2)] == 3 and not any(team == x for team, _ in by_team)
+    assert [by_team[(y, r)] for r in (1, 2, 3, 4)] == [2, 3, 2, 2] and not any(team == x for team, _ in by_team)
+    assert by_team[(z, 2)] == 1 and not any(by_team[(z, r)] for r in (1, 3, 4))
     assert drafted.phase == "cutdown" and dict(drafted.pick_owners) == {}          # the S keys are gone
 
 
