@@ -42,6 +42,7 @@ from services import (
     replay_chat, replay_counter, replay_draft, replay_ir, replay_mood, replay_refresh, replay_season, replay_state as rs,
     replay_trade_ai, replay_trades, replay_values as rv, replay_waiver_ai, replay_waivers,
 )
+from services import replay_taxi
 from services.replay_pool import SeasonData
 from services.replay_state import Offer, Settings, State
 from services.replay_trades import OfferExpired, Verdict       # re-exported for the routes
@@ -50,7 +51,7 @@ __all__ = [
     "OfferExpired", "STEPS", "Verdict", "add_drop", "advance", "auto_draft", "auto_pick", "cancel_claim",
     "clear_lineup", "counter_offer", "create_game", "drop", "evaluate_trade", "ir_activate", "ir_place", "knowledge", "pick",
     "propose_trade", "reorder_claims", "respond_offer", "set_claim_bid", "set_lineup", "start_week",
-    "submit_claim",
+    "submit_claim", "taxi_activate", "taxi_place",
 ]
 
 WEDNESDAY, PLAY = "wednesday", "play"
@@ -129,6 +130,7 @@ def start_week(state: State, settings: Settings, data: SeasonData, seed: int) ->
         raise ValueError("A week can only start during the season.")
     know = knowledge(state, settings, data, seed=seed)
     state = replay_waiver_ai.cpu_ir(state, settings, know, seed)
+    state = replay_taxi.cpu_taxi(state, settings, know)
     state = replay_waiver_ai.cpu_free_agency(state, settings, know, seed)
     played = data.as_of(state.week)                 # last week's games are known now (snap counts, tags)
     state, opened = replay_mood.refresh_shops(state, settings, know, seed, played)
@@ -148,6 +150,7 @@ def _wednesday(state: State, settings: Settings, data: SeasonData, seed: int) ->
         raise ValueError(f"{reason}: play week {state.week} instead.")
     know = knowledge(state, settings, data, seed=seed)
     state = replay_waiver_ai.cpu_ir(state, settings, know, seed)
+    state = replay_taxi.cpu_taxi(state, settings, know)
     claims = replay_waiver_ai.cpu_claims(state, settings, know, seed)
     return start_week(replay_waivers.process_claims(state, settings, know, claims), settings, data, seed)
 
@@ -236,6 +239,19 @@ def ir_activate(state: State, settings: Settings, data: SeasonData, player_id: i
     """The user brings a player back from IR (dropping `drop`, or moving `swap` to IR in his place)."""
     know = knowledge(state, settings, data, seed=seed)
     return replay_ir.activate(state, settings, know, rs.user_team(state).id, player_id, drop, swap)
+
+
+def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
+    """The user moves a rookie or second-year player from the active roster to the taxi squad."""
+    know = knowledge(state, settings, data, seed=seed)
+    return replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id)
+
+
+def taxi_activate(state: State, settings: Settings, data: SeasonData, player_id: int, drop: int | None = None, *,
+                  seed: int) -> State:
+    """The user brings a player up from the taxi squad (dropping `drop` when the roster is full)."""
+    know = knowledge(state, settings, data, seed=seed)
+    return replay_taxi.activate(state, settings, know, rs.user_team(state).id, player_id, drop)
 
 
 # ---------------- trades ----------------

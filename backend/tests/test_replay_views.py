@@ -30,9 +30,11 @@ RECORD = {"wins", "losses", "ties", "rank", "points_for", "points_against", "pla
 PLAYER_REF = {"id", "name", "position", "team", "injury", "hype"}
 SUMMARY = {"id", "name", "season", "phase", "week", "end_week", "user_team_id", "settings", "teams", "on_the_clock",
            "next_action", "record", "matchup", "pending", "champion", "created_at", "updated_at", "ir_blocked", "has_injuries",
-           "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat"}
+           "trades_open", "rank_source", "kind", "sim_from", "refresh", "start_week", "chat",
+           "taxi_blocked"}
 SETTING_KEYS = {"teams", "scoring", "starters", "bench", "roster_size", "draft_slot", "waiver_mode", "difficulty",
-                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "scoring_rules", "ir_slots", "live_only"}
+                "regular_season_weeks", "playoff_teams", "trade_deadline_week", "scoring_rules", "ir_slots", "live_only",
+                "taxi"}
 PAGE = {"total", "limit", "offset", "results"}
 
 
@@ -282,7 +284,8 @@ def test_team_lists_starters_in_slot_order_then_the_bench():
     rows = roster["results"]
     starters = [row for row in rows if row["starting"]]
     assert set(roster) == {"team", "week", "played", "manual_lineup", "projected_total", "actual_total", "record",
-                           "results", "ir", "bench_total", "bench_recorded"} and roster["ir"] == []
+                           "results", "ir", "bench_total", "bench_recorded", "taxi", "taxi_eligible"} and roster["ir"] == []
+    assert (roster["taxi"], roster["taxi_eligible"]) == ([], [])          # a redraft league has no taxi squad
     assert set(rows[0]) == PLAYER_ROW | {"slot", "starting"} and set(rows[0]["player"]) == PLAYER_REF
     assert [row["slot"] for row in starters] == ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "K", "DST"]
     assert [row["slot"] for row in rows[9:]] == ["BN"] * 6 and len(rows) == 15

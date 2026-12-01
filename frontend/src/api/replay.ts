@@ -211,6 +211,16 @@ export function replayIrActivate(gameId: number, playerId: number, options: { dr
   return post(`${game(gameId)}/ir/activate`, { player_id: playerId, ...options });
 }
 
+/** Moves a rookie or second-year player from the active roster to an open taxi spot (dynasty leagues). */
+export function replayTaxiPlace(gameId: number, playerId: number, week?: number): Promise<ReplayActionResult> {
+  return post(`${game(gameId)}/taxi/place`, { player_id: playerId, ...at(week) });
+}
+
+/** Brings a player up from the taxi squad; `drop` makes room on a full roster. */
+export function replayTaxiActivate(gameId: number, playerId: number, options: { drop?: number; week?: number } = {}): Promise<ReplayActionResult> {
+  return post(`${game(gameId)}/taxi/activate`, { player_id: playerId, ...options });
+}
+
 /** "wednesday" runs the waivers, "play" scores the week. `week` is the week on screen: 409 when stale. */
 export function advanceReplay(gameId: number, step: 'wednesday' | 'play', week: number): Promise<ReplayAdvanceResult> {
   return post(`${game(gameId)}/advance`, { step, week });

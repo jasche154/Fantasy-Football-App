@@ -44,7 +44,7 @@ from services.replay_trade_reasons import (  # noqa: F401 - re-exported: callers
 )
 from services.replay_trade_rosters import (  # noqa: F401 - re-exported, as above
     cover, cpu_drops as _cpu_drops, free_agents, landing as _landing, positions as _positions,
-    user_drops as _user_drops,
+    user_drops as _user_drops, taxi_landing as _taxi_landing,
 )
 from services.replay_values import Knowledge
 
@@ -175,18 +175,19 @@ def _side(state: State, settings: Settings, know: Knowledge, team: Team, other: 
           used: frozenset[int] = frozenset(), just_added: frozenset[int] = frozenset(),
           offered: bool = False, counter: bool = False,
           needs: replay_styles.Needs | None = None) -> _Side:
-    after, ir = _landing(team, other, sends, receives)
+    after, ir = _landing(team, other, sends, receives, settings.taxi)
     if team.is_user:
         cut = _user_drops(team, settings, after, drops)
     elif drops:
         raise ValueError("A CPU team chooses its own drops.")
     else:
-        cut = _cpu_drops(settings, know, after, ir, rs.held(team))
+        cut = _cpu_drops(settings, know, after, ir, rs.counted(team))
     roster = tuple(pid for pid in after if pid not in (cut or ()))
     filled = cover(know, settings, roster, pool, used, team)
     gain = round(_season(settings, know, (*roster, *(filled or ()), *ir))
-                 - _season(settings, know, rs.held(team)), 2)
-    kept = tuple(pid for pid in receives if pid in roster or pid in ir)   # a throw-in it cuts is worth nothing
+                 - _season(settings, know, rs.counted(team)), 2)
+    taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
+    kept = tuple(pid for pid in receives if pid in roster or pid in ir or pid in taxi)   # a throw-in it cuts is worth nothing
     side = _Side(team, sends, receives, cut, roster, kept, filled, gain, just_added=just_added)
     if team.is_user:
         return side
@@ -232,8 +233,8 @@ def _suggestion(state: State, settings: Settings, know: Knowledge, mine: _Side, 
     if len(mine.sends) >= MAX_PLAYERS_PER_SIDE:
         return _points_text(missing)
     def worth(receives: tuple[int, ...]) -> float:  # what they count receiving these for, net of cuts, spots freed
-        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives)      # as _side lands the deal
-        drops = _cpu_drops(settings, know, after, ir, rs.held(theirs.team)) or ()
+        after, ir = _landing(theirs.team, mine.team, theirs.sends, receives, settings.taxi)   # as _side lands it
+        drops = _cpu_drops(settings, know, after, ir, rs.counted(theirs.team)) or ()
         kept = [worth_of(pid) for pid in receives if pid not in drops]
         return (tv.depth_counted(kept, sent_charts) + tv.SPOT_VALUE * max(0, len(theirs.sends) - len(kept))
                 - _chart(know, [pid for pid in drops if pid not in receives], just_added))
@@ -315,8 +316,9 @@ def _apply(state: State, settings: Settings, know: Knowledge, from_team: int, to
     other pending offer naming a player who moved "expired", event, forced drops."""
     sender, receiver = rs.team(state, from_team), rs.team(state, to_team)
     for team, other, sends, receives in ((sender, receiver, give, get), (receiver, sender, get, give)):
-        roster, ir = _landing(team, other, sends, receives)
-        state = rs.with_team(state, replace(team, roster=roster, ir=ir))
+        roster, ir = _landing(team, other, sends, receives, settings.taxi)
+        taxi = _taxi_landing(team, other, sends, receives, settings.taxi)
+        state = rs.with_team(state, replace(team, roster=roster, ir=ir, taxi=taxi))
     state = replace(state, traded={**state.traded, **dict.fromkeys((*give, *get), state.week)})
     state = (record_offer(state, from_team, to_team, give, get, "accepted", counter_to) if offer_id is None
              else _with_status(state, offer_id, "accepted"))

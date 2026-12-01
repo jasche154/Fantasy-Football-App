@@ -27,7 +27,7 @@ export type ReplayKeeperCost = 'free' | 'round';
 export type ReplayDraftKind = 'startup' | 'rookie' | 'keeper';
 export type ReplayWaiverMode = 'wednesday' | 'faab' | 'none';
 export type ReplayDifficulty = 'normal' | 'hard';
-export type ReplayEventKind = 'draft' | 'add' | 'drop' | 'claim' | 'trade' | 'result' | 'playoffs' | 'champion' | 'ir';
+export type ReplayEventKind = 'draft' | 'add' | 'drop' | 'claim' | 'trade' | 'result' | 'playoffs' | 'champion' | 'ir' | 'taxi';
 /** O, IR, PUP, SUS and EXE (the commissioner's exempt list) mean he does not play; O, IR and PUP may go on IR. */
 export type ReplayInjuryTag = 'Q' | 'D' | 'O' | 'IR' | 'PUP' | 'SUS' | 'EXE';
 export type ReplayPractice = 'DNP' | 'LP' | 'FP';
@@ -368,6 +368,8 @@ export interface ReplayCreateBody {
   /** Keeper: 1..6, default 3. */
   keepers?: number;
   keeper_cost?: ReplayKeeperCost;
+  /** Taxi squad spots, 0..5, dynasty leagues only; left out: 0. */
+  taxi?: number;
 }
 
 export type ReplayStart = 'full' | 'now';
@@ -400,6 +402,8 @@ export interface ReplaySettings {
   rookie_order: ReplayRookieOrder;
   keepers: number;
   keeper_cost: ReplayKeeperCost;
+  /** Taxi squad spots per team (dynasty leagues; 0 = none). Optional: answers from before taxi squads. */
+  taxi?: number;
 }
 
 /** "refresh": a live league whose next week's real games are not in yet. "next_season": a finished dynasty or keeper
@@ -458,6 +462,8 @@ export interface ReplaySummary {
   updated_at: string | null;
   /** The user's IR players who lost their tag: adds, claims and trades are refused while non-empty. */
   ir_blocked: ReplayPlayerRef[];
+  /** The user's taxi players past their second season: adds, claims and trades are refused while non-empty. */
+  taxi_blocked?: ReplayPlayerRef[];
   /** Injury tags are loaded for this season. */
   has_injuries: boolean;
   /** Trades can be made now: through the deadline week and its waiver phase. */
@@ -595,6 +601,11 @@ export interface ReplayIrRow extends ReplayPlayerRow {
   starting: false;
 }
 
+export interface ReplayTaxiRow extends ReplayPlayerRow {
+  slot: 'TAXI';
+  starting: false;
+}
+
 /** A roster for one week: starters in slot order, then the bench (current week only). */
 export interface ReplayTeam {
   team: ReplayTeamRef;
@@ -612,6 +623,10 @@ export interface ReplayTeam {
   bench_recorded: boolean;
   /** The IR slot: current week only, else []. Never in `results`. */
   ir: ReplayIrRow[];
+  /** The taxi squad: current week only, else []. Never in `results`. Optional: answers from before taxi squads. */
+  taxi?: ReplayTaxiRow[];
+  /** Active players who could go on the taxi squad now (rookies and second-year players; [] without one). */
+  taxi_eligible?: number[];
 }
 
 /** POST lineup body: {slot: player ids}; null goes back to the best lineup. */

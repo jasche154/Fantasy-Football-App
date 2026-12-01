@@ -42,7 +42,7 @@ def _open_spot_add(state: State, settings: Settings, know: Knowledge, team_id: i
     team = rs.team(state, team_id)
     if len(team.roster) >= settings.roster_size:
         return None
-    kept = [know.by_id[pid] for pid in rs.held(team)]
+    kept = [know.by_id[pid] for pid in rs.counted(team)]
     taken = rs.rostered(state) | set(state.locked)
     fits = [v for v in know.values if v.player_id not in taken and not v.out and v.position in SKILL
             and not replay_fans.banned(team, v.team) and not rv.crowded(kept, [v], v.position, settings)]
