@@ -14,6 +14,7 @@ ELIGIBLE = MappingProxyType({"FLEX": FLEX_POSITIONS, "SUPERFLEX": SUPERFLEX_POSI
 MAX_PER_SLOT = 3
 MAX_STARTERS = 12
 BENCH_RANGE = (1, 10)           # bench spots a new league may have (Settings.bench defaults to 6)
+DYNASTY_BENCH_MAX = 18          # a dynasty league keeps its players for good: deep benches (27-man rosters)
 
 STANDARD = MappingProxyType({"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1, "K": 1, "DST": 1})
 PRESETS = MappingProxyType({
@@ -21,6 +22,11 @@ PRESETS = MappingProxyType({
     "superflex": MappingProxyType({**STANDARD, "SUPERFLEX": 1}),
     "double_flex": MappingProxyType({**STANDARD, "FLEX": 2}),
 })
+
+
+def bench_max(mode: str) -> int:
+    """The most bench spots a league of that mode may have."""
+    return DYNASTY_BENCH_MAX if mode == "dynasty" else BENCH_RANGE[1]
 
 
 def eligible(slot: str) -> tuple[str, ...]:

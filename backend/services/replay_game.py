@@ -228,7 +228,7 @@ def drop(state: State, settings: Settings, data: SeasonData, player_id: int, *, 
 def ir_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
     """The user moves an eligible player from the active roster to IR."""
     know = knowledge(state, settings, data, seed=seed)
-    return replay_ir.place(state, know, rs.user_team(state).id, player_id)
+    return replay_ir.place(state, know, rs.user_team(state).id, player_id, settings.ir_slots)
 
 
 def ir_activate(state: State, settings: Settings, data: SeasonData, player_id: int, drop: int | None = None,

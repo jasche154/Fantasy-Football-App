@@ -537,7 +537,7 @@ def summary(game: Game) -> dict:
         "id": game.id, "name": game.name, "season": settings.season, "phase": state.phase, "week": state.week,
         "end_week": settings.end_week, "user_team_id": game.user.id,
         "settings": {**{key: getattr(settings, key) for key in SETTING_KEYS}, "starters": dict(settings.starters),
-                     "ir_slots": replay_ir.IR_SLOTS,
+                     "ir_slots": settings.ir_slots,
                      "scoring_rules": asdict(settings.scoring_rules) if settings.scoring_rules else None},
         "teams": [team_ref(game, t) for t in state.teams],
         "on_the_clock": replay_draft.on_the_clock(state, settings), "next_action": _next_action(game),
