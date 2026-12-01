@@ -953,14 +953,33 @@ that week's games on; only scoring a week reads its real points.
   rookie list naming him; anyone else (an undrafted veteran from before 2018) is unknown. Never from the season's
   own games. A season simulated whole ages every real player one season and makes its simulated rookies rookies,
   ranked for the rookie draft by the market's ADP; it has no dynasty list.
-  **Dynasty prices** (`services/replay_dynasty.py`, a dynasty league's season via `for_league`): each player's
-  ADP is his dynasty pick; the players the list lacks follow in their redraft order after its last pick; kickers
-  and defenses keep their redraft pick; a superflex league gets the board as its 1-QB list, so its QBs are placed
-  as the 2-QB list places them. The chart reads it like any ADP (the value curve per position, the preseason
-  order, `star`). `python -m services.replay_chart_eval --dynasty` scores the preseason chart against real points
-  over replacement summed over that season and the next two: Spearman 0.602 on the dynasty view against 0.578 on
-  the redraft chart (2018-2023 mean; better at RB and WR, worse at QB and TE); taking the preseason expert ranks
-  from the dynasty board as well scored 0.595 and was left out. A season without a dynasty list prices as redraft.
+  **Ages** (step "birth_dates", `services/replay_birth_dates.py`): nflverse's birth dates (`load_players`) are
+  downloaded by Prepare into the git-ignored `backend/data/cache/birth_dates.json` (again only once a season's
+  September 1 has passed since the last download, or on a forced run); a season build reads the cache alone and
+  sets `SeasonData.age`, each player's whole years on September 1, else his age at the NFL draft (the draft-picks
+  cache) plus the seasons since; anyone found by neither has no age. `SeasonData.rookie_pick` holds a player's draft
+  capital in his first two seasons: his place on his rookie season's rookie list (a class with no list, 2024 and
+  the live season, by NFL draft pick among its backs, receivers and tight ends: QBs placed that way scored worse) and his games before this season.
+  A season simulated whole ages every real player a year; a simulated rookie takes the offseason file's optional
+  `age`, else the median age of his position in the 2018-2025 NFL drafts (QB 23, RB/WR/TE 22, K 23).
+  **Dynasty prices** (`services/replay_dynasty.py`, `replay_dynasty_value.py`, `replay_dynasty_age.py`; a dynasty
+  league's season via `for_league`): the CPU startup draft and the ADP column follow that year's dynasty list (each
+  listed player at his pick, the rest after its last pick in redraft order, kickers and defenses at their redraft
+  pick; a superflex league gets the board as its 1-QB list). The trade chart is the one-season chart times what the
+  dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
+  services.replay_dynasty_age --fit` on every stored season with a dynasty list (each player on both lists: the
+  chart value of his dynasty pick over that of his one-season pick, the mean log ratio by position and age, made
+  non-increasing in age). The curve at 21 / 25 / 29 / 33: QB 2.20 / 1.39 / 1.12 / 0.84, RB 1.22 / 0.90 / 0.73 /
+  0.49, WR 2.10 / 1.23 / 0.82 / 0.63, TE 4.83 / 1.39 / 0.87 / 0.54 (an unknown age: 1.0). On top, a rookie or
+  second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list,
+  fading to nothing over his first 34 NFL games (two seasons: the one hand-set number, the user's "first two
+  seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a
+  dynasty list (the live and simulated seasons). `python -m services.replay_chart_eval --dynasty` scores the
+  preseason chart against real points over replacement summed over that season and the next two, each season on
+  an age curve fitted without it: 2018-2023 mean Spearman 0.621, against 0.602 for the old dynasty-board chart and
+  0.578 for the one-season chart; QB 0.582 (one-season 0.576), RB 0.658 (0.620), WR 0.652 (0.585), TE 0.562
+  (0.545); first- and second-year players 0.488 (0.464). Over all eight seasons 0.617 (0.585), with QB 0.538 below
+  the one-season 0.549 (2024, two seasons to sum, is the one that loses). Redraft and keeper leagues are untouched.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
@@ -1548,7 +1567,9 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   A league that jumped in mid-season plays full seasons afterwards; a live-only league stays one only on a live
   season. **History** (`GET .../history`) lists your place and record in every finished season; the keepers
   screen is `GET/POST .../keepers`. Everything between seasons reads the new season as of before week 1, so it
-  shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`).
+  shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`):
+  young players and fresh high rookie picks are worth more (the age curve and the rookie floor above). In a dynasty
+  league every player row and the player card show his age ("Age 24") and "Rookie" / "2nd year" beside his team.
 - **Trading rookie draft picks** (dynasty, `services/replay_picks.py`): every team owns one pick per round of
   each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
   players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
