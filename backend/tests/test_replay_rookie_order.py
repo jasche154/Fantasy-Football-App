@@ -192,3 +192,36 @@ def test_a_superflex_rookie_draft_moves_a_drafted_qb_up_by_his_nfl_pick_and_the_
     board = views.draft(game(league, drafting, data), limit=200)["results"]
     assert [row["player"]["id"] for row in board] == superflex
     assert [row["adp"] for row in board] == sorted(row["adp"] for row in board)              # the column is the order
+
+
+def test_a_superflex_rookie_qb_never_goes_later_than_his_one_qb_place():
+    new, drafting = rolled(DYNASTY)
+    rookies = sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get)
+    qb = rookies[1]                                                       # early on the 1-QB board ...
+    picks = {pid: (1.0, 10 + n) for n, pid in enumerate(rookies)} | {qb: (1.0, 999)}  # ... the class's last NFL pick
+    data = replace(SECOND, players=MappingProxyType({**SECOND.players, qb: replace(SECOND.players[qb], position="QB")}),
+                   rookie_stand_in=MappingProxyType(picks))
+    known = data.as_of(0)
+
+    whole = sorted((p for p in known.players.values() if known.experience.get(p.player_id) == 0),
+                   key=lambda p: rrd._key(known, p, False))
+    place = [p.player_id for p in whole].index(qb) + 1
+
+    assert rrd._superflex_places(known)[qb] == place
+    assert rrd.board_adp(known, qb, True) == round(rrd._as_adp(rrd._list_adps(known), place), 2)
+
+
+def test_a_rookie_kicker_or_defense_sorts_after_every_skill_rookie():
+    new, drafting = rolled(DYNASTY)
+    taken = rs.rostered(drafting)
+    kicker, defense, skill = [pid for pid in sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get) if pid not in taken][:3]
+    players = {**SECOND.players, kicker: replace(SECOND.players[kicker], position="K", adp=1.0),
+               defense: replace(SECOND.players[defense], position="DST", adp=2.0),
+               skill: replace(SECOND.players[skill], adp=None)}                 # no list, no stand-in, no redraft ADP
+    unlisted = {kicker, defense, skill}
+    data = replace(SECOND, players=MappingProxyType(players), rookie_stand_in=MappingProxyType({}),
+                   rookie_adp=MappingProxyType({pid: adp for pid, adp in SECOND.rookie_adp.items() if pid not in unlisted}))
+
+    pool = [p.player_id for p in rrd.rookie_pool(drafting, data.as_of(0))]
+
+    assert pool[-2:] == [kicker, defense] and pool.index(skill) < pool.index(kicker)

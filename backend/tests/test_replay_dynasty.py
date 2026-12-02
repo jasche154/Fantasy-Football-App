@@ -107,23 +107,66 @@ def test_without_a_dynasty_list_a_dynasty_league_gets_the_season_marked_and_othe
     assert replay_dynasty.for_league(DATA, fakes.fake_settings(mode="dynasty")) is replay_dynasty.view(DATA)
 
 
-def test_a_superflex_season_gets_the_board_as_its_one_qb_list_and_its_qbs_placed_by_the_two_qb_list():
+def _superflex(dynasty: dict[int, float]) -> SeasonData:
+    """DATA on a 2-QB list (each QB at half his 1-QB pick) with `dynasty` as its dynasty list."""
     two_qb = {pid: replace(p, adp=p.adp * 0.5) if p.position == "QB" and p.adp else p for pid, p in DATA.players.items()}
-    data = replace(DATA, adp_format="2qb", players=MappingProxyType(two_qb),
+    return replace(DATA, adp_format="2qb", players=MappingProxyType(two_qb), dynasty_adp=MappingProxyType(dynasty),
                    scoring_adp=MappingProxyType({pid: p.adp for pid, p in DATA.players.items() if p.adp is not None}))
+
+
+def test_a_superflex_season_gets_the_board_as_its_one_qb_list_and_its_qbs_placed_by_the_two_qb_list():
+    data = _superflex(DYNASTY)
 
     view = replay_dynasty.view(data)
     board = replay_superflex.view(view)
 
-    assert view.players is data.players                             # the 2-QB list stays where it is
+    assert replay_dynasty.redraft(view).players is data.players     # the chart's 2-QB list stays where it is
     assert dict(view.scoring_adp) == {pid: p.adp for pid, p in replay_dynasty.view(DATA).players.items()
                                       if p.adp is not None}
     for pid in LISTED:
         if BASE.players[pid].position != "QB":
             assert board.players[pid].adp == DYNASTY[pid]            # non-QBs: their dynasty picks
-    qbs = sorted((p.adp, pid) for pid, p in data.players.items() if p.position == "QB" and p.adp is not None)
+    qbs = sorted((view.scoring_adp[pid], pid) for pid, p in data.players.items()
+                 if p.position == "QB" and p.adp is not None)
     placed = [board.players[pid].adp for _, pid in qbs]
-    assert placed == sorted(placed)                                 # QBs in the 2-QB list's order
+    assert placed == sorted(placed)                                 # QBs in the dynasty board's order
+    before = replay_superflex.view(replace(view, players=data.players)).players        # the 2-QB order, same slots
+    assert sorted(placed) == sorted(before[pid].adp for _, pid in qbs)
+
+
+def test_a_superflex_dynasty_board_orders_its_qbs_as_the_anchor_does_and_leaves_the_rest_alone():
+    from services import replay_dynasty_anchor
+
+    qbs = [pid for _, pid in sorted((p.adp, pid) for pid, p in BASE.players.items()
+                                    if p.position == "QB" and p.adp is not None)][:6]
+    listed_qbs = {pid: 20.0 + n for n, pid in enumerate(reversed(qbs))}     # the dynasty market reverses the 2-QB order
+    data = _superflex({**DYNASTY, **listed_qbs})
+
+    view = replay_dynasty.view(data)
+    board = replay_superflex.view(view).players
+    raw = replay_dynasty.redraft(view)
+    listed = {pid: pick for pid, pick in data.dynasty_adp.items() if raw.players[pid].position in SKILL}
+    anchor = replay_dynasty_anchor.superflex_picks(raw, listed)
+
+    on_board = sorted((pid for pid in anchor if board[pid].adp is not None), key=lambda pid: board[pid].adp)
+    assert on_board == sorted(anchor, key=anchor.get) == list(reversed(qbs))
+    others = {pid: p.adp for pid, p in board.items() if p.position != "QB"}
+    assert others == {pid: view.scoring_adp.get(pid) for pid in others}     # non-QBs: the dynasty board as is
+    assert others == {pid: p.adp for pid, p in replay_superflex.view(replace(view, players=data.players)).players.items()
+                      if p.position != "QB"}                                 # what they were before the QB re-order
+
+
+def test_a_superflex_dynasty_players_row_shows_the_draft_boards_adp():
+    settings = fakes.fake_settings(mode="dynasty")
+    settings = replace(settings, starters={**settings.starters, "SUPERFLEX": 1})
+    data = replay_dynasty.for_league(_superflex(DYNASTY), settings)
+
+    know = rv.knowledge(data, rv.league_settings(settings), 1, settings.end_week)
+    board = replay_chart.superflex_view(data.as_of(1)).players
+
+    qbs = [v for v in know.by_id.values() if v.position == "QB" and board[v.player_id].adp is not None]
+    assert qbs and all(v.adp == board[v.player_id].adp for v in know.by_id.values())
+    assert any(v.adp != data.players[v.player_id].adp for v in qbs)         # not the 2-QB redraft list's
 
 
 # ---------------- a season simulated whole ----------------

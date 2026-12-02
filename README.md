@@ -985,7 +985,8 @@ that week's games on; only scoring a week reads its real points.
   listed player at his pick; one the list lacks where the dynasty market puts a player of his one-season pick and
   age: his 1-QB pick as chart points times the fitted age multiple, read back as a pick, `replay_dynasty.stand_in`,
   so 2021's Pitts goes 17th instead of 163rd; kickers and defenses at their redraft pick; a superflex league gets the
-  board as its 1-QB list). A dynasty startup's draft room ranks by that board (Rank = the place on the board the draft
+  board as its 1-QB list, its QBs in the dynasty list's QB order, as their trade-value anchors are; the players list's
+  ADP column is that board's too). A dynasty startup's draft room ranks by that board (Rank = the place on the board the draft
   started with, and Pos rank the place at his position on it, so a pick renumbers nobody: QB5 stays QB5;
   ADP the board's, superflex-placed in a 2-QB league, Rd its round), not by the redraft expert rank. FFC's 2021 list
   itself has Mahomes at 2.5 and six QBs by pick 35 (Rodgers 57.9), from 290 mock drafts: the app keeps it as is. The trade chart is the one-season chart lifted by what
@@ -1673,11 +1674,11 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   position usually goes (`python -m services.replay_rookie_order --fit` -> `replay_rookie_order.json`: per position,
   rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
   NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far
-  too low); an undrafted rookie last, by redraft ADP. The draft room's Rank, ADP and Rd columns are that order and
+  too low); an undrafted rookie last, by redraft ADP; kickers and defenses after every other rookie. The draft room's Rank, ADP and Rd columns are that order and
   that rookie-draft ADP (a stand-in place is read as an ADP on that list: the ADP of the rookie at that place, one pick per place past its end, since a list's ADPs are average picks and its tail runs past its length), what the CPUs draft by.
   **Superflex** (a league that starts two QBs): FFC's rookie lists are 1-QB leagues' and no superflex one exists, so
   a drafted rookie QB goes at the geometric mean of his place on the 1-QB board and his rank by NFL overall pick among
-  the class's drafted QB / RB / WR / TE (hand-set: 2020 puts Burrow 4th, Tua 7th, Herbert 10th instead of 11th, 15th,
+  the class's drafted QB / RB / WR / TE, never later than his 1-QB place (hand-set: 2020 puts Burrow 4th, Tua 7th, Herbert 10th instead of 11th, 15th,
   19th; every QB superflex drafts took in round 1 in 2019-2023 lands in the first 14); everyone else keeps his order. Its order comes from last season's final places: the teams that missed the
   playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
@@ -1730,7 +1731,8 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   so the price of the average slot would make every pick gain as the season settles. The rookie draft's order is
   the non-playoff teams by regular-season record, worst first (the consolation games decide places, never picks),
   or by lottery, then the playoff teams by final place. A later draft's pick is any slot alike and 0.8 times a
-  year further out (a hand-set rule of thumb: no market prices those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
+  year further out than the first draft whose picks trade (during a rookie draft, that draft: next year's pick is
+  already one year out; a hand-set rule of thumb: no market prices those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
   CPU out of the race asks more for them.
 - **Trades during the rookie draft**: while it runs you can trade with the CPUs (players and picks, including
   the draft's own picks not yet made, labelled by round and pick number, "2027 pick 1.03"); the draft room has a
