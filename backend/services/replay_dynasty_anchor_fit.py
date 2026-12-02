@@ -15,11 +15,18 @@ the pick), so y - a = w (l - a) is a least-squares line through the origin; the 
 n, Sxx = sum (l - a)^2, Sxy = sum (y - a)(l - a), Syy = sum (y - a)^2 are all a fit needs and are kept in the JSON
 (`cells`), so `held_out(season)` refits without a season with no database.
 
-Week t's share of the season s = (t - 1) / S's last regular week. The weight is start + (full - start) x s^power
-(`curve`): `full` the weight a full season of evidence earns, `start` what the week-1 model (preseason ranks and
-projections, made later than the August list) earns before any game, both per position by least squares given the
-power, which the positions share and is chosen from POWER_GRID by leave-one-season-out error summed over every
-week.
+Week t's share of the season s = t / (S's last regular week + 1): 0 at the draft, 1 with every game seen. The weight
+is full x s^power (`curve`): 0 at the draft (the user's rule: a listed player is priced at the August market), `full`
+the weight a full season of evidence earns, per position by least squares given the power, which the positions share
+and is the smoothest of POWER_GRID the leave-one-season-out error over every week does not punish (POWER_TOLERANCE).
+
+The players the season's list lacks (on S + 1's) are rows too (`listed` false, with the parts of every stand-in
+rule, `_stand_ins`); they do not shape the weights. `stand_in_report` scores each rule of
+replay_dynasty_anchor.STAND_IN_RULES on them, leave one season out, on the listed players' weights (their own fitted
+path lost to the shared one on every rule): 2018-2024, 157 player-seasons, RMSE of the log value over every week /
+at the end and mean Spearman: previous (last season's list aged a year) 1.299 / 1.023, 0.401 / 0.553; floored (the
+preseason value, at least the list's last pick) 1.332 / 1.041, 0.414 / 0.562; none (the live value) 1.462 / 1.198,
+0.438 / 0.570; present (the preseason value) 1.545 / 1.134, 0.446 / 0.587 (without the rookie floor 1.685 / 1.233).
 """
 import logging
 import math
@@ -29,7 +36,12 @@ from collections.abc import Mapping, Sequence
 log = logging.getLogger(__name__)
 
 POSITIONS = ("QB", "RB", "WR", "TE")
-POWER_GRID = tuple(round(0.25 * n, 2) for n in range(1, 17))      # 0.25 .. 4.0
+POWER_GRID = (0.05, 0.1, 0.15, 0.2, 0.25, 0.33, 0.5, 0.75, 1.0, 1.5, 2.0)
+# Hand-set: the curve rises from 0 at the draft (the user's rule: a listed player is priced at the August market), and
+# the evidence wants most of its weight from week 1 (the week-1 model, preseason ranks made after the list, earns half
+# the weight): the smallest powers jump from 0 to 0.55 between the draft and week 1. The fit takes the smoothest path
+# (the largest power) whose leave-one-season-out error over every week is within this share of the best.
+POWER_TOLERANCE = 0.005
 SMOOTHING_GRID = tuple(round(0.1 * n, 1) for n in range(1, 11))   # 0.1 .. 1.0 (1.0: this week's live alone)
 MIN_LIVE = 1.0          # chart points: a live value of 0 (no projection, no rank) is read as this, as in the model
 
@@ -47,8 +59,10 @@ def rows(session, seasons: Sequence[int]) -> list[dict]:
     for season in seasons:
         data = replay_pool.load_season_data(session, season, "ppr", None, "ppr")
         later = replay_pool.load_season_data(session, season + 1, "ppr", None, "ppr")
-        both = {pid: pick for pid, pick in data.dynasty_adp.items()
-                if pid in later.dynasty_adp and pid in data.players and data.players[pid].position in POSITIONS}
+        earlier = (replay_pool.load_season_data(session, season - 1, "ppr", None, "ppr").dynasty_adp
+                   if season - 1 in replay_pool.ready_seasons(session) else {})
+        skill = {pid for pid, p in data.players.items() if p.position in POSITIONS and pid in later.dynasty_adp}
+        both = {pid: pick for pid, pick in data.dynasty_adp.items() if pid in skill}
         if not both:
             replay_pool.clear_cache()
             continue
@@ -58,20 +72,54 @@ def rows(session, seasons: Sequence[int]) -> list[dict]:
         with replay_dynasty_anchor.unanchored():
             for week in range(1, data.last_week + 2):
                 know = rv.knowledge(view, league, week, data.last_week, 0)
-                for pid in both:
+                for pid in skill:
                     if pid in know.by_id:
                         live[pid][week] = math.log(max(MIN_LIVE, know.by_id[pid].healthy_chart))
-        for pid, pick in both.items():
+        stand_ins = _stand_ins(view, league, skill - set(both), earlier)
+        for pid in skill:
             position, age = data.players[pid].position, data.age.get(pid)
             aging = (replay_dynasty_age.multiplier(position, age + 1) / replay_dynasty_age.multiplier(position, age)
                      if age is not None else 1.0)
-            found.append({"season": season, "player_id": pid, "name": data.players[pid].name, "position": position,
-                          "last_week": data.last_week, "anchor": math.log(pick_value(pick)),
-                          "target": math.log(pick_value(later.dynasty_adp[pid])) - math.log(aging),
-                          "live": live[pid]})
-        log.info("%d: %d players on both lists", season, len(both))
+            row = {"season": season, "player_id": pid, "name": data.players[pid].name, "position": position,
+                   "last_week": data.last_week, "listed": pid in both,
+                   "target": math.log(pick_value(later.dynasty_adp[pid])) - math.log(aging), "live": live[pid]}
+            found.append({**row, "anchor": math.log(pick_value(both[pid]))} if pid in both
+                         else {**row, "stand_in": stand_ins[pid]})
+        log.info("%d: %d players on both lists, %d on next year's only", season, len(both), len(skill) - len(both))
         replay_pool.clear_cache()
     return found
+
+
+def _stand_ins(view, league, pids, earlier: Mapping[int, float]) -> dict[int, dict]:
+    """{player the season's list lacks: the parts of every stand-in rule (replay_dynasty_anchor.stand_in)}: his
+    preseason dynasty value `pre` (0 without a preseason price), his preseason rookie `floor`, the value of the list's
+    `last` pick and last season's list value aged a year (`previous`, 0 if not listed then)."""
+    from services import replay_chart, replay_dynasty_value, replay_freeze
+
+    _, curve, _ = replay_freeze.chart_view(view, league)
+    priced = replay_chart.pre_picks(curve, 0)
+    floors = replay_dynasty_value.floors(curve, preseason=True)
+    last = replay_chart.pick_value(max(view.dynasty_adp.values()))
+    out = {}
+    for pid in pids:
+        position = view.players[pid].position
+        pre = replay_chart._lifted(curve, pid, position, replay_chart.pick_value(priced[pid])) if pid in priced else 0.0
+        out[pid] = {"pre": pre, "floor": floors.get(pid, 0.0), "last": last,
+                    "previous": _aged(view, pid, position, earlier.get(pid))}
+    return out
+
+
+def _aged(data, player_id: int, position: str, pick: float | None) -> float:
+    """pick_value(last season's list pick) a year older (x m(age) / m(age - 1), saturating); 0 without a pick."""
+    from services import replay_dynasty_age
+    from services.replay_chart import CHART_MAX, pick_value
+
+    if pick is None:
+        return 0.0
+    age = data.age.get(player_id)
+    ratio = (replay_dynasty_age.multiplier(position, age) / replay_dynasty_age.multiplier(position, age - 1)
+             if age is not None else 1.0)
+    return CHART_MAX * replay_dynasty_age.saturated(pick_value(pick) / CHART_MAX, ratio)
 
 
 def cells(found: Sequence[Mapping]) -> dict[str, dict[int, dict[int, list[float]]]]:
@@ -88,42 +136,33 @@ def cells(found: Sequence[Mapping]) -> dict[str, dict[int, dict[int, list[float]
 
 
 def share(week: int, last_week: int) -> float:
-    """0-1: the share of the season played before `week` (its games seen)."""
-    return min(1.0, max(0.0, (week - 1) / last_week))
+    """0-1: the share of the season seen by `week`: 0 at the draft (week 0), 1 with every regular game played."""
+    return min(1.0, max(0.0, week / (last_week + 1)))
 
 
-def curve(start: float, full: float, power: float, s: float) -> float:
-    """The weight at season share `s`: `start` before any game, `full` with the whole season seen."""
-    return start + (full - start) * s ** power
+def curve(full: float, power: float, s: float) -> float:
+    """The weight at season share `s`: 0 at the draft (the August market alone), `full` with the whole season seen."""
+    return full * s ** power
 
 
-def _shaped(found: Cells, last_weeks: Mapping[int, int], power: float,
-            skip: int | None) -> dict[str, tuple[float, float]]:
-    """{position: (start, full)} for this power, without season `skip`: y = start (1 - g) x + full g x by least squares
-    (g = s^power), from the cells' sums; each clipped to 0-1."""
+def _shaped(found: Cells, last_weeks: Mapping[int, int], power: float, skip: int | None) -> dict[str, float]:
+    """{position: full} for this power, without season `skip`: y = full g x by least squares (g = s^power), from the
+    cells' sums; clipped to 0-1."""
     out = {}
     for position, by_season in found.items():
-        aa = ab = bb = ay = by = 0.0
+        gxy = ggxx = 0.0
         for season, weeks in by_season.items():
             if season == skip:
                 continue
             for week, (_, sxx, sxy, _) in weeks.items():
                 g = share(week, last_weeks[season]) ** power
-                aa, ab, bb = aa + (1 - g) ** 2 * sxx, ab + (1 - g) * g * sxx, bb + g * g * sxx
-                ay, by = ay + (1 - g) * sxy, by + g * sxy
-        det = aa * bb - ab * ab
-        if det <= 0:
-            out[position] = (1.0, 1.0)
-            continue
-        start, full = (bb * ay - ab * by) / det, (aa * by - ab * ay) / det
-        out[position] = (min(1.0, max(0.0, start)), min(1.0, max(0.0, full)))
+                gxy, ggxx = gxy + g * sxy, ggxx + g * g * sxx
+        out[position] = min(1.0, max(0.0, gxy / ggxx)) if ggxx > 0 else 1.0
     return out
 
 
-def weight_of(fitted: Mapping[str, tuple[float, float]], power: float, position: str, week: int,
-              last_week: int) -> float:
-    start, full = fitted.get(position, (1.0, 1.0))
-    return curve(start, full, power, share(week, last_week))
+def weight_of(fitted: Mapping[str, float], power: float, position: str, week: int, last_week: int) -> float:
+    return curve(fitted.get(position, 1.0), power, share(week, last_week))
 
 
 def error(weeks: Mapping[int, Sequence[float]], weight) -> tuple[float, float]:
@@ -136,7 +175,8 @@ def error(weeks: Mapping[int, Sequence[float]], weight) -> tuple[float, float]:
 
 
 def fit_power(found: Cells, last_weeks: Mapping[int, int]) -> float:
-    """The POWER_GRID power with the least leave-one-season-out squared error over every week."""
+    """The largest POWER_GRID power whose leave-one-season-out squared error over every week is within POWER_TOLERANCE
+    (on the RMSE) of the best power's: the smoothest path out of the draft the out-of-sample error does not punish."""
     def held(power: float) -> float:
         total = 0.0
         for season in last_weeks:
@@ -145,7 +185,9 @@ def fit_power(found: Cells, last_weeks: Mapping[int, int]) -> float:
                 total += error(by_season.get(season, {}),
                                lambda week: weight_of(full, power, position, week, last_weeks[season]))[0]
         return total
-    return min(POWER_GRID, key=held)
+    errors = {power: held(power) for power in POWER_GRID}
+    best = min(errors.values())
+    return max(power for power, total in errors.items() if total <= best * (1 + POWER_TOLERANCE) ** 2)
 
 
 def report(found: Cells, last_weeks: Mapping[int, int], power: float) -> dict:
@@ -213,8 +255,8 @@ def held_error(found: Cells, last_weeks: Mapping[int, int], power: float) -> flo
 def fit_cells(found: Cells, last_weeks: Mapping[int, int], smoothing: float = 1.0) -> dict:
     """What replay_dynasty_anchor.json holds, from `cells` (of rows smoothed at `smoothing`)."""
     power = fit_power(found, last_weeks)
-    return {"smoothing": smoothing, "power": power, "weights": {p: [round(start, 3), round(full, 3)]
-                                        for p, (start, full) in sorted(_shaped(found, last_weeks, power, None).items())},
+    return {"smoothing": smoothing, "power": power,
+            "weights": {p: round(full, 3) for p, full in sorted(_shaped(found, last_weeks, power, None).items())},
             "seasons": sorted(last_weeks), "last_weeks": {str(s): w for s, w in sorted(last_weeks.items())},
             "players": int(sum(weeks[min(weeks)][0] for by in found.values() for weeks in by.values() if weeks)),
             "free_weeks": {p: {str(w): v for w, v in ws.items()} for p, ws in free_weeks(found).items()},
@@ -225,17 +267,61 @@ def fit_cells(found: Cells, last_weeks: Mapping[int, int], smoothing: float = 1.
 
 def fit_rows(found: Sequence[Mapping]) -> dict:
     """The fit from `rows`: the SMOOTHING_GRID smoothing with the least leave-one-season-out error over every week
-    (each at its own best power), then `fit_cells` at it; the error of each smoothing is kept (`by_smoothing`)."""
-    last_weeks = {row["season"]: row["last_week"] for row in found}
+    (each at its own best power), then `fit_cells` at it on the listed players; the error of each smoothing is kept
+    (`by_smoothing`), and the stand-in rules for the players the list lacks are compared (`stand_ins`)."""
+    listed = [row for row in found if row.get("listed", True)]
+    last_weeks = {row["season"]: row["last_week"] for row in listed}
     tried = {}
     for smoothing in SMOOTHING_GRID:
-        found_cells = cells(smoothed_rows(found, smoothing))
+        found_cells = cells(smoothed_rows(listed, smoothing))
         tried[smoothing] = held_error(found_cells, last_weeks, fit_power(found_cells, last_weeks))
     best = min(tried, key=tried.get)
-    today = report(cells(found), last_weeks, 1.0)          # w = 1 on this week's live alone: today's model
-    return {**fit_cells(cells(smoothed_rows(found, best)), last_weeks, best),
-            "by_smoothing": {str(k): round(v, 4) for k, v in tried.items()},
-            "today_rmse": {mark: by_name["live"] for mark, by_name in today.items()}}
+    today = report(cells(listed), last_weeks, 1.0)          # w = 1 on this week's live alone: today's model
+    fitted = fit_cells(cells(smoothed_rows(listed, best)), last_weeks, best)
+    return {**fitted, "by_smoothing": {str(k): round(v, 4) for k, v in tried.items()},
+            "today_rmse": {mark: by_name["live"] for mark, by_name in today.items()},
+            "stand_ins": stand_in_report(smoothed_rows(found, best), last_weeks, fitted["power"])}
+
+
+def stand_in_report(found: Sequence[Mapping], last_weeks: Mapping[int, int], power: float) -> dict:
+    """{rule: {"unlisted" | "all": {RMSE and mean Spearman of the log value at the season's end and over every
+    week}}}, leave one season out: each replay_dynasty_anchor.STAND_IN_RULES rule anchors the players the season's
+    list lacks (on the weights fitted on the listed players without the season); "all" pools both groups."""
+    from services.replay_dynasty_anchor import STAND_IN_RULES, stand_in
+
+    listed_cells = cells([row for row in found if row["listed"]])
+    held = {season: _shaped(listed_cells, last_weeks, power, season) for season in last_weeks}
+    out = {}
+    for rule in STAND_IN_RULES:
+        by_group: dict = {"unlisted": defaultdict(list), "all": defaultdict(list)}
+        for row in found:
+            anchor = row["anchor"] if row["listed"] else _log_or_none(stand_in(**row["stand_in"], rule=rule))
+            for week, live in row["live"].items():
+                w = weight_of(held[row["season"]], power, row["position"], int(week), row["last_week"])
+                guess = live if anchor is None else anchor + w * (live - anchor)
+                end = int(week) == row["last_week"] + 1
+                for group in (("all",) if row["listed"] else ("unlisted", "all")):
+                    by_group[group][(row["season"], int(week), end)].append((guess, row["target"]))
+        out[rule] = {group: _scores(by_cell) for group, by_cell in by_group.items()}
+    return out
+
+
+def _log_or_none(value: float) -> float | None:
+    return math.log(max(MIN_LIVE, value)) if value > 0 else None
+
+
+def _scores(by_cell: Mapping[tuple[int, int, bool], Sequence[tuple[float, float]]]) -> dict[str, float]:
+    """RMSE and the mean Spearman over (season, week) cells, over every week and at the season's end."""
+    from services.replay_chart_eval_stats import spearman
+
+    out = {}
+    for mark, keep in (("all", lambda end: True), ("end", lambda end: end)):
+        pairs = [pair for (_, _, end), found in by_cell.items() if keep(end) for pair in found]
+        rhos = [rho for (_, _, end), found in by_cell.items() if keep(end) and len(found) > 4
+                and (rho := spearman([g for g, _ in found], [t for _, t in found])) is not None]
+        out[f"rmse_{mark}"] = round(math.sqrt(sum((g - t) ** 2 for g, t in pairs) / len(pairs)), 4)
+        out[f"spearman_{mark}"] = round(sum(rhos) / len(rhos), 4)
+    return out
 
 
 def fit(session, seasons: Sequence[int]) -> dict:

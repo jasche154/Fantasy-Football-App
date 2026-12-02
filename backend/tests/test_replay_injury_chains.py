@@ -17,7 +17,7 @@ from types import MappingProxyType
 
 import pytest
 
-from services import replay_dynasty, replay_state as rs, replay_values as rv
+from services import replay_dynasty, replay_dynasty_age, replay_state as rs, replay_values as rv
 from services.replay_pool import SKILL, Injury
 from tests import replay_fakes as fakes
 from tests.test_replay_rebuild_chains import DYNASTY, SLACK, _accepted, _payments, _worth
@@ -29,13 +29,20 @@ STAR_CHART = 450.0             # a starter the user's packages can reach (a 1000
 SEED = 0
 
 
+def young(position: str, age: int | None) -> bool:
+    """An age multiple of at least 1: an older player out for the season is priced 0 by any CPU (replay_styles.spent),
+    so no chain runs through him."""
+    return replay_dynasty_age.multiplier(position, age) >= 1
+
+
 def _season():
     """The fake season, dynasty-marked, and the CPU star who is out for good from week HURT."""
     data = fakes.fake_season()
     state = fakes.drafted_state(DYNASTY)
     know = rv.knowledge(replay_dynasty.view(data), rv.league_settings(DYNASTY), HEALTHY, DYNASTY.end_week, SEED)
     star, seller = min(((pid, team.id) for team in state.teams if not team.is_user for pid in team.roster
-                        if know.by_id[pid].position in SKILL and not know.by_id[pid].out and pid != fakes.NEVER_PLAYED_ID),
+                        if know.by_id[pid].position in SKILL and not know.by_id[pid].out and pid != fakes.NEVER_PLAYED_ID
+                        and young(know.by_id[pid].position, data.age.get(pid))),
                        key=lambda found: (abs(know.by_id[found[0]].healthy_chart - STAR_CHART), found[0]))
     later = range(HURT, data.last_week + 1)
     hurt = fakes.patched(fakes.tagged(data, {(star, w): Injury("IR") for w in later}),
