@@ -155,3 +155,128 @@ def test_the_strength_reads_only_what_is_known_before_the_week():
     real = picks.values(week, settings, ids, fakes.fake_knowledge(4, settings, data))
 
     assert picks.values(week, settings, ids, fakes.fake_knowledge(4, settings, changed)) == real
+
+
+# ---------------- this week's trades are undone before the strength is read ----------------
+
+def _traded(week_offset: int) -> tuple[rs.State, rs.State, int, int, rs.Settings]:
+    """(before, after): team 2's best skill player traded to team 3 for team 3's worst, the accepted Offer dated
+    `week_offset` weeks before the state's week; the Offer also carries a pick id."""
+    settings = fakes.fake_settings(mode="dynasty")
+    before = fakes.drafted_state(settings)
+    know = fakes.fake_knowledge(1, settings)
+    two, three = rs.team(before, 2), rs.team(before, 3)
+    star = max((p for p in two.roster if know.by_id[p].position in ("RB", "WR")), key=lambda p: know.by_id[p].chart)
+    scrub = min((p for p in three.roster if know.by_id[p].position in ("RB", "WR")), key=lambda p: know.by_id[p].chart)
+    moved = rs.with_team(rs.with_team(before, replace(two, roster=tuple(p if p != star else scrub for p in two.roster))),
+                         replace(three, roster=tuple(p if p != scrub else star for p in three.roster)))
+    deal = rs.Offer(1, before.week - week_offset, 2, 3, (star, picks.pick_id(settings.season + 1, 2, 2)), (scrub,),
+                    "accepted")
+    return before, replace(moved, offers=(deal,)), star, scrub, settings
+
+
+def _firsts(state: rs.State, settings: rs.Settings) -> list[float]:
+    know = fakes.fake_knowledge(1, settings)
+    return [picks.value(state, settings, know, picks.pick_id(settings.season + 1, 1, team)) for team in (2, 3)]
+
+
+def test_a_star_traded_this_week_moves_no_pick_until_a_game_is_played_with_it():
+    """The dump-your-starters exploit: team 2 sends its best player away; its first and team 3's keep their price
+    this week, and move once the trade is from an earlier week."""
+    before, now, _, _, settings = _traded(0)
+    _, earlier, _, _, _ = _traded(1)
+
+    assert _firsts(now, settings) == _firsts(before, settings)
+    weaker, stronger = _firsts(earlier, settings)
+    assert weaker > _firsts(before, settings)[0] and stronger < _firsts(before, settings)[1]
+
+
+def test_undoing_a_trade_puts_the_players_back_and_never_a_pick():
+    before, now, star, scrub, _ = _traded(0)
+
+    rosters = odds._rosters(now)
+
+    assert star in rosters[2] and scrub not in rosters[2] and star not in rosters[3] and scrub in rosters[3]
+    assert all(pid >= 0 for held in rosters.values() for pid in held)
+    assert rosters == {team.id: tuple(sorted(rs.counted(team))) for team in before.teams}
+
+
+# ---------------- the race, worked out by hand ----------------
+
+def test_one_game_left_gives_the_rank_odds_worked_out_by_hand():
+    """Four teams, one coin-flip game each left (A v D, B v C), the points deciding a tie on wins (spread 0):
+    A 2-0 (300 points), B 1-0-1 (250: 1.5 wins), C 1-1 (200), D 0-1-1 (100: 0.5 wins). Taken one team at a time,
+    the others independent:
+    A ends 2 or 3; only B's 2.5 over A's 2 passes it (1/4): A first 3/4, second 1/4.
+    B at 1.5 (1/2): A above, C above at 2 (1/2), D at 1.5 ties but has fewer points: 2nd or 3rd alike;
+      B at 2.5 (1/2): only A at 3 above (1/2): 1st or 2nd alike. So B: 1/4, 1/2, 1/4.
+    C at 1 (1/2): A and B above, D above at 1.5 (1/2): 3rd or 4th; C at 2: A above (a tie at 2 has fewer points),
+      B above at 2.5 (1/2): 2nd or 3rd. So C: 0, 1/4, 1/2, 1/4.
+    D at 0.5: last; at 1.5 (1/2): A and B above (B's tie has more points), C above at 2 (1/2). So D: 0, 0, 1/4, 3/4.
+    Every rank's column already sums to 1, so the balancing leaves the table as it is."""
+    rows = [{"team_id": team, "wins": wins, "ties": ties, "points_for": points}
+            for team, wins, ties, points in ((1, 2, 0, 300.0), (2, 1, 1, 250.0), (3, 1, 0, 200.0), (4, 0, 1, 100.0))]
+
+    ranks = odds._rank_odds(*odds._race(rows, (((1, 4), (2, 3)),), None, []))
+
+    expected = {1: [0.75, 0.25, 0, 0], 2: [0.25, 0.5, 0.25, 0], 3: [0, 0.25, 0.5, 0.25], 4: [0, 0, 0.25, 0.75]}
+    assert {team: pytest.approx(row, abs=1e-9) for team, row in expected.items()} == ranks
+
+
+def test_two_teams_level_on_wins_rank_by_points():
+    """No game left: the one with more points is above. One game left: a 30-point lead holds more often than not."""
+    rows = ((1, 5.0, 900.0), (2, 5.0, 870.0))
+
+    done = odds._rank_odds(rows, ((1.0,), (1.0,)), (0.0, 0.0), 0.0)
+    level = odds._rank_odds(rows, ((0.5, 0.5), (0.5, 0.5)), (0.0, 0.0), 60.0)
+
+    assert done == {1: [1.0, 0.0], 2: [0.0, 1.0]}
+    assert 0.5 < level[1][0] < 1.0 and level[1][0] == pytest.approx(level[2][1])
+
+
+# ---------------- three-round brackets ----------------
+
+def _sums(found, teams: int) -> None:
+    assert all(sum(row) == pytest.approx(1.0) for row in found.values())
+    assert all(sum(row[s] for row in found.values()) == pytest.approx(1.0) for s in range(teams))
+
+
+@pytest.mark.parametrize("spots", [6, 8])
+def test_a_three_round_bracket_settles_round_by_round(spots):
+    """12 teams, 6 or 8 in the bracket (slot 12 = champion, 9-12 the semi-finalists' places, 13 - P to 8 the
+    first-round losers'). Before it: a bye seed (6 teams: seeds 1-2) ends 1-4 alike, every other seed 1-4 or the
+    losers' places half and half. After round one: the losers split their places, the semi-finalists 1-4. In the
+    final week: the final's two split slots 11-12, the third-place game's 9-10. After the final: exact."""
+    settings = small(teams=12, playoff_teams=spots, regular_season_weeks=3, trade_deadline_week=2)
+    done = complete(settings)
+    weeks = settings.regular_season_weeks
+    seeds = [row["team_id"] for row in rs.standings(done)][:spots]
+    byes = 8 - spots
+    losers = range(12 - spots, 8)                              # slots of places 5..P (0-based: places P..5)
+
+    before = odds.slot_odds(_upto(done, weeks), settings)
+    _sums(before, 12)
+    for seed, team in enumerate(seeds, start=1):
+        top = 0.25 if seed <= byes else 0.125
+        assert before[team][8:] == pytest.approx((top,) * 4)
+        assert [before[team][s] for s in losers] == pytest.approx([0.0 if seed <= byes else 0.5 / (spots - 4)] * (spots - 4))
+
+    after_one = odds.slot_odds(_upto(done, weeks + 1), settings)
+    _sums(after_one, 12)
+    semis = {team for game in done.results[weeks + 1].matchups[:2] for team in game}
+    for team in seeds:
+        if team in semis:
+            assert after_one[team][8:] == pytest.approx((0.25,) * 4)
+        else:
+            assert [after_one[team][s] for s in losers] == pytest.approx([1 / (spots - 4)] * (spots - 4))
+
+    final_week = odds.slot_odds(_upto(done, weeks + 2), settings)
+    _sums(final_week, 12)
+    final, third = done.results[weeks + 2].matchups[:2]
+    assert all(final_week[team][10:] == pytest.approx((0.5, 0.5)) for team in final)
+    assert all(final_week[team][8:10] == pytest.approx((0.5, 0.5)) for team in third)
+
+    settled = odds.slot_odds(done, settings)
+    _sums(settled, 12)
+    assert all(max(row) == 1.0 for row in settled.values())
+    assert {team: row.index(1.0) + 1 for team, row in settled.items()} == _picked_slots(done, settings)
