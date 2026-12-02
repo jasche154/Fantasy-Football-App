@@ -14,28 +14,39 @@ moves as fast as this week's position rank: Kyle Pitts 548 -> 303 -> 862 -> 190 
   replacement summed over three seasons in a 12-team superflex league, 2018-2023: Spearman all 0.636, QB 0.559;
   the 2-QB one-season list's QB order on the dynasty board 0.628 / 0.573; the live value alone 0.641 / 0.547.
   Under 12 teams the list value is tapered as his preseason pick is (replay_league_size). A player the list lacks
-  takes his preseason dynasty value (the age-lifted preseason one-season pick, the rookie floor: today's model at
-  week 0) as the stand-in; one with no preseason price at all has no anchor and keeps the live value.
+  is anchored on `stand_in` (STAND_IN "floored"): his preseason dynasty value (the age-lifted preseason one-season
+  pick) or his preseason rookie floor, at least the value of the list's last pick, so a player with no preseason price
+  is anchored too (Cordarrelle Patterson 2021: 416 -> 107 at week 9; next August's list, aged back, 80). Read off
+  preseason prices that already price a preseason injury, it is made a healthy price first
+  (replay_chart._healthy_stand_in), so the injury rule takes the injury once. The rules were compared leave one
+  season out on the players next August's list has (replay_dynasty_anchor_fit.stand_in_report): last season's list
+  aged a year scored best, but SeasonData does not carry it; this one is next. A season without a list (a simulated
+  future) anchors everyone on his preseason value, as before.
 - mean (`smoothed`): the running mean of log live, moved SMOOTHING of the way to each week's value (a single week's
   live chart is noisy: the fit weighs a smoothed one higher and it predicts the market better). A frozen
   (injured) player's mean waits for his return.
-- w (`weight`): start + (full - start) x s^power, s the share of the regular season played
-  (replay_dynasty_anchor_fit, fitted on next August's dynasty list, the market's own verdict on a season).
+- w (`weight`): full x s^power, s = week / (last regular week + 1): 0 at the draft (the user's rule: the August
+  market alone), `full` with the whole season seen (replay_dynasty_anchor_fit, fitted on next August's dynasty list,
+  the market's own verdict on a season).
 
 Fitted 2018-2024 against the next year's list (756 player-seasons on both lists, ppr; aged a year through the age
-curve; refitted December 2026 on the workload form; the list stand-ins reach neither fit nor anchor): smoothing
-0.4, power 0.25, start -> full QB 0.54 -> 0.61, RB 0.68 -> 0.65, WR 0.62 -> 0.67, TE 0.51 -> 0.59. The week-1 model
-(preseason ranks and projections, made after the August list) already earns half the weight: the list and the
-model err differently, and later weeks add little on top. Leave-one-season-out RMSE of the log value (40 picks per
-unit), at the season's end: 0.765 against 0.967 for today's live chart and 1.005 for the anchor alone (QB 0.733 /
-0.979 / 0.948, RB 0.789 / 0.973 / 1.029, WR 0.760 / 0.954 / 1.007, TE 0.751 / 0.980 / 1.003); mid-season 0.834 /
-0.918 / 1.005; over every week 0.833 / 0.924 / 1.002 (first fit: 0.761 / 0.986 at the end).
+curve; refitted December 2026): smoothing 0.4, power 0.25 (the smoothest path within POWER_TOLERANCE of the best), full
+QB 0.681, RB 0.739, WR 0.749, TE 0.658; at weeks 0, 1, 2, 4, 8 and the end of an 18-week season QB 0 / 0.33 / 0.39 /
+0.46 / 0.55 / 0.68, RB 0 / 0.35 / 0.42 / 0.50 / 0.60 / 0.74, WR 0 / 0.36 / 0.43 / 0.51 / 0.60 / 0.75, TE 0 / 0.32 /
+0.38 / 0.45 / 0.53 / 0.66. The evidence wants a cliff: the week-1 model (preseason ranks made after the list) earns
+0.53-0.59 before any game, so the fitted curve with its start free (the previous form) jumps from 0 at the draft to
+it at week 1; a ramp costs out-of-sample error as it gets gentler (RMSE over every week 0.833 cliff, 0.836 at power
+0.25, 0.843 at 0.5). Leave-one-season-out RMSE of the log value (40 picks per unit), at the season's end: 0.777 (the
+cliff 0.765) against 0.967 for today's live chart and 1.005 for the anchor alone (QB 0.741, RB 0.803, WR 0.774, TE
+0.761); mid-season 0.833 (cliff 0.834); over every week 0.836 (cliff 0.833); mean Spearman at the end 0.799 (cliff
+0.796).
 
 Applied in replay_chart.base_charts before the injury freeze, so a hurt player's frozen value (and the dynasty
 injury rule's healthy value, replay_dynasty_value.injured) is the anchored one; one hurt before any game is frozen
-at no less than his anchor (the live value of a player who never played this season prices only the injury).
-pre_chart is the anchor. A shock moves the value by `sensitivity`; form_chart keeps the live evidence's size
-(moods and personas read it). Only a season marked `dynasty` reads any of it.
+at no less than his anchor (the live value of a player who never played this season prices only the injury), and at
+the draft he is his anchor before the injury rule, as in week 1 (Jonathan Taylor, PUP in 2023: 359 at the draft and
+886 in week 1, now 797 and 886: the vague report against the dated one). pre_chart is the anchor. A shock moves the
+value by `sensitivity`; form_chart keeps the live evidence's size (moods and personas read it). Only a season marked `dynasty` reads any of it.
 
 Fitted values: replay_dynasty_anchor.json (`python -m services.replay_dynasty_anchor --fit`, read-only on the
 database, about 15 minutes; `held_out(season)` refits the weights without a season from the JSON's sums, the
@@ -119,19 +130,43 @@ def sensitivity(position: str, week: int, last_week: int) -> float:
     return weight(position, week, last_week) * (smoothing() if week > 1 else 1.0)
 
 
+# How a player the season's dynasty list lacks is anchored (`stand_in`), compared leave one season out by
+# replay_dynasty_anchor_fit.stand_in_report (numbers in its docstring). "previous" (last season's list value aged a
+# year, else "floored") scored best, but SeasonData does not carry last season's list; "floored" is next.
+STAND_IN_RULES = ("previous", "floored", "none", "present")
+STAND_IN = "floored"
+
+
+def stand_in(pre: float, floor: float, last: float, previous: float = 0.0, rule: str = STAND_IN) -> float:
+    """The anchor of a player the list lacks (0: none, the live value alone): `pre` his preseason dynasty value, `floor`
+    his preseason rookie floor, `last` the value of the list's last pick (0 without a list), `previous` last season's
+    list value aged a year (0 if not listed then)."""
+    if rule == "none":
+        return 0.0
+    if rule == "present":
+        return max(pre, floor)
+    if rule == "previous" and previous > 0:
+        return max(previous, floor)
+    return max(pre, floor, last)
+
+
 def anchor_of(data: SeasonData, anchors: Mapping[int, float], player_id: int, priced: Mapping[int, float],
               picks: Mapping[int, float], pre: float) -> float:
     """His anchor in replay_chart.base_charts: his dynasty-list value (`anchors`), tapered like his preseason pick
-    under 12 teams (`priced`: preseason picks on the sized curve, `picks` on the 12-team one); else `pre`, his
-    preseason dynasty value (0: no preseason price, no anchor). 0 outside a dynasty season and without a fit
-    (`unanchored`: the live value exactly as before the anchor)."""
+    under 12 teams (`priced`: preseason picks on the sized curve, `picks` on the 12-team one); else the `stand_in` of
+    `pre`, his preseason dynasty value with his rookie floor (0: no preseason price) and, for a skill player, the
+    list's last pick. 0
+    outside a dynasty season and without a fit (`unanchored`: the live value exactly as before the anchor)."""
     if not data.dynasty or "weights" not in _fitted():
         return 0.0
+    from services.replay_chart import pick_value
+
     listed = anchors.get(player_id)
-    if listed is None:
-        return pre
+    if listed is None:                  # the fit's population is skill players: a K / DST keeps his preseason value
+        skill = data.players[player_id].position in SKILL
+        last = pick_value(max(data.dynasty_adp.values())) if data.dynasty_adp and skill else 0.0
+        return stand_in(pre, 0.0, last)
     if player_id in priced and player_id in picks and priced[player_id] != picks[player_id]:
-        from services.replay_chart import pick_value
         listed *= pick_value(priced[player_id]) / pick_value(picks[player_id])
     return listed
 
@@ -250,12 +285,15 @@ def main(argv: list[str] | None = None) -> None:
         found = replay_dynasty_anchor_fit.fit(session, parse_seasons(args.seasons))
     FIT_PATH.write_text(compact_json(found), encoding="utf-8")
     _file.cache_clear()
-    log.info("Wrote %s: smoothing %s (held-out error by smoothing %s), power %s, weights (start, full) %s",
+    log.info("Wrote %s: smoothing %s (held-out error by smoothing %s), power %s, full weights %s",
              FIT_PATH.name, found["smoothing"], found["by_smoothing"], found["power"], found["weights"])
     log.info("Leave-one-season-out RMSE of the log value (fitted / smoothed live alone / anchor alone / today's live):")
     for mark, by_name in found["leave_one_out_rmse"].items():
         for name, by_key in (*by_name.items(), ("today", found["today_rmse"][mark])):
             log.info("  %-4s %-7s %s", mark, name, by_key)
+    log.info("Stand-in rules for the players the list lacks (%s in force), leave one season out:", STAND_IN)
+    for rule, by_group in found["stand_ins"].items():
+        log.info("  %-9s %s", rule, by_group)
 
 
 if __name__ == "__main__":

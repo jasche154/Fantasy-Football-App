@@ -1018,14 +1018,25 @@ that week's games on; only scoring a week reads its real points.
   lifted for age, with the rookie floor) moves as fast as the weekly rank does (Kyle Pitts 548 -> 303 -> 862 -> 190
   over 2021, Mahomes 730 -> 227 by week 10, a superflex rookie Herbert worth 24), so a dynasty value is
   anchor^(1 - w) x exp(mean)^w: the anchor is the value of his pick on that August's dynasty startup list (else
-  his preseason dynasty value; nothing for a player with no preseason price, who keeps the live value), the mean
-  is a running mean of the log live value (each week moves it 0.4 of the way; an injured player's waits for his
-  return) and w grows from about half before any game to about two thirds by the end (start -> full: QB 0.54 ->
-  0.61, RB 0.68 -> 0.65, WR 0.62 -> 0.67, TE 0.51 -> 0.59). All of it is fitted by `python -m
+  a stand-in: his preseason dynasty value or preseason rookie floor, at least the value of the list's last pick, as
+  a healthy price when a preseason injury already lowered his preseason ranks), the mean is a running mean of the
+  log live value (each week moves it 0.4 of the way; an injured player's waits for his return) and w = full x
+  (week / (last week + 1))^0.25: 0 at the startup draft, so a listed player is drafted at the market's price (Breece
+  Hall 2023 912, before 588), about a third by week 1 and two thirds to three quarters by the end (weeks 0 / 1 / 2 /
+  4 / 8 / end: QB 0 / 0.33 / 0.39 / 0.46 / 0.55 / 0.68, RB 0 / 0.35 / 0.42 / 0.50 / 0.60 / 0.74, WR 0 / 0.36 / 0.43
+  / 0.51 / 0.60 / 0.75, TE 0 / 0.32 / 0.38 / 0.45 / 0.53 / 0.66). The evidence alone would jump from 0 to about
+  0.55 at week 1 (the week-1 model already earns half the weight); the power is the smoothest whose held-out error is
+  within 0.5% of the best. All of it is fitted by `python -m
   services.replay_dynasty_anchor --fit` (`replay_dynasty_anchor.json`, about 15 minutes) on the market's own
   verdict: next August's dynasty list, 2018-2024, 756 player-seasons, aged a year through the age curve.
-  Leave-season-out RMSE of the log value at the season's end 0.765, against 0.967 for the live value alone and
-  1.005 for the anchor alone (QB 0.733 / 0.979, RB 0.789 / 0.973, WR 0.760 / 0.954, TE 0.751 / 0.980). In
+  Leave-season-out RMSE of the log value at the season's end 0.777 (0.765 with the jump at week 1), against 0.967
+  for the live value alone and 1.005 for the anchor alone (QB 0.741, RB 0.803, WR 0.774, TE 0.761). The stand-in
+  was chosen the same way, on the 157 player-seasons a list lacked and next August's had (RMSE over every week / at
+  the end): last season's list aged a year 1.299 / 1.023 (best, but a season does not carry last season's list),
+  the stand-in above 1.332 / 1.041, the live value alone 1.462 / 1.198, the old rule 1.685 / 1.233. Puka Nacua 2023
+  reads 162 at week 9 (before 123; next August's list says about 712), Cordarrelle Patterson 2021 107 (before 416;
+  next August's, aged back, 80), C.J. Stroud 2023 superflex no longer fades with his floor (228 -> 225 -> 388 by week
+  9). In
   superflex the listed QBs are re-slotted as the one-season superflex chart re-slots QBs, in the dynasty list's QB
   order (Spearman with three seasons of superflex points over replacement 2018-2023: all 0.636, QB 0.559; the
   2-QB list's own QB order 0.628 / 0.573). Under 12 teams the list value is tapered like the player's preseason
@@ -1036,11 +1047,13 @@ that week's games on; only scoring a week reads its real points.
   545 -> 462 -> 595 -> 342, Mahomes and Allen 2021 831 / 616 in week 1 and 492 / 702 in week 10, Chase starts at
   309 (before: 228), Herbert 2020 50 in week 1 and 373 at the end. The healthy value an injury discounts is this anchored
   one, and a player hurt before any game is frozen at no less than his anchor (his live value prices only the
-  injury): N'Keal Harry, 21, on IR from August 2019, is worth 270-281 (before: 141). `--dynasty` (the preseason
-  chart, each season on weights fitted without it): Spearman over eight seasons 0.629 (live value 0.619), RB 0.683
-  (0.683), WR 0.635 (0.631), TE 0.547 (0.539), first- and second-year players 0.452 (0.450), QB 0.539 (0.554:
-  the 1-QB dynasty list orders QBs worst of all, 0.430). Players a list lacks through a name mismatch (Kyle Pitts
-  and Travis Etienne in 2021) fall back to their preseason dynasty value. pre_chart is the anchor; form_chart keeps
+  injury), and at the draft he is his anchor before the injury rule too (Jonathan Taylor, PUP in 2023: 359 at the
+  draft and 886 in week 1, now 797 and 886, the vague report against the dated one): N'Keal Harry, 21, on IR from
+  August 2019, is worth 270-281 (before: 141). `--dynasty` (the preseason chart, each season on weights fitted
+  without it): Spearman over eight seasons 0.629 (live value 0.619), RB 0.683 (0.683), WR 0.633 (0.631), TE 0.543
+  (0.539), first- and second-year players 0.462 (0.450), QB 0.546 (0.554: the 1-QB dynasty list orders QBs worst of
+  all, 0.430). Players a list lacks through a name mismatch (Kyle Pitts and Travis Etienne in 2021) take the
+  stand-in. pre_chart is the anchor; form_chart keeps
   the size of what his recent games say (moods and personas read it), while a shock moves the value by the same
   share as the live value does.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in

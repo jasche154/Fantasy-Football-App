@@ -47,8 +47,9 @@ bye is behind him.
   the injury (frozen, before the return factor), S = replay_dynasty_value.season_share (SEASON_SHARE / his age
   multiple x the share of his team's games left). healthy_chart takes the return factor the same way.
   Its healthy value is anchored on the August dynasty market (replay_dynasty_anchor.anchored): the age-lifted
-  live value's running mean, blended with his dynasty-list value (else his preseason dynasty value), before the
-  freeze, so H, the frozen value and pre_chart (the anchor) carry it; a shock moves it by the same share
+  live value (with the rookie floor) and its running mean, blended with his dynasty-list value (else the stand-in:
+  his preseason dynasty value or rookie floor, at least the list's last pick, a healthy price: `_healthy_stand_in`;
+  the market alone at the draft), before the freeze, so H, the frozen value and pre_chart (the anchor) carry it; a shock moves it by the same share
   (`_shock_ratio`), while form_chart and shock_chart keep the live evidence's size for moods and personas.
 
 Pure: no database, no Knowledge.
@@ -288,6 +289,31 @@ def _times(data: SeasonData, value: float, ratio: float) -> float:
     return CHART_MAX * replay_dynasty_age.saturated(value / CHART_MAX, ratio) if value > 0 else 0.0
 
 
+def _floored(expert: float, model: float, floor: float) -> tuple[float, float]:
+    """Both parts lifted in proportion to `floor` (a fresh rookie pick: his draft slot's price) when below it."""
+    if floor <= expert + model:
+        return expert, model
+    if expert + model <= 0:
+        return 0.0, floor
+    lift = floor / (expert + model)
+    return expert * lift, model * lift
+
+
+def _healthy_stand_in(data: SeasonData, row: dict, value: float, end_week: int) -> float:
+    """A stand-in anchor (replay_dynasty_anchor.stand_in) of a player with a preseason hard tag, as a healthy price: his
+    preseason expert rank and ADP already price the injury (Kyler Murray, PUP in 2023: pick 115), so the stand-in is
+    divided by the share of a value the draft's injury rule keeps (the vague report's spread, this season's share of a
+    dynasty value), and that rule then takes the injury once."""
+    tag = data.injuries.get((row["player_id"], 1))
+    if value <= 0 or tag is None or not tag.hard or tag.tag not in replay_pool.PRESEASON_TAGS:
+        return value
+    games = _game_weeks(data, row["team"], 1, end_week)
+    keep = sum(chance * (1 - replay_chart_injury.discount(sum(w < back for w in games), len(games)))
+               for back, chance in replay_news.vague_odds(1, 0, tag.tag)) if games else 1.0
+    kept = 1 - replay_dynasty_value.season_share(data, row["player_id"], row["position"], 1.0) * (1 - keep)
+    return min(CHART_MAX, value / kept) if kept > 0 else value
+
+
 def _dynasty(data: SeasonData, row: dict, healthy: float, value: float, end_week: int) -> float:
     """`value` (one season's rules) as a dynasty league holds him: replay_dynasty_value.injured, `healthy` his value
     before the injury, the season left his team's games from this week on (unchanged outside a dynasty league)."""
@@ -392,14 +418,16 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             scale = _age_scale(data, pid, position, expert + model_part)   # 1.0 outside a dynasty league
             expert, model_part = expert * scale, model_part * scale
             pre = (_lifted(data, pid, position, pick_value(priced[pid])) if pid in priced else 0.0)
-            anchor = replay_dynasty_anchor.anchor_of(data, anchors, pid, priced, picks, pre)
+            expert, model_part = _floored(expert, model_part, floors.get(pid, 0.0))    # the live value the fit reads
+            anchor = replay_dynasty_anchor.anchor_of(data, anchors, pid, priced, picks,
+                                                     max(pre, pre_floors.get(pid, 0.0)))
+            if pid not in anchors:                      # a stand-in read off preseason prices: a healthy price
+                anchor = _healthy_stand_in(data, row, anchor, end_week)
             expert, model_part, pull, mean = replay_dynasty_anchor.anchored(data, position, week, anchor, expert,
                                                                             model_part, previous.get(pid))
             if means is not None and mean is not None:
                 means[pid] = previous.get(pid, mean) if pid in frozen else mean
-            if floors.get(pid, 0.0) > expert + model_part:          # a fresh rookie pick: his draft slot's price
-                lift = floors[pid] / (expert + model_part)
-                expert, model_part = expert * lift, model_part * lift
+            expert, model_part = _floored(expert, model_part, floors.get(pid, 0.0))    # an anchor below his floor
             if expert + model_part > CHART_MAX:         # the bye bump never lifts anyone past the top of the scale
                 expert, model_part = (part * CHART_MAX / (expert + model_part) for part in (expert, model_part))
             missed = None
