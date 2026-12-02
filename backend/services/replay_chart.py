@@ -191,6 +191,7 @@ def star(pre_rank: int | None) -> float:
 
 def fractional_ranks(scores: Mapping[int, float]) -> dict[int, float]:
     """{id: 1-based rank}. A lone score between two others sits between their ranks by where it falls between
+    their scores (evenly spaced scores get 1, 2, 3, ...); the top, the bottom and every tied score take the
     first rank their score holds, however many share it. Scores are compared at TIE_DIGITS decimals, so whether two
     tie does not hang on a float's last digit (Python 3.12+ sums floats with compensation: a tie broke differently)."""
     scores = {pid: round(score, TIE_DIGITS) for pid, score in scores.items()}
