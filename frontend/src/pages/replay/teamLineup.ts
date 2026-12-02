@@ -88,10 +88,17 @@ function starterWarning(row: ReplayRosterRow, slot: ReplaySlot): string | null {
   return null;
 }
 
-/** What is wrong with the starting lineup: empty slots, starters on bye, out, or tagged Q or D. */
+/** What is wrong with the starting lineup: empty slots, starters on bye, out, or tagged Q or D. A starter who
+ * cannot play (bye or out) with nobody on the bench who can take his slot leaves it empty in practice: said so,
+ * since the best lineup still lists him (the auto lineup never leaves a slot blank). */
 export function lineupWarnings(spots: readonly LineupSpot[]): string[] {
+  const playable = spots.filter((spot) => spot.slot === 'BN' && spot.row && !spot.row.out && !spot.row.bye);
   return spots.filter((spot) => spot.slot !== 'BN').flatMap((spot) => {
-    const warning = spot.row ? starterWarning(spot.row, spot.slot) : `The ${slotLabel(spot.slot)} slot is empty.`;
-    return warning ? [warning] : [];
+    if (!spot.row) return [`The ${slotLabel(spot.slot)} slot is empty.`];
+    const warning = starterWarning(spot.row, spot.slot);
+    if (!warning) return [];
+    const idle = spot.row.out || spot.row.bye;
+    const covered = playable.some((bench) => bench.row && slotAccepts(spot.slot, bench.row.player.position));
+    return [idle && !covered ? `${warning} Nobody on the bench can play ${slotLabel(spot.slot)}: the slot scores nothing.` : warning];
   });
 }

@@ -89,7 +89,8 @@ only *explains* numbers that came back from a tool call. Every output is labeled
   Wednesday waivers, FAAB bidding or free agency only, and trades; matchups are scored with the players' real points. Every number shown
   before a week is played is point-in-time (preseason ADP, that week's pre-game ESPN/Sleeper projection).
   Players carry Yahoo-style injury tags (Q, D, O, IR, PUP, SUS, EXE = commissioner's exempt list) from that week's official report and roster
-  status; a tagged starter raises a lineup warning. Each team has one IR slot: a player tagged O, IR or PUP
+  status; a tagged starter raises a lineup warning, and one who is out or on bye with nobody on the bench able to
+  take his slot says the slot scores nothing (the best lineup still lists him). Each team has one IR slot: a player tagged O, IR or PUP
   can be moved there, which frees his roster spot, and can trade places with another injured player. When
   he loses the tag you must activate him (dropping someone if the roster is full) or drop him before you
   can add, claim or trade for anyone. The Players screen shows each player's recent usage (snap %, targets,
@@ -218,7 +219,7 @@ Open <http://localhost:5173>. The UI talks to `http://localhost:8000` by default
 | **Player page** | Weekly chart of actual vs expected points, game log, NGS stats, projection, signals. **Position percentiles** rank his season stats against his position (green = good, red = bad, grey for context stats like aDOT; "Small sample" until he has enough volume). **What changed** compares his last 3 games with the earlier games (snap share, target share, air-yard share, targets, carries, pass attempts) and flags big moves |
 | **Odds & Props** | Pick a week: every game's kickoff, closing spread and total, and each team's implied total. **Show props** opens the player props stored for that game (expected passing/rushing/receiving yards, receptions, TDs implied by the lines) with how long before kickoff they were bought. Props appear game by game on game day; before that the page says why they're missing |
 | **Ask AI** | Ask questions in plain English; each answer shows which tools it used |
-| **Replay League** | A game: replay a past season against CPU managers. **Start:** under **New league** pick what to play (a past season, or a simulated one: the live season with **Full season** or **Jump in now**, or next season), then a season (or Random), 4–16 teams, the **league format** (Standard, Superflex, Double flex, each with a short note, or **Custom**, which shows 1–10 bench spots (6 by default; a dynasty league starts on 15, up to 18) and 0–3 starters per slot: QB, RB, WR, TE, FLEX, SFLX (superflex: a QB, RB, WR or TE), K, DST; at least one QB or SFLX, at most 12 starters; in superflex the CPUs value and draft quarterbacks much earlier), the **scoring** (PPR, half or standard, or **Custom**, which keeps the last preset as the base and shows points per reception 0–1.5, a TE premium of +0.5 or +1 per catch, 4 or 6 points per passing TD and −1 or −2 per turnover; played games always score exactly, but with custom settings the pre-game projections are estimates converted from the sites' PPR and standard numbers), your draft slot, the playoff weeks (14–16, 15–17 by default, or 16–18 when the season has a week 18) and how many teams make the playoffs (4–8, default 4 under 10 teams, 6 under 14, else 8), waivers (Wednesday waivers; FAAB bidding: $100 per team, blind bids, the highest bid wins, ties go by waiver priority, winning bids show in the activity log; or free agency only) and difficulty, then **Create league and draft**. Saved leagues are listed above the form (Resume, Delete). **Draft:** the board lists who is left by **Rank** (the preseason expert rank, or the ADP order for 2018–2019, as Yahoo shows a rank next to ADP), with the round that rank implies (**Rd**), ADP and the preseason projection (points a game); sort by Rank, ADP or Proj. Press **Draft** next to a player on your turn, or auto-pick one pick or the rest; the CPUs pick in between. **The week loop:** the one primary button at the top says what comes next. **Play week N** scores the week with the real results; then every unrostered player is on waivers, you put in claims on the Players tab (with a bid in a FAAB league), and **Sim to Wednesday** settles them (by priority, or by bid in FAAB) and lets the CPUs move; then lineups, free-agent adds and trades are open again until you play the next week. **Tabs:** My Team (set your lineup with Move, drop players, look at any team or past week), Matchup (your game and the week's scoreboard), Players (the waiver wire with each player's usage over his last 3 games, adds and claims; Show starts on available players, and typing a name searches every player, rostered ones with their team, until the box is cleared), Trades (players CPUs are shopping to you, CPU offers with each manager's message, and a builder that shows the CPU's verdict and mood before you propose) and League (standings, schedule, scoreboard, activity, and the league chat where the CPU managers talk after every week). The regular season runs until the playoff weeks you chose; then the top seeds play a title bracket (top seeds get a bye when it has 5–7 teams) and everyone else plays for the places below. **No hindsight:** nothing on screen comes from a week you have not played. Before a week is played you see only its pre-game projection; points, records and standings stop at the last week played, the My Team and Matchup week pickers end at the current week, and later weeks on the League scoreboard show the pairings only |
+| **Replay League** | A game: replay a past season against CPU managers. **Start:** under **New league** pick what to play (a past season, or a simulated one: the live season with **Full season** or **Jump in now**, or next season), then a season (or Random), 4–16 teams, the **league format** (Standard, Superflex, Double flex, each with a short note, or **Custom**; a dynasty league picks 1-QB, Superflex or Superflex + TE premium once, under **Dynasty lineup**, and its league format shows that lineup or Custom; which shows 1–10 bench spots (6 by default; a dynasty league starts on 15, up to 18) and 0–3 starters per slot: QB, RB, WR, TE, FLEX, SFLX (superflex: a QB, RB, WR or TE), K, DST; at least one QB or SFLX, at most 12 starters; in superflex the CPUs value and draft quarterbacks much earlier), the **scoring** (PPR, half or standard, or **Custom**, which keeps the last preset as the base and shows points per reception 0–1.5, a TE premium of +0.5 or +1 per catch, 4 or 6 points per passing TD and −1 or −2 per turnover; played games always score exactly, but with custom settings the pre-game projections are estimates converted from the sites' PPR and standard numbers), your draft slot, the playoff weeks (14–16, 15–17 by default, or 16–18 when the season has a week 18) and how many teams make the playoffs (4–8, default 4 under 10 teams, 6 under 14, else 8), waivers (Wednesday waivers, by rolling priority: reverse draft order at first, a team that wins a claim moves to the back; FAAB bidding: $100 per team, blind bids, the highest bid wins, ties go by waiver priority, winning bids show in the activity log; or free agency only) and difficulty, then **Create league and draft**. Saved leagues are listed above the form (Resume, Delete). **Draft:** the board lists who is left by **Rank** (the preseason expert rank, or the ADP order for 2018–2019, as Yahoo shows a rank next to ADP; in a dynasty startup or rookie draft the order the CPUs draft by), with the round that rank implies (**Rd**), **Pos rank** (his place among the players left at his position in Rank order), ADP and the preseason projection (points a game); sort by Rank, ADP or Proj. Press **Draft** next to a player on your turn, or auto-pick one pick or the rest; the CPUs pick in between. **The week loop:** the one primary button at the top says what comes next. **Play week N** scores the week with the real results; then every unrostered player is on waivers, you put in claims on the Players tab (with a bid in a FAAB league), and **Sim to Wednesday** settles them (by priority, or by bid in FAAB) and lets the CPUs move; then lineups, free-agent adds and trades are open again until you play the next week. **Tabs:** My Team (set your lineup with Move, drop players, look at any team or past week), Matchup (your game and the week's scoreboard), Players (the waiver wire with each player's usage over his last 3 games, adds and claims; Show starts on available players, and typing a name searches every player, rostered ones with their team, until the box is cleared), Trades (players CPUs are shopping to you, CPU offers with each manager's message, and a builder that shows the CPU's verdict and mood before you propose) and League (standings, schedule, scoreboard, activity, and the league chat where the CPU managers talk after every week). The regular season runs until the playoff weeks you chose; then the top seeds play a title bracket (top seeds get a bye when it has 5–7 teams) and everyone else plays for the places below. **No hindsight:** nothing on screen comes from a week you have not played. Before a week is played you see only its pre-game projection; points, records and standings stop at the last week played, the My Team and Matchup week pickers end at the current week, and later weeks on the League scoreboard show the pairings only |
 | **Settings** | League scoring, size, superflex, and TE premium (used everywhere); connect Yahoo; check integrations. **System** shows when the auto-update last ran and what it did, Odds API credits left, data freshness and the last backup, with **Back up now**. **API access** takes the token when the backend has `API_TOKEN` set |
 
 ## How the numbers work
@@ -943,23 +944,33 @@ that week's games on; only scoring a week reads its real points.
   **Dynasty lists and experience** (`services/replay_dynasty_data.py`, steps "dynasty_adp" and "draft_picks"):
   `replay_adp` also holds FFC's dynasty startup list (format `dynasty`) and rookie-draft list (`rookie`), stored
   exactly as published: no MyFantasyLeague tail and nobody borrowed from another list, matched by name (2018-2025:
-  85-216 dynasty players a season, every one matched; 30-45 rookies, 1-2 a season unmatched; FFC has no 2024 rookie
-  list and no 2026 list of either, December 2026). No league drafts "from" them (`replay_adp_format.DYNASTY_LISTS`,
+  85-216 dynasty players a season, every one matched; 30-45 rookies, every one matched but three FFC names the players
+  table lacks (Rodney Anderson 2019, Javian Hawkins 2021, Matt Corral 2022: never in a regular-season game) and a
+  "Deleted Deleted" row; FFC has no 2024 rookie list and no 2026 list of either, December 2026). FFC's lists are thin:
+  a player its mock drafts took too rarely is left out (2021's dynasty list names 142 players and lacks Kyle Pitts,
+  2025's names 85 and lacks Puka Nacua, Amon-Ra St. Brown and Drake London; 2022's rookie list lacks Garrett Wilson),
+  so a missing player is FFC's gap, not the matcher's. A list stored by an older matcher
+  (`adp_history.MATCHER_VERSION`, recorded per season under `replay_data.MATCHER_KEY`) is fetched once more by a
+  Prepare or the background update, never inside a request. No league drafts "from" them (`replay_adp_format.DYNASTY_LISTS`,
   outside `Settings.adp_format`'s choices), a season without them is still ready (the readiness row says
   `dynasty_adp` / `rookie_adp`), and "no list" is remembered like the draft lists'. They reach the season as
   `SeasonData.dynasty_adp` / `rookie_adp`, beside `experience` (NFL seasons before this one, 0 = rookie): a drafted
   player counts from his draft year (nflverse draft picks 2000 on, downloaded by Prepare into the git-ignored
-  `backend/data/cache/draft_picks.json`; a season build only reads it), an undrafted one from the first stored
-  rookie list naming him; anyone else (an undrafted veteran from before 2018) is unknown. Never from the season's
-  own games. A season simulated whole ages every real player one season and makes its simulated rookies rookies,
+  `backend/data/cache/draft_picks.json`; a season build only reads it), an undrafted one from his nflverse rookie
+  season (kept with the birth dates, below), else the first stored rookie list naming him; anyone else is unknown.
+  Never from the season's own games. Ages and experience cover every player at a fantasy position, so a dynasty
+  league's carried player outside the season's pool keeps them. A season simulated whole ages every real player one season and makes its simulated rookies rookies,
   ranked for the rookie draft by the market's ADP; it has no dynasty list.
-  **Ages** (step "birth_dates", `services/replay_birth_dates.py`): nflverse's birth dates (`load_players`) are
-  downloaded by Prepare into the git-ignored `backend/data/cache/birth_dates.json` (again only once a season's
-  September 1 has passed since the last download, or on a forced run); a season build reads the cache alone and
+  **Ages** (step "birth_dates", `services/replay_birth_dates.py`): nflverse's birth dates and rookie seasons
+  (`load_players`) are downloaded by Prepare into the git-ignored `backend/data/cache/birth_dates.json` (again only
+  once a season's September 1 has passed since the last download, for a cache saved without the rookie seasons, or on
+  a forced run); a season build reads the cache alone and
   sets `SeasonData.age`, each player's whole years on September 1, else his age at the NFL draft (the draft-picks
   cache) plus the seasons since; anyone found by neither has no age. `SeasonData.rookie_pick` holds a player's draft
-  capital in his first two seasons: his place on his rookie season's rookie list (a class with no list, 2024 and
-  the live season, by NFL draft pick among its backs, receivers and tight ends: QBs placed that way scored worse) and his games before this season.
+  capital in his first two seasons: his place on his rookie season's rookie list (a drafted rookie the list leaves
+  out: the place his NFL pick and position usually get, `replay_rookie_order.place`; a class with no list, 2024 and
+  the live season, by NFL draft pick among its backs, receivers and tight ends: QBs placed that way scored worse) and
+  his games before this season.
   **A dynasty league always has them**: a season prepared before these steps existed still reads as ready, so
   `replay_dynasty_data.ensure` runs the three steps (each skipping what it has: a few seconds the first time, nothing
   after) when a dynasty league is created, when it rolls to its next season, and in the background update
@@ -970,9 +981,13 @@ that week's games on; only scoring a week reads its real points.
   A season simulated whole ages every real player a year; a simulated rookie takes the offseason file's optional
   `age`, else the median age of his position in the 2018-2025 NFL drafts (QB 23, RB/WR/TE 22, K 23).
   **Dynasty prices** (`services/replay_dynasty.py`, `replay_dynasty_value.py`, `replay_dynasty_age.py`; a dynasty
-  league's season via `for_league`): the CPU startup draft and the ADP column follow that year's dynasty list (each
-  listed player at his pick, the rest after its last pick in redraft order, kickers and defenses at their redraft
-  pick; a superflex league gets the board as its 1-QB list). The trade chart is the one-season chart lifted by what
+  league's season via `for_league`): the CPU startup draft and the draft room follow that year's dynasty list (each
+  listed player at his pick; one the list lacks where the dynasty market puts a player of his one-season pick and
+  age: his 1-QB pick as chart points times the fitted age multiple, read back as a pick, `replay_dynasty.stand_in`,
+  so 2021's Pitts goes 17th instead of 163rd; kickers and defenses at their redraft pick; a superflex league gets the
+  board as its 1-QB list). A dynasty startup's draft room ranks by that board (Rank = the place among the players left,
+  ADP the board's, superflex-placed in a 2-QB league, Rd its round), not by the redraft expert rank. FFC's 2021 list
+  itself has Mahomes at 2.5 and six QBs by pick 35 (Rodgers 57.9), from 290 mock drafts: the app keeps it as is. The trade chart is the one-season chart lifted by what
   the dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
   services.replay_dynasty_age --fit` on every stored season with a dynasty list (each player on both lists: the
   chart value of his dynasty pick over that of his one-season pick, the mean log ratio by position and age, made
@@ -996,6 +1011,35 @@ that week's games on; only scoring a week reads its real points.
   (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons, with the saturating age multiple
   0.619 (0.585; 0.617 when the multiple was clipped), QB 0.554 (0.549; 0.548), RB 0.683 (0.652; 0.683), WR 0.631
   (0.582; 0.633), TE 0.539 (0.518; 0.534), first- and second-year players 0.450 (0.442; 0.448). Redraft and keeper leagues are untouched.
+  **Anchored on the dynasty market** (`services/replay_dynasty_anchor.py`): that live value (the one-season chart
+  lifted for age, with the rookie floor) moves as fast as the weekly rank does (Kyle Pitts 548 -> 303 -> 862 -> 190
+  over 2021, Mahomes 730 -> 227 by week 10, a superflex rookie Herbert worth 24), so a dynasty value is
+  anchor^(1 - w) x exp(mean)^w: the anchor is the value of his pick on that August's dynasty startup list (else
+  his preseason dynasty value; nothing for a player with no preseason price, who keeps the live value), the mean
+  is a running mean of the log live value (each week moves it 0.4 of the way; an injured player's waits for his
+  return) and w grows from about half before any game to about two thirds by the end (start -> full: QB 0.53 ->
+  0.62, RB 0.67 -> 0.66, WR 0.60 -> 0.66, TE 0.53 -> 0.59). All of it is fitted by `python -m
+  services.replay_dynasty_anchor --fit` (`replay_dynasty_anchor.json`, about 15 minutes) on the market's own
+  verdict: next August's dynasty list, 2018-2024, 756 player-seasons, aged a year through the age curve.
+  Leave-season-out RMSE of the log value at the season's end 0.761, against 0.986 for the live value alone and
+  1.005 for the anchor alone (QB 0.713 / 0.949, RB 0.787 / 0.988, WR 0.762 / 0.981, TE 0.747 / 1.046). In
+  superflex the listed QBs are re-slotted as the one-season superflex chart re-slots QBs, in the dynasty list's QB
+  order (Spearman with three seasons of superflex points over replacement 2018-2023: all 0.636, QB 0.559; the
+  2-QB list's own QB order 0.628 / 0.573). Under 12 teams the list value is tapered like the player's preseason
+  pick. In the testers' leagues (the 2021-2023 1-QB and 2019-2020 superflex settings) the week-to-week move of a
+  healthy drafted player's value, median / 95th percentile of |log ratio|, went from 0.14-0.20 / 0.86-1.39 to
+  0.06-0.07 / 0.27-0.40, and to 0.05-0.06 / 0.26-0.38 with the workload form below (the one-season chart of
+  the same leagues: 0.20-0.25 / 0.93-1.56, now 0.17-0.23 / 0.89-1.46). Pitts 2021 now runs
+  545 -> 462 -> 595 -> 342, Mahomes and Allen 2021 831 / 616 in week 1 and 492 / 702 in week 10, Chase starts at
+  309 (before: 228), Herbert 2020 50 in week 1 and 373 at the end. The healthy value an injury discounts is this anchored
+  one, and a player hurt before any game is frozen at no less than his anchor (his live value prices only the
+  injury): N'Keal Harry, 21, on IR from August 2019, is worth 270-281 (before: 141). `--dynasty` (the preseason
+  chart, each season on weights fitted without it): Spearman over eight seasons 0.629 (live value 0.619), RB 0.683
+  (0.683), WR 0.635 (0.631), TE 0.547 (0.539), first- and second-year players 0.452 (0.450), QB 0.539 (0.554:
+  the 1-QB dynasty list orders QBs worst of all, 0.430). Players a list lacks through a name mismatch (Kyle Pitts
+  and Travis Etienne in 2021) fall back to their preseason dynasty value. pre_chart is the anchor; form_chart keeps
+  the size of what his recent games say (moods and personas read it), while a shock moves the value by the same
+  share as the live value does.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
@@ -1059,9 +1103,17 @@ that week's games on; only scoring a week reads its real points.
   points: it ranks its drops by it, protects the league's top players by it as deep as its rosters (every skill
   spot but `CHURN_SPOTS` 5 a team: 204 in a 12-team league on a bench of 15, never fewer than the redraft 100),
   keeps an out player worth 50 or more whether he is back this season or next ("out for the season" is no reason
-  to drop), gives its IR slot to the out player worth most, and drops a player for a waiver claim, a free agent or
-  a trim only when the newcomer is worth as much to hold; only a team that cannot field a lineup may cut a cheaper
-  player for one who plays. Kickers and defenses stream as before. A 2018 superflex dynasty league (12 teams,
+  to drop; one worth less is droppable once he is out for the season, however good he was before), gives an empty
+  IR slot to the out player worth most and trades places on IR only for a player out at least `IR_SWAP_WEEKS` (2)
+  longer than the slot's (by the news; a short injury to a better player no longer evicts a season-long one, which
+  made two players swap back and forth all season: IR moves fell from 61-80 to 31-46 a 12-team season and players
+  moved to IR twice from 10-14 to 0-5, 3 seeds of 2019 superflex and 2021 1-QB leagues), and drops a player for a
+  waiver claim, a free agent or a trim only when the newcomer is worth as much to hold; only a team that cannot field
+  a lineup may cut a cheaper player for one who plays. A CPU pays nothing for an old player (age multiple below 1)
+  the news has out for the season (`replay_styles.spent`: his later seasons are his worst and a team trading for
+  this season gets nothing from him now; a contender gave Jakobi Meyers and two picks for an injured James White);
+  what makes a contender pay up never reached an out player anyway (none of it applies to a player who does not
+  start). Kickers and defenses stream as before. A 2018 superflex dynasty league (12 teams,
   bench 15, 3 seeds, the user making no moves) went from 5-10 drops a season of players such as Jimmy
   Garoppolo, Aaron Jones, O.J. Howard and Lamar Jackson to none above a healthy chart of 25 (backup QBs only),
   with more moves (146-155 adds and 16-17 claims a season instead of 82-94 and 2-4) and full rosters (25 of 25,
@@ -1074,15 +1126,31 @@ that week's games on; only scoring a week reads its real points.
   1000 x exp(-(pick - 1) / 40), so a star is worth more than two good players. Kickers and defenses are
   floored: the Nth K or DST (0-based) sits at pick 150 + N at the earliest (`KDST_FIRST_PICK`), because the
   ADP source drafts them far too early (the top DST around pick 95), which priced a DST1 like a WR4 and put
-  streaming defenses at the top of the wire and in rounds 9-13 of the board. `pre_rank` (the board's
+  streaming defenses at the top of the wire and in rounds 9-13 of the board. In a dynasty league they start at
+  pick 217 (`DYNASTY_KDST_FIRST_PICK`: after the longest stored dynasty startup list, which lists none), worth
+  4.5 at most: at pick 150 (24) two free-agent kickers bought a player like Rhamondre Stevenson or Kenny Gainwell
+  from 9 of 33 CPUs in a 2021 dynasty league, now only players worth 1-2 (2 of 28); in a 2021 redraft league the
+  same offers went through 1 time in 29, so one-season leagues keep pick 150. `pre_rank` (the board's
   Rank, and `star`) is the overall order of these preseason picks: the slot of his preseason expert rank,
   else of his ADP at his position. The rank blends this
   week's expert rank (weight 0.65 for a fresh snapshot, less as it ages) with the app's model rank
   (`ros_ppg` nudged by his last five real games, at weight 0.5: the user chose five over three so values swing a
   little less; after a big move with no news the old value was closer to the next four weeks 71% of the time,
-  2020-25, and five games cut such moves by 17%). Two extras keep the model rank from trailing the news
-  (`services/replay_role.py`): from week 2 his newest projection counts half its gap to `ros_ppg` (a back
-  the site re-rates after he wins the job moves now, not a quarter at a time), and when a teammate at his
+  2020-25, and five games cut such moves by 17%). **One box score is mostly noise, a workload is not**
+  (`services/replay_form.py`, the user's rule: Sammy Watkins' 46-point week 1 of 2019 should not swing him, Elijah
+  Mitchell taking the 49ers' backfield after the starter went down should): each recent game is read as its
+  workload's expected points (fitted points per pass attempt, carry and target by position and scoring, every
+  2018-2025 skill game) and the rest, and `model_ppg` moves `ros_ppg` by fitted shares of the volume surprise (that
+  workload less what his rate implies) and the efficiency surprise (points less workload), not 0.5 of the points'
+  gap: QB 0.14 / 0, RB 0.23 / 0.08, WR 0.12 / 0.10, TE 0.14 / 0.08, x games / 5 (`python -m services.replay_form
+  --fit`, least squares on the next weeks' points a game, weights kept at 0 or more). Leave-season-out, the old 0.5
+  on points predicted the next weeks worse than no form at all (RMSE 3.611 against 3.573); the split 3.571. A
+  manager's feelings still read the box score: moods, shops and the panicky and gambler personas take `form_chart`,
+  the old points-based form, while the chart's own form is `model_form` (fill-in QBs subtract that one). Two
+  extras keep the model rank from trailing the news (`services/replay_role.py`): from week 2 his newest
+  projection counts a quarter of its gap to `ros_ppg` (a back the site re-rates after he wins the job moves now;
+  half until December 2026: the same accuracy, but next week's matchup and the sites' reaction to one box score
+  moved values twice as far), and when a teammate at his
   position is expected to miss games, a player with no projection since then (out or on a bye himself,
   e.g. Mike Evans when Chris Godwin went down in 2024) gains his share of the missed work (75% of a back's
   stays with the backs, 60% for receivers, 50% for tight ends, split by rate). Judged out of sample
@@ -1093,7 +1161,14 @@ that week's games on; only scoring a week reads its real points.
   the ranks of `ros_ppg` (the sites' slow consensus) stand in for the experts at the same 0.65 weight.
   Median week-to-week move of a top-24 QB 0.40 -> 0.26 (log; 2018 0.53 -> 0.29), and Spearman against real
   points from then on 0.484 -> 0.495 (2018 0.500 -> 0.512); seasons with expert ranks are unchanged. Nothing
-  goes above 1000, the bye bump and hype included; values show as whole numbers on every screen (lists,
+  goes above 1000, the bye bump and hype included. With the workload split and the quarter weight
+  (`replay_chart_eval`, 2018-2025, weeks 2-13, the same player-weeks): Spearman regular 0.559 -> 0.561 (weeks 2-4
+  0.567 -> 0.568), superflex 0.571 -> 0.572, held-out RMSE 3.950 -> 3.927 and 4.956 -> 4.934; RB and WR up, QB
+  0.342 -> 0.336 and TE 0.510 -> 0.502 down. In the testers' leagues the median week-to-week move of a healthy
+  drafted player fell 0.20-0.25 -> 0.17-0.23 (log; 95th percentile 0.93-1.56 -> 0.89-1.46). Week 1 -> 2:
+  Watkins 86 -> 337 (was 472), Deebo Samuel 2021 121 -> 257 (313), Mike Evans 2021 375 -> 253 (207), Davante
+  Adams 2019 866 -> 773 (730); Mitchell 1 -> 208 (237) keeps his move, which the experts and the projection
+  carry. Values show as whole numbers on every screen (lists,
   card, roster, trade builder, offers), rounded half up, so a player reads the same everywhere, in every
   season, 2027 included.
 - **Superflex values** (`services/replay_superflex.py`): RBs, WRs, TEs, kickers and defenses are valued
@@ -1153,7 +1228,7 @@ that week's games on; only scoring a week reads its real points.
   0.07 s.
   In a **dynasty** league an absence costs only the share of his value this season carries
   (`replay_dynasty_value.injured`): chart = H x (1 - S x (1 - the one-season chart / H)), H his value before the
-  injury (the frozen one, before the return factor), S = `SEASON_SHARE` (0.30) / his age multiple x the share of
+  injury (the frozen one, anchored on the dynasty market as above, before the return factor), S = `SEASON_SHARE` (0.30) / his age multiple x the share of
   his team's games still to play, so a 22-year-old receiver (x2.1) risks 14% of his value on a whole season, a
   27-year-old back (x0.81) 37%, and a week-16 injury almost nothing. 0.30 is hand-set within a real-market check:
   on the dynasty startup lists 2019-25, the 7 players who opened a season on IR or PUP and missed 6+ weeks kept
@@ -1339,8 +1414,13 @@ that week's games on; only scoring a week reads its real points.
   `replay_trade_value.DEPTH_SHARE` (35%), so five bench players worth twice a starter on the chart still
   don't buy him, while a fair 2-for-1 is unchanged. It also refuses a deal
   that loses it 20% of market value (counted with the same depth discount). Declines come with the reasons.
-  The verdict's headline ("Slight loss for you") is on trade value; its totals add the best-player premium
-  and take off your drops (it says so when they differ from the rows), and a lineup loss of 10 or more
+  The verdict's headline ("Slight loss for you") is on trade value: "You give X value, get Y and drop Z to make
+  room"; its totals add the best-player premium (it says so when they differ from the rows) and count your drops
+  against what you get, never taking them off it. A decline gives the CPU's own count ("would give 300 of value
+  and get 142 back by their count") and, when that differs from the chart numbers on the rows, the chart's ("On
+  the trade chart: 300 given, 107 received; the rest is their own count: 35 for the roster spot it frees") and
+  what makes the difference (its own prices of the players, the best-player premium, roster spots, a need, its
+  lineup). A drop you picked that the deal doesn't need is ignored, and a lineup loss of 10 or more
   points over the rest of the season gets its own warning under the lineup line. A CPU's lineup loss counts
   in full but at most 15% of what it sends (`LINEUP_CAP`), so a CPU can accept a deal that costs its lineup
   when the value is right (selling its QB in a one-QB league), as real managers do. A player on IR can be traded: he takes the receiving team's free IR slot, else a
@@ -1367,7 +1447,8 @@ that week's games on; only scoring a week reads its real points.
   (`replay_cover.cpu_cover`): right away, or in the waiver phase once waivers clear. Each CPU has a hidden **persona**
   (`services/replay_personas.py`, assigned from the league's seed at creation: at least one shark and one
   panicky, no style on more than two CPUs; old saves keep theirs) that nudges what it thinks a player is worth
-  and how often it offers and counters; after 3 weeks a one-line tendency hint is shown, never the persona:
+  and how often it offers and counters; after 3 weeks a one-line tendency hint is shown (in a dynasty or keeper
+  league's later seasons from week 1: a manager you played a season against is known), never the persona:
   - balanced: the chart. panicky: marks a slumping player down (sells low). steady: won't sell a slumping star
     cheap. gambler: chases hot streaks and pays most for the best player in a deal. shark: wants a 5% edge and
     hunts buy-low stars (these nudges stay within 15% of the chart).
@@ -1586,11 +1667,16 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
   NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far
   too low); an undrafted rookie last, by redraft ADP. The draft room's Rank, ADP and Rd columns are that order and
-  that rookie-draft ADP (a stand-in place is read as an ADP on that list: the ADP of the rookie at that place, one pick per place past its end, since a list's ADPs are average picks and its tail runs past its length), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
+  that rookie-draft ADP (a stand-in place is read as an ADP on that list: the ADP of the rookie at that place, one pick per place past its end, since a list's ADPs are average picks and its tail runs past its length), what the CPUs draft by.
+  **Superflex** (a league that starts two QBs): FFC's rookie lists are 1-QB leagues' and no superflex one exists, so
+  a drafted rookie QB goes at the geometric mean of his place on the 1-QB board and his rank by NFL overall pick among
+  the class's drafted QB / RB / WR / TE (hand-set: 2020 puts Burrow 4th, Tua 7th, Herbert 10th instead of 11th, 15th,
+  19th; every QB superflex drafts took in round 1 in 2019-2023 lands in the first 14); everyone else keeps his order. Its order comes from last season's final places: the teams that missed the
   playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
   season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by that order
-  with its usual draft noise and position taste, and no roster-building rules. Rosters may run over the limit
+  with its usual position taste and draft noise, its spread fitted on the rookie lists' own (sd 0.99 + 0.127 x ADP,
+  FFC 2018-2025: half the startup rule's at the top), and no roster-building rules. Rosters may run over the limit
   during it; afterwards every CPU **cuts down** at once (lowest healthy dynasty chart first, so a star on
   preseason PUP is held, never a player it needs to field a lineup), and if you are over the limit the league waits in a **cut** step (Drop on your roster) until
   you are within it, then week 1 starts.
@@ -1622,10 +1708,22 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
   players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
   `python -m services.replay_picks --fit`: what FantasyFootballCalculator dynasty startup drafts paid, on the
-  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft: the
-  next draft's slot from the standings so far (worst record first; the middle of the round before any game), a
-  later draft's at mid-round and 0.8 times a year further out (a hand-set rule of thumb: no market prices
-  those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
+  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft. The
+  next draft's pick is the curve's price averaged over every slot it may still fall in
+  (`services/replay_pick_odds.py`): each game left is won with the normal chance the team's projected weekly score
+  (its best lineup's rest-of-season projection on its roster with this week's trades undone, so a trade moves
+  pick prices only after a game is played with it; 90% of its edge over the league average, as measured on CPU
+  seasons) beats its scheduled opponent's, a weekly score varying by 20% of the average and a team's level for the
+  season by 5% more than its projection says (both measured on finished leagues); ties on wins go by points so far
+  plus projection. So before week 1 a stacked team's first is cheap and
+  a weak team's dear, one result moves a pick about as much as one game of fourteen should, and once the regular
+  season is over a non-playoff team's pick is its place (or the lottery's odds) and a playoff team's settles as the
+  bracket is played (every playoff game a coin flip). At the end of the season every pick is priced at its place
+  in the rookie draft. It is the average of the prices, not the price of the average slot: the curve is convex,
+  so the price of the average slot would make every pick gain as the season settles. The rookie draft's order is
+  the non-playoff teams by regular-season record, worst first (the consolation games decide places, never picks),
+  or by lottery, then the playoff teams by final place. A later draft's pick is any slot alike and 0.8 times a
+  year further out (a hand-set rule of thumb: no market prices those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
   CPU out of the race asks more for them.
 - **Trades during the rookie draft**: while it runs you can trade with the CPUs (players and picks, including
   the draft's own picks not yet made, labelled by round and pick number, "2027 pick 1.03"); the draft room has a
@@ -1676,7 +1774,8 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
     real one comes from birth dates): 13 CPU-CPU rebuild sales (one or two veterans per rebuilder a season); CPU-CPU
     deals moving a pick 14 of 52 (1 of 38 without rebuild sales); offers to the user carrying a pick 10 of 35, of
     which 4 rebuild offers (6 of 31, 19%, without them); a week's CPU moves 0.37 s on average (0.29 s without).
-- **Taxi squad** (dynasty, 0-5 spots, `services/replay_taxi.py`): a rookie or second-year player can sit on it,
+- **Taxi squad** (dynasty, 0-5 spots, 4 in a new league's form (dynasty guides' most common advice; the API default
+  stays 0), `services/replay_taxi.py`): a rookie or second-year player can sit on it,
   freeing his roster spot; he never starts and counts against no limit, and can be traded (he lands on the
   receiver's taxi squad when it has room). He stays there over a rollover, except one who is now past his second season: he
   comes up to the active roster then (yours too: nothing can be activated or dropped during the rookie draft).
@@ -1684,7 +1783,9 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
   your cut-down you can do the same (only the active roster counts), and an activation there needs no drop. When the
   taxi squad is full, "Swap to taxi" sends an eligible player down and brings a taxi player up in one move (no drop),
-  as a CPU does when a taxi player is worth more than its least valuable eligible bench player.
+  as a CPU does when a taxi player is worth more than its least valuable eligible bench player. A CPU never sends
+  down a player in its best lineup, nor its last healthy backup QB (one beyond its QB and SUPERFLEX slots: testers
+  saw NFL starters Justin Fields and Mac Jones on CPU taxi squads in a 1-QB league).
 
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be

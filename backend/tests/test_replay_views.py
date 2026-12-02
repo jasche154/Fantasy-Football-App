@@ -185,6 +185,14 @@ def test_a_cpus_tendency_shows_after_three_weeks_and_its_persona_never_does():
     assert not any(persona in json.dumps(views.summary(game(at(4)))) for persona in personas - {"balanced", "fan"})
 
 
+def test_a_tendency_seen_last_season_shows_from_the_next_seasons_first_week():
+    played = replace(at(1), history=(rs.SeasonSummary(fakes.SEASON - 1, None, ()),))   # a dynasty's second season
+    shown = views.summary(game(played))["teams"]
+
+    assert all(team["tendency"] is None for team in views.summary(game(at(1)))["teams"])
+    assert [team["tendency"] is None for team in shown] == [team["is_user"] for team in shown]
+
+
 def test_moods_are_worked_out_once_per_team_per_request(monkeypatch):
     """team_ref names a CPU's mood on every row: the trades, chat and activity views ask once per row, so the
     Game works each team's mood out once."""
@@ -558,6 +566,18 @@ def _swap(state: rs.State, partner: int) -> tuple[list[int], list[int]]:
     return [best_back(USER)], [best_back(partner)]
 
 
+def test_a_verdict_shows_what_the_user_gets_before_his_drops_never_below_zero():
+    """Testers saw "get -11.1": the drops were taken off what he gets. The view shows them on their own."""
+    state = at(3)
+    give, get = _swap(state, 9)
+    found = replace(rg.evaluate_trade(state, SETTINGS, DATA, 9, give, get, seed=SEED), value_get=-11.1,
+                    value_dropped=50.0)
+
+    shown = league.verdict(game(state), found)
+
+    assert shown["value_get"] == 38.9 and shown["value_dropped"] == 50.0
+
+
 def test_verdict_is_told_from_the_users_side():
     state = at(3)
     give, get = _swap(state, 9)
@@ -567,7 +587,7 @@ def test_verdict_is_told_from_the_users_side():
 
     assert set(shown) == {"accepted", "reasons", "fair_label", "value_give", "value_get", "percent", "your_gain",
                           "their_gain", "give", "get", "your_drops", "their_drops", "suggestion", "premium",
-                          "give_picks", "get_picks"}
+                          "give_picks", "get_picks", "value_dropped"}
     assert [row["player"]["id"] for row in shown["give"]] == give and [r["player"]["id"] for r in shown["get"]] == get
     assert shown["give"][0]["value"] == shown["value_give"] and shown["accepted"] == found.accepted
     assert isinstance(shown["reasons"], list) and (shown["accepted"] or shown["reasons"])

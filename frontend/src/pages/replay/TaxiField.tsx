@@ -2,6 +2,9 @@
 import { SelectField } from '../../components/SelectField';
 
 export const TAXI_SPOTS: readonly number[] = [0, 1, 2, 3, 4, 5];
+/** What a new dynasty league starts with (hand-set): dynasty guides most often recommend 4 taxi spots (3-5 is the usual
+ * range). The server's own default stays 0: this is sent unless the user picks None. */
+export const DYNASTY_DEFAULT_TAXI = 4;
 
 /** The create body's `taxi`: left out (the server's 0) unless a dynasty league has spots. */
 export function taxiBody(mode: string, spots: number): number | undefined {

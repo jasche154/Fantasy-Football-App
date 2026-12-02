@@ -67,8 +67,18 @@ describe('lineup helpers', () => {
   it('warns about starters who are out or on bye, not about the bench', () => {
     const rows = team().results.map((row) => (row.player.id === MAHOMES.id ? rosterRow(MAHOMES, 'QB', { bye: true, opponent: 'BYE' })
       : row.player.id === KELCE.id ? rosterRow(KELCE, 'TE', { out: true }) : row));
-    expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual(['Patrick Mahomes (QB) is on bye.', 'Travis Kelce (TE) is out.']);
+    // no other QB or TE on the roster: the slot is empty in practice, and the warning says so
+    expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual([
+      'Patrick Mahomes (QB) is on bye. Nobody on the bench can play QB: the slot scores nothing.',
+      'Travis Kelce (TE) is out. Nobody on the bench can play TE: the slot scores nothing.',
+    ]);
     expect(lineupWarnings(spots)).toEqual([]);
+  });
+
+  it('says only that a starter is out while a healthy bench player could take his slot', () => {
+    const rows = team().results.map((row) => (row.player.id === MCCAFFREY.id ? rosterRow(MCCAFFREY, 'RB', { out: true })
+      : row.player.id === COOK.id ? rosterRow(COOK, 'BN', { opponent: 'NE' }) : row));         // Cook plays this week
+    expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual(['Christian McCaffrey (RB) is out.']);
   });
 
   it('words a tagged starter by his tag, in slot order, and ignores a tagged bench player', () => {
@@ -85,14 +95,14 @@ describe('lineup helpers', () => {
     };
     const rows = team().results.map((row) => swap[row.player.id] ?? row);
     expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual([
-      'Patrick Mahomes (QB) is out.',
-      'Christian McCaffrey (RB) is on injured reserve.',
+      'Patrick Mahomes (QB) is out. Nobody on the bench can play QB: the slot scores nothing.',
+      'Christian McCaffrey (RB) is on injured reserve. Nobody on the bench can play RB: the slot scores nothing.',
       'Travis Etienne (RB) is questionable (Hamstring).',
-      'Tyreek Hill (WR) is on the PUP list.',
+      'Tyreek Hill (WR) is on the PUP list. Nobody on the bench can play WR: the slot scores nothing.',
       'Puka Nacua (WR) is doubtful.',
-      'Travis Kelce (TE) is suspended.',
-      'Isiah Pacheco (FLEX) is out.',
-      'Justin Tucker (K) is on bye.',
+      'Travis Kelce (TE) is suspended. Nobody on the bench can play TE: the slot scores nothing.',
+      'Isiah Pacheco (FLEX) is out. Nobody on the bench can play FLEX: the slot scores nothing.',
+      'Justin Tucker (K) is on bye. Nobody on the bench can play K: the slot scores nothing.',
     ]);
   });
 });

@@ -131,13 +131,15 @@ def test_no_hindsight(week):
 @pytest.mark.parametrize("mode", ["redraft", "keeper"])
 def test_one_season_leagues_move_exactly_as_before(mode):
     """A whole 10-team season (draft, waivers, free agency, IR, trades) on a fixed seed: the event log and the final
-    rosters hash to what the code before the dynasty hold rules and the depth-aware position caps produced."""
+    rosters hash to what the code before the dynasty hold rules and the depth-aware position caps produced, re-pinned
+    once on purpose when the one-season chart's form began reading workload (replay_form) and the latest projection
+    weight went to 0.25 (replay_role): a deliberate change of every league's values, not of the hold rules."""
     import hashlib
     data, settings = fakes.fake_season(), fakes.fake_settings(mode=mode, teams=10)
     state = play_season(rg.create_game(settings, data, 5), settings, data, 5)
     text = "\n".join(f"{e.week}|{e.kind}|{e.team_id}|{e.text}|{e.player_ids}" for e in state.events)
     rosters = "|".join(f"{t.id}:{sorted(rs.held(t))}" for t in state.teams)
-    assert hashlib.sha256((text + rosters).encode()).hexdigest()[:16] == "3097da924167213f"
+    assert hashlib.sha256((text + rosters).encode()).hexdigest()[:16] == "8ec71dbac95c81b5"
 
 
 # ---------------- the dynasty branches of replay_waiver_ai, one by one ----------------

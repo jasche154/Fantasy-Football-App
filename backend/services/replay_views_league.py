@@ -132,7 +132,8 @@ def verdict(game: Game, found: Verdict) -> dict:
         return [{"pick": pick_ref(game, pid), "value": value} for pid, value in pairs if pid < 0]
 
     return {"accepted": found.accepted, "reasons": list(found.reasons), "fair_label": found.fair_label,
-            "value_give": round(found.value_give, 1), "value_get": round(found.value_get, 1),
+            "value_give": round(found.value_give, 1), "value_get": round(found.value_get + found.value_dropped, 1),
+            "value_dropped": round(found.value_dropped, 1),
             "percent": found.percent, "your_gain": found.your_gain, "their_gain": found.their_gain,
             "give": priced(found.give_values), "get": priced(found.get_values),
             "give_picks": picks(found.give_values), "get_picks": picks(found.get_values),

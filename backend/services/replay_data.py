@@ -49,6 +49,7 @@ log = logging.getLogger(__name__)
 
 STATUS_KEY = "replay_prepare"
 ADP_NO_DATA_KEY = "replay_adp_no_data"          # {season: [ADP formats FFC answered without a list]}
+MATCHER_KEY = "replay_adp_matcher"              # {season: adp_history.MATCHER_VERSION its dynasty lists were matched by}
 LIVE_KEY = "replay_live_prepared"               # {season prepared in progress: last week its last clean prepare covered}
 RESULT_TABLES = {"player_stats_weekly": PlayerStatsWeekly, "nfl_games": NflGame,
                  "kicker_games": KickerGame, "team_game_stats": TeamGameStats}
@@ -283,6 +284,16 @@ def _no_ffc_data(session: Session, season: int) -> set[str]:
 def _record_no_ffc_data(session: Session, season: int, formats: set[str]) -> None:
     known = system_status.read(session, ADP_NO_DATA_KEY) or {}
     system_status.record(session, ADP_NO_DATA_KEY, {**known, str(season): sorted(formats)})
+
+
+def matched_with(session: Session, season: int) -> int:
+    """The adp_history.MATCHER_VERSION the season's dynasty lists were last stored with (1: before the marker)."""
+    return int((system_status.read(session, MATCHER_KEY) or {}).get(str(season), 1))
+
+
+def record_matcher(session: Session, season: int) -> None:
+    known = system_status.read(session, MATCHER_KEY) or {}
+    system_status.record(session, MATCHER_KEY, {**known, str(season): adp_history.MATCHER_VERSION})
 
 
 def load_adp(session: Session, season: int, client: HistoryClient, force: bool = False) -> dict:

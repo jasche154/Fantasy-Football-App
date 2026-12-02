@@ -454,7 +454,10 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                 if row.player_id in players}
     expert_ranks, expert_age = _expert_ranks(session, season, schedule, players, weeks)
     dynasty_adp, rookie_adp = replay_dynasty_lists.lists(session, season, players)
-    experience = replay_dynasty_lists.experience(session, season, players)
+    # every fantasy player's age and experience: a dynasty league carries a held player the pool lacks (replay_offseason)
+    everyone = set(players) | set(session.scalars(select(Player.id).where(Player.position.in_(ALL_POSITIONS))))
+    experience = replay_dynasty_lists.experience(session, season, everyone)
+    pooled = {pid: years for pid, years in experience.items() if pid in players}
     unplaced = sum(1 for key in actual if key not in teams)
     if unplaced > len(actual) * 0.05:
         log.warning("Replay %s: %d of %d games have no team (schedule and stats team codes may differ)",
@@ -470,9 +473,9 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                           session, season, scoring, rules, players, adp_format)),
                       dynasty_adp=MappingProxyType(dynasty_adp), rookie_adp=MappingProxyType(rookie_adp),
                       experience=MappingProxyType(experience),
-                      age=MappingProxyType(replay_dynasty_lists.ages(session, season, players)),
-                      rookie_pick=MappingProxyType(replay_dynasty_lists.rookie_picks(session, season, experience)),
-                      rookie_stand_in=MappingProxyType(replay_dynasty_lists.stand_ins(session, season, experience, players)),
+                      age=MappingProxyType(replay_dynasty_lists.ages(session, season, everyone)),
+                      rookie_pick=MappingProxyType(replay_dynasty_lists.rookie_picks(session, season, pooled)),
+                      rookie_stand_in=MappingProxyType(replay_dynasty_lists.stand_ins(session, season, pooled, players)),
                       defense_prior=MappingProxyType(replay_defense.load_prior(session, season, rescored))))
 
 

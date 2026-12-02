@@ -129,6 +129,9 @@ describe('DraftView', () => {
     expect(await screen.findByText(/Rank: the order the CPUs draft by, held as if a few weeks after the NFL draft\. ADP: rookie-draft ADP/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /ADP/ })).toHaveAttribute('title', 'Rookie-draft average draft position');
     expect(screen.getAllByRole('columnheader', { name: 'Rd' }).map((cell) => cell.getAttribute('title'))).toContain('The round his rookie-draft ADP puts him in');
+    // the roster is the whole team in a rookie draft, never "25 of 24 picks made"
+    expect(screen.getByRole('region', { name: 'My roster' })).toHaveTextContent('1 player on your team');
+    expect(screen.getByRole('region', { name: 'My roster' })).not.toHaveTextContent(/picks made/);
   });
 
   it('lists my roster by position against the lineup, and the picks most recent first', async () => {

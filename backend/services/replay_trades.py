@@ -70,7 +70,8 @@ class Verdict:
     accepted: bool
     reasons: tuple[str, ...]                # why not, as plain sentences; empty when accepted
     value_give: float                       # chart value from_team sends (plus the premium if he sends the best)
-    value_get: float                        # chart value from_team keeps, minus its drops (plus the premium)
+    value_get: float                        # chart value from_team keeps, minus its drops (plus the premium); may be
+                                            # below 0 when the drops are worth more: views show it before the drops
     percent: float                          # (get - give) / the larger: above 0, from_team gets more
     their_gain: float                       # season-weighted lineup points, after drops and free-agent cover
     your_gain: float
@@ -88,6 +89,7 @@ class Verdict:
     decline_position: str | None = None     # the position it names (decline_need)
     reply: str | None = None                # its one line on why (replay_chat.decline_reply), set by replay_game
     premium: float = 0.0                    # the best-player premium in the totals: + from_team gets him, - sends him
+    value_dropped: float = 0.0              # chart value of `your_drops`, already taken off value_get
 
 
 class OfferExpired(ValueError):
@@ -324,8 +326,8 @@ def evaluate(state: State, settings: Settings, know: Knowledge, from_team: int, 
     moved = (*give_players, *get_players)
     bonus = tv.premium(know, "balanced", give_players, mine.kept, just_added)
     value_give = round(_chart(know, give_players, just_added) + sum(mine.picks_out) + max(0.0, -bonus), 2)
-    value_get = round(_chart(know, mine.kept, just_added) + sum(mine.picks_in)
-                      - _chart(know, mine.drops or (), just_added) + max(0.0, bonus), 2)
+    dropped = round(_chart(know, mine.drops or (), just_added), 2)
+    value_get = round(_chart(know, mine.kept, just_added) + sum(mine.picks_in) - dropped + max(0.0, bonus), 2)
     fair = fair_label(value_give, value_get) == "fair"
     decline = ((rule_decline(state, settings, know, receiver, moved, mine) or _decline(settings, know, theirs, fair))
                if reasons and explain else (None, None, None))
@@ -338,7 +340,8 @@ def evaluate(state: State, settings: Settings, know: Knowledge, from_team: int, 
         give_values=(*((pid, tv.chart(know, pid, just_added)) for pid in give_players), *zip(give_picks, mine.picks_out)),
         get_values=(*((pid, tv.chart(know, pid, just_added)) for pid in get_players), *zip(get_picks, mine.picks_in)),
         suggestion=_suggestion(state, settings, know, mine, theirs, just_added), score=min(scores, default=0.0),
-        decline=decline[0], decline_player=decline[1], decline_position=decline[2], premium=round(bonus, 2))
+        decline=decline[0], decline_player=decline[1], decline_position=decline[2], premium=round(bonus, 2),
+        value_dropped=dropped)
 
 
 def record_offer(state: State, from_team: int, to_team: int, give: Sequence[int], get: Sequence[int],

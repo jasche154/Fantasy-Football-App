@@ -13,7 +13,8 @@ values involved.
 
 `--capture` writes tests/data/replay_slices/{season}.json: every ADP player plus the best few undrafted by
 peak projection, weeks 1-12 only (projections and points in tenths, tags, expert ranks, hard-tag returns), the whole
-schedule; `load_slice` rebuilds a SeasonData from one. Usage and injury text are left out (trades don't read
+schedule, each game's workload (pass attempts, carries, targets: the chart's form reads it, replay_form; a
+slice saved before it has none and reads the old form); `load_slice` rebuilds a SeasonData from one. Usage and injury text are left out (trades don't read
 them). Values are rounded to 0.1, so slice charts can differ from the database's by a point or two.
 """
 import argparse
@@ -27,6 +28,7 @@ import numpy as np
 
 from services import replay_state as rs, replay_trade_value as tv, replay_trades as rt, replay_values as rv
 from services.replay_personas import PERSONAS, hype_for
+from services.replay_box import BoxLine
 from services.replay_pool import ALL_POSITIONS, SKILL, Injury, PoolPlayer, SeasonData
 from services.replay_state import Pick, Settings, State, Team
 from services.schedule_strength import Game, Schedule
@@ -81,6 +83,7 @@ def slice_json(data: SeasonData) -> dict:
             [_tenths(data.actual.get((pid, w))) for w in range(1, LAST_WEEK)],
             [data.expert_ranks.get((pid, w)) for w in range(0, LAST_WEEK + 1)],
             [[team, found] for team, found in games.items()],
+            [_work(data.box.get((pid, w))) for w in range(1, LAST_WEEK)],        # workload: replay_form reads it
         ])
     kept = set(keep)
     return {
@@ -100,8 +103,11 @@ def from_json(raw: dict) -> SeasonData:
     for g in games:
         opponents[(g.home_team, g.week)], opponents[(g.away_team, g.week)] = g.away_team, g.home_team
     players, projected, actual, ranks, teams = {}, {}, {}, {}, {}
-    for pid, name, position, adp, stdev, adp_team, proj, points, expert, games_by_team in raw["players"]:
+    box = {}
+    for pid, name, position, adp, stdev, adp_team, proj, points, expert, games_by_team, *work in raw["players"]:
         players[pid] = PoolPlayer(pid, name, position, adp, stdev, adp_team)
+        box.update({(pid, w): BoxLine(pass_att=line[0], carries=line[1], targets=line[2])
+                    for w, line in enumerate(work[0] if work else (), start=1) if line is not None})
         projected.update({(pid, w): v / 10 for w, v in enumerate(proj, start=1) if v})
         actual.update({(pid, w): v / 10 for w, v in enumerate(points, start=1) if v is not None})
         ranks.update({(pid, w): r for w, r in enumerate(expert) if r is not None})
@@ -114,7 +120,13 @@ def from_json(raw: dict) -> SeasonData:
         injuries=MappingProxyType({(pid, w): Injury(tag) for pid, w, tag in raw["injuries"]}),
         expert_ranks=MappingProxyType(ranks),
         expert_age=MappingProxyType({int(w): age for w, age in raw["expert_age"].items()}),
-        returns=MappingProxyType({(pid, w): back for pid, w, back in raw["returns"]}))
+        returns=MappingProxyType({(pid, w): back for pid, w, back in raw["returns"]}),
+        box=MappingProxyType(box))
+
+
+def _work(line: BoxLine | None) -> list[float] | None:
+    """A game's workload for a slice: [pass attempts, carries, targets] (None: no box line)."""
+    return None if line is None else [line.pass_att, line.carries, line.targets]
 
 
 _slices: dict[int, SeasonData] = {}

@@ -115,10 +115,10 @@ def generous(edge: Edge, value_give: float, value_get: float, slack: float = 0.0
     return value_give > 0 and least - slack <= value_get / value_give - 1.0 <= most + slack
 
 
-def _menu(state: State, settings: Settings, team: Team) -> list[tuple[float, int]]:
+def _menu(state: State, settings: Settings, know: Knowledge, team: Team) -> list[tuple[float, int]]:
     """(chart value, pick id) of the team's tradeable picks, cheapest first; empty outside dynasty leagues."""
     return sorted((value, pid) for pid, value in
-                  replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id)).items())
+                  replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id), know).items())
 
 
 def _pays_in_picks(state: State, settings: Settings, know: Knowledge, team: Team, other: Team) -> bool:
@@ -179,8 +179,8 @@ def _candidates(state: State, settings: Settings, know: Knowledge, sender: Team,
     theirs = [get for get in theirs if not _hated(know, sender, get[1])]
     guard, to_user, room = tv.MARKET_GUARD, sender.is_user, settings.roster_size - len(sender.roster)
     dealing = _dealing_picks(state, receiver)
-    my_picks = _menu(state, settings, sender) if dealing and _pays_in_picks(state, settings, know, sender, receiver) else []
-    their_picks = _menu(state, settings, receiver) if dealing and _pays_in_picks(state, settings, know, receiver, sender) else []
+    my_picks = _menu(state, settings, know, sender) if dealing and _pays_in_picks(state, settings, know, sender, receiver) else []
+    their_picks = _menu(state, settings, know, receiver) if dealing and _pays_in_picks(state, settings, know, receiver, sender) else []
     found = []
 
     def consider(give: Package, get: Package) -> bool:

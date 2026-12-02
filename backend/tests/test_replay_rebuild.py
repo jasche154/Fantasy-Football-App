@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import pytest
 
-from services import (replay_chat, replay_dynasty_age, replay_game as rg, replay_outlook as ro, replay_picks as picks,
+from services import (replay_chat, replay_dynasty_age, replay_game as rg, replay_outlook as ro, replay_pick_odds, replay_picks as picks,
                       replay_rebuild as rb, replay_state as rs, replay_styles as st, replay_trade_value as tv,
                       replay_trades as rt, replay_views as views)
 from tests import replay_fakes as fakes
@@ -28,6 +28,10 @@ def looks(monkeypatch):
                         lambda position, age: 1.0 if age is None else 0.6 if age >= 30 else 1.3 if age <= 22 else 1.0)
     monkeypatch.setattr(rb, "SALE_CHANCE", 1.0)
     monkeypatch.setattr(rb, "OFFER_CHANCE", 1.0)
+    # an even league: every team's pick priced alike (replay_pick_odds), so a sale turns on the outlooks and ages
+    # these tests set, not on how strong the fake rosters happen to project
+    monkeypatch.setattr(replay_pick_odds, "_strengths", lambda state, settings, know: dict.fromkeys(
+        (team.id for team in state.teams), 100.0))
     return found
 
 

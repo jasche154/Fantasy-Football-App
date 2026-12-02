@@ -807,14 +807,21 @@ def test_the_trade_screen_shows_a_hagglers_counter_as_accepted_and_accepting_it_
     """Its preview used to judge it at his opening lowball edge, so Accept stayed disabled."""
     from services import replay_game as rg, replay_views as views, replay_views_league as league_views
     from tests.test_replay_views import DATA, SETTINGS as VIEW_SETTINGS, SEED, at
-    state, haggler = at(3), 2                       # CPU 2 has a counter at his normal edge in this league
-    state = rs.with_team(state, replace(rs.team(state, haggler), persona="haggler"))
-    know = rg.knowledge(state, VIEW_SETTINGS, DATA, seed=SEED)
-    deal = ai._best_deal(state, VIEW_SETTINGS, know, rs.user_team(state), rs.team(state, haggler), want=True)
-    assert deal is not None
-    state = rt.record_offer(state, haggler, rs.user_team(state).id, deal[1], deal[0], "pending", kind="want")
-    declined = rg.respond_offer(state, VIEW_SETTINGS, DATA, state.offers[-1].id, False, seed=SEED)
-    counter = next(o for o in declined.offers if o.kind == "haggle")
+    def countered(haggler: int):
+        """A haggler's want-offer to the user, declined: (state, his counter) if he makes one at his normal edge."""
+        state = at(3)
+        state = rs.with_team(state, replace(rs.team(state, haggler), persona="haggler"))
+        know = rg.knowledge(state, VIEW_SETTINGS, DATA, seed=SEED)
+        deal = ai._best_deal(state, VIEW_SETTINGS, know, rs.user_team(state), rs.team(state, haggler), want=True)
+        if deal is None:
+            return None
+        state = rt.record_offer(state, haggler, rs.user_team(state).id, deal[1], deal[0], "pending", kind="want")
+        declined = rg.respond_offer(state, VIEW_SETTINGS, DATA, state.offers[-1].id, False, seed=SEED)
+        counter = next((o for o in declined.offers if o.kind == "haggle"), None)
+        return (declined, counter) if counter is not None else None
+
+    cpus = [team.id for team in at(3).teams if not team.is_user]
+    declined, counter = next(found for haggler in cpus if (found := countered(haggler)))   # whichever CPU counters
 
     shown = league_views.trades(views.Game(1, "t", VIEW_SETTINGS, declined, DATA, None, SEED))
     row = next(o for o in shown["offers"] if o["id"] == counter.id)
@@ -1039,3 +1046,25 @@ def test_a_market_guard_shortfall_names_both_numbers():
     total, left = _adds_up(sentence)
     assert abs(total - left) <= 2 and left == 5
     assert "won't take back less than 80%" in sentence and "They need about" in sentence
+
+
+def test_a_value_decline_names_the_chart_numbers_when_its_own_count_differs():
+    """Testers: a pick showing 107 was counted as 142 in the reply (35 for the roster spot), a player 340 as 381.
+    The sentence gives the chart's numbers beside the CPU's and what makes the difference, and still adds up."""
+    from services import replay_trade_reasons as reasons
+    know, side, theirs, mine = _stub_side("none")
+    sent, got = know.by_id[theirs].chart, know.by_id[mine].chart
+    spot = replace(side, kept=(), tally=tv.Tally(sent, 0.0, 0.0, tv.SPOT_VALUE, 0.0, -(sent - tv.SPOT_VALUE - 107.0),
+                                                  0.0, 0.0, 0.0), picks_in=(107.0,))
+    spot = replace(spot, tally=replace(spot.tally, received=107.0))
+
+    sentence = reasons._value_reason(spot, rs.user_team(league()[0]), know, 1.0)
+
+    assert f"On the trade chart: {sent:.0f} given, 107 received" in sentence
+    assert f"{tv.SPOT_VALUE:.0f} for the roster spot it frees" in sentence
+    assert f"get {107 + tv.SPOT_VALUE:.0f} back by their count" in sentence
+    total, left = _adds_up(sentence)
+    assert abs(total - left) <= 2
+    plain = reasons._value_reason(replace(side, tally=tv.Tally(sent, got, 0.0, 0.0, 0.0, -5.0)),
+                                  rs.user_team(league()[0]), know, 1.0)
+    assert "On the trade chart" not in plain                    # the same numbers as the rows: nothing to explain

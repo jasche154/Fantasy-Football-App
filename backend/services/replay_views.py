@@ -77,11 +77,13 @@ Shared pieces
   Page       {total, limit, offset, results: [...]}
   Verdict    {accepted, reasons: string[], fair_label, value_give, value_get, percent, your_gain, their_gain,
               give: [{player: PlayerRef, value}], get: [same], your_drops: PlayerRef[], their_drops: PlayerRef[],
-              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same]}
+              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same], premium,
+              value_dropped}
       value_give / value_get and each player's value are chart numbers (1 decimal); the UI shows them as whole
       numbers, rounded half up like PlayerRow.value (`whole`), so a player reads the same on every screen.
-      "give" is always what the USER sends. percent: (get - give) / the larger, a fraction; above 0 the
-      user gets more. fair_label: fair | slight_win | big_win | slight_loss | big_loss (for the user).
+      "give" is always what the USER sends. value_get is what he receives (with the premium when he gets the
+      best player), never less his drops: value_dropped is the chart value of `your_drops`, the cost of making room.
+      percent: (get - dropped - give) / the larger of give and get - dropped, a fraction; above 0 the user gets more. fair_label: fair | slight_win | big_win | slight_loss | big_loss (for the user).
       your_gain / their_gain: season-weighted lineup points each side gains.
   Usage      {games, snap_pct, targets, target_share, carries}    a skill player's role, averaged over `games`
       snap_pct      % of offensive snaps (1 decimal), null where snap counts are not loaded; target_share a 0-1
@@ -159,6 +161,9 @@ GET  .../draft?position=&search=&sort=&direction=&limit=&offset=
       the draft). sort: rank (pre_rank, default) | adp | projection; direction asc | desc (default asc, desc for
       projection); players without that number come last either way. round: the round pre_rank implies,
       ceil(pre_rank / teams), or null. projection: raw preseason points a game. buzz: as in PlayerRow, at the draft.
+      A rookie draft or a dynasty startup shows the order the CPUs draft by: pre_rank is the place among the players
+      left, adp that pool's ADP (rookie-draft ADP; the dynasty board, superflex-placed in a 2-QB league) and round
+      the round it implies. pos_rank: his place among the players left at his position, in pre_rank order.
       + {phase, on_the_clock, is_user_turn, round, overall, rounds, total_picks, order: TeamRef[], picks: [{overall, round, team: TeamRef, player: PlayerRef}],
       roster: {position: PlayerRef[]},     round / overall: the pick now on the clock, null when done
       slots: [{overall, round, team: TeamRef, original_team: TeamRef}]}   a rookie draft's every pick, `team` its
@@ -217,13 +222,14 @@ GET  .../trades                   {open, deadline_week, max_players, offers: [Of
       and a note saying why it cannot be accepted as is). results: every other offer and trade, newest first.
 """
 import math
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from functools import cached_property
 
 from services import (
-    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_outlook, replay_personas,
-    replay_refresh, replay_rookie_draft, replay_season, replay_state as rs, replay_styles, replay_trades,
+    replay_chart, replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_outlook, replay_personas,
+    replay_refresh, replay_rookie_draft, replay_season, replay_slots, replay_state as rs, replay_styles, replay_trades,
     replay_values as rv,
 )
 from services import replay_taxi
@@ -326,7 +332,9 @@ def team_ref(game: Game, team: Team) -> dict:
     """tendency and mood: hints at a CPU's (hidden) persona and feelings, once it has played enough league weeks;
     outlook: a dynasty CPU's public read of its season (replay_outlook: it follows the standings and roster ages),
     "rebuild" or "contend", null when it holds (and before the race forms), for the user and outside dynasty leagues."""
-    tendency = None if team.is_user else replay_personas.tendency(team.persona, game.weeks_played, team.fan_of)
+    # a manager played a whole season against is known: league weeks restart each season, what was revealed doesn't
+    known = game.weeks_played + (replay_personas.TENDENCY_WEEKS if game.state.history else 0)
+    tendency = None if team.is_user else replay_personas.tendency(team.persona, known, team.fan_of)
     # A mood is about his players' form: it needs played NFL weeks, not league weeks (a jump-in league has them).
     feels = not team.is_user and game.state.phase not in QUIET_PHASES and replay_mood.moods_known(game.state.week)
     mood = game.moods.get(team.id) if feels else None
@@ -644,15 +652,29 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
     wanted, teams = positions_for(position), {t.id: team_ref(game, t) for t in state.teams}
     drafting = replay_draft.on_the_clock(state, settings) is not None
     known = game.full_season.as_of(drafted)
-    left = replay_draft.available(state, known) if drafting else []
-    found = [know.by_id[p.player_id] for p in left if p.position in wanted and name_matches(search, p.name)]
     rookie = state.draft_kind == "rookie" and state.phase == "draft"
-    # A rookie draft shows what the CPUs draft by: Rank is the place in the rookie pool (`available`'s order: rookie
-    # ADP, else the stand-in, replay_rookie_draft), ADP that rookie-draft ADP and Rd the round it implies.
-    place = {p.player_id: n for n, p in enumerate(left, start=1)} if rookie else {}
+    # A rookie draft and a dynasty startup show what the CPUs draft by: Rank is the place in the pool they pick from
+    # (a rookie draft: rookie ADP, else the stand-in, replay_rookie_draft; a dynasty startup: the dynasty board, through
+    # the superflex view in a 2-QB league as replay_draft.cpu_pick reads it), ADP that pool's ADP and Rd the round it
+    # implies. Elsewhere Rank is the preseason rank (experts interleaved on ADP) and Rd the round it implies.
+    cpu_order = rookie or (settings.mode == "dynasty" and state.draft_kind == "startup")
+    if cpu_order and not rookie and replay_slots.two_qb(settings.starters):
+        known = replay_chart.superflex_view(known)
+    left = replay_draft.available(state, known, settings) if drafting else []
+    found = [know.by_id[p.player_id] for p in left if p.position in wanted and name_matches(search, p.name)]
+    place = {p.player_id: n for n, p in enumerate(left, start=1)} if cpu_order else {}
+    shown_adp = {p.player_id: (replay_rookie_draft.board_adp(known, p.player_id, replay_slots.two_qb(settings.starters))
+                               if rookie else p.adp) for p in left} if cpu_order else {}
     sorts = {**DRAFT_SORTS, "rank": lambda v: place.get(v.player_id),
-             "adp": lambda v: replay_rookie_draft.board_adp(known, v.player_id)} if rookie else DRAFT_SORTS
+             "adp": lambda v: shown_adp.get(v.player_id)} if cpu_order else DRAFT_SORTS
     board = sorted_board(found, sort, direction, sorts)
+    # Pos rank: his place among the players left at his position, in the Rank column's order.
+    by_rank = sorted_board([know.by_id[p.player_id] for p in left], "rank", None, sorts)
+    counts: Counter[str] = Counter()
+    pos_rank: dict[int, str] = {}
+    for value in by_rank:
+        counts[value.position] += 1
+        pos_rank[value.player_id] = f"{value.position}{counts[value.position]}"
     overall = len(state.picks) + 1 if drafting else None
     mine = list(rs.held(game.user)) if state.draft_kind != "startup" else [
         pick.player_id for pick in state.picks if pick.team_id == game.user.id]
@@ -660,8 +682,9 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
 
     def row(value: ReplayValue) -> dict:
         shown = _board_row(value, settings.teams, rounds, buzz(game, value.player_id, drafted))
-        if rookie:
-            adp = replay_rookie_draft.board_adp(known, value.player_id)
+        shown["pos_rank"] = pos_rank.get(value.player_id, value.pos_rank)
+        if cpu_order:
+            adp = shown_adp[value.player_id]
             round_ = -(-int(adp) // settings.teams) if adp else None
             shown.update(pre_rank=place[value.player_id], adp=adp, round=round_ if round_ and round_ <= rounds else None)
         return shown

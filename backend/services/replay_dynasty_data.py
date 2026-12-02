@@ -5,7 +5,11 @@
   no MyFantasyLeague tail and no player borrowed from another list (the rookie list holds rookies only, the
   dynasty list only what dynasty drafters took). Matched by name (FFC has no ids; SeasonMatcher), defenses by
   team. A list FFC answers without data is remembered per season (replay_data.ADP_NO_DATA_KEY, beside the draft
-  lists) and not asked for again until a forced run; any other failure is retried next run. Optional: a season
+  lists) and not asked for again until a forced run; any other failure is retried next run. A list stored by an older
+  matcher (replay_data.MATCHER_KEY below adp_history.MATCHER_VERSION) is fetched once more outside a request. FFC's own
+  lists are thin (2021's startup list names 142 players, 2025's 85; a player its mock drafts took too rarely is left
+  out: Kyle Pitts in 2021, Puka Nacua in 2025), so a gap is FFC's, not the matcher's (replay_dynasty.board places
+  such a player). Optional: a season
   without them is still playable (a dynasty league prices on the redraft list).
 - "draft_picks" (`load_draft_picks`): nflverse's draft picks for every class from FIRST_DRAFT to the season, into
   the shared cache services/sim_draft_picks reads (downloaded only when a class is not settled in it), so
@@ -64,14 +68,21 @@ def kickoff(session: Session, season: int) -> str | None:
     return session.scalar(select(func.min(NflGame.gameday)).where(NflGame.season == season, NflGame.week == 1))
 
 
-def load_dynasty_adp(session: Session, season: int, client: HistoryClient, force: bool = False) -> dict:
-    """The "dynasty_adp" step (module docstring): {format: {rows, matched, unmatched}} per list fetched."""
+def load_dynasty_adp(session: Session, season: int, client: HistoryClient, force: bool = False,
+                     refresh: bool = True) -> dict:
+    """The "dynasty_adp" step (module docstring): {format: {rows, matched, unmatched}} per list fetched. `refresh`:
+    also fetch again a stored list matched by an older adp_history.MATCHER_VERSION (once: the version is recorded
+    when a run ends without a failed download); off inside a request (`ensure(quick=True)`), which only fills gaps."""
     stored = set(session.scalars(select(ReplayAdp.format).distinct().where(
         ReplayAdp.season == season, ReplayAdp.format.in_(DYNASTY_LISTS))))
     remembered = replay_data._no_ffc_data(session, season)
     no_data = set() if force else remembered & set(DYNASTY_LISTS)
-    wanted = [fmt for fmt in DYNASTY_LISTS if force or fmt not in stored | no_data]
+    behind = replay_data.matched_with(session, season) < adp_history.MATCHER_VERSION
+    stale = refresh and behind
+    wanted = [fmt for fmt in DYNASTY_LISTS if force or fmt not in (set() if stale else stored) | no_data]
     if not wanted:
+        if stale:
+            replay_data.record_matcher(session, season)
         return {"skipped": True, "stored": sorted(stored), "no_data": sorted(no_data)}
     out: dict = {"errors": {}}
     missing: set[str] = set()
@@ -100,6 +111,9 @@ def load_dynasty_adp(session: Session, season: int, client: HistoryClient, force
         replay_data._record_no_ffc_data(session, season, known)
     if missing:
         out["no_data"] = sorted(missing)
+    # every stored list now matched by this version (a list that failed with nothing stored is a gap, retried anyway)
+    if behind and (not stored or ((stale or force) and not out["errors"])):
+        replay_data.record_matcher(session, season)
     return out
 
 
@@ -123,7 +137,7 @@ def ensure(session: Session, season: int, client: HistoryClient | None = None, q
     patience = {"timeout": QUICK_TIMEOUT_SECONDS, "attempts": 1} if quick else {}
     http = client or HistoryClient(pause=adp_history.PAUSE_SECONDS, **patience)
     try:
-        out["dynasty_adp"] = load_dynasty_adp(session, season, http)
+        out["dynasty_adp"] = load_dynasty_adp(session, season, http, refresh=not quick)
         out["errors"].update(out["dynasty_adp"].pop("errors", {}))
     except Exception as exc:                            # best-effort: the league goes on without the lists
         session.rollback()

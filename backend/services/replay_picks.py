@@ -10,11 +10,16 @@ offer's ids as players first takes them apart with `split`.
 
 A pick's value (`value`, 0-1000 chart points) is the fitted curve (replay_picks.json, `replay_picks_fit`: what
 dynasty startup drafts paid for the rookie taken at that rookie pick, 2018-2025) at the pick's overall place in
-its draft: (round - 1) x teams + its slot. The next draft's slot is the one the standings so far imply (worst
-record first; before any game, the middle of the round); a later draft's pick sits mid-round and loses
-YEAR_DISCOUNT a year. The curve is by rookie taken, so a smaller league reads it at its own overall pick (a 1.06
-in a 6-team league is the 6th rookie, its 2.01 the 7th); the chart's position taper (replay_league_size) is
-left out because a pick has no position until it is used. Pure apart from the `--fit` CLI.
+its draft: (round - 1) x teams + its slot. The next draft's pick is the curve's price averaged over the slots it may
+still fall in (`replay_pick_odds.slot_odds`: the record so far, the games left against each team's projected
+strength, the bracket, the lottery), so in August a stacked team's first is cheap and a weak team's dear, one result
+moves it as much as one game in fourteen does, and at the end of the season it is the price of its place in
+`replay_offseason.rookie_slots`. The average of the prices, not the price of the average slot: the curve is convex,
+so the price of the average slot would sit below the fair price early and every pick would gain as the season
+settled (12 even firsts are worth 1608 at the middle slot, 2331 once placed), a drift anyone could buy into. A later
+draft's pick is any slot alike and loses YEAR_DISCOUNT a year. The curve is by rookie taken, so a smaller league
+reads it at its own overall pick (a 1.06 in a 6-team league is the 6th rookie, its 2.01 the 7th); the chart's
+position taper (replay_league_size) is left out because a pick has no position until it is used. Pure apart from the `--fit` CLI.
 
 During a rookie draft (`replay_state.rookie_draft`; `settings.season` is already the season being drafted) the
 window is that draft's picks not yet made, then the two drafts after it. The draft's order lives in `State.slots` as
@@ -37,7 +42,7 @@ from dataclasses import replace
 from functools import lru_cache
 from typing import NamedTuple
 
-from services import replay_picks_fit, replay_state as rs
+from services import replay_pick_odds, replay_picks_fit, replay_state as rs
 from services.replay_state import Settings, State
 
 log = logging.getLogger(__name__)
@@ -182,12 +187,18 @@ def check(state: State, settings: Settings, team: rs.Team, ids: Sequence[int]) -
             raise ValueError(f"{team.name} doesn't own the {label(state, item_id)} pick.")
 
 
-def slots(state: State, settings: Settings) -> dict[int, float]:
-    """{team id: its place within each round of the next draft} as the standings imply now: worst record first;
-    before any regular-season game, the middle of the round."""
-    if not any(not result.playoff for result in state.results):
-        return {team.id: (settings.teams + 1) / 2 for team in state.teams}
-    return {row["team_id"]: float(settings.teams + 1 - row["rank"]) for row in rs.standings(state)}
+def slots(state: State, settings: Settings, know=None) -> dict[int, float]:
+    """{team id: its expected place within each round of the next draft} (`replay_pick_odds.slot_odds`): from the
+    teams' projected strength (with `know`; else the middle of the round) before any game, the place itself once
+    the order is known."""
+    return {team: sum(slot * p for slot, p in enumerate(odds, start=1))
+            for team, odds in replay_pick_odds.slot_odds(state, settings, know).items()}
+
+
+def _expected(odds: Sequence[float], round_: int, teams: int) -> float:
+    """The curve's price averaged over the slots the pick may fall in (not the price of the average slot: the curve
+    is convex, so that would sit below the fair price early and rise as the season settles)."""
+    return sum(p * replay_picks_fit.at(curve(), (round_ - 1) * teams + slot) for slot, p in enumerate(odds, start=1))
 
 
 @lru_cache(maxsize=1)
@@ -197,8 +208,8 @@ def curve() -> tuple[float, ...]:
 
 
 def value(state: State, settings: Settings, know, item_id: int) -> float:
-    """The pick's worth on the 0-1000 trade chart (module docstring). Reads the standings so far, nothing later;
-    `know` (the week's player values) is the signature every trade value shares and is not needed here."""
+    """The pick's worth on the 0-1000 trade chart (module docstring). Reads the results so far, nothing later, and
+    `know` (the week's player values) for the teams' projected strength; None plays the games left as coin flips."""
     return values(state, settings, (item_id,), know)[item_id]
 
 
@@ -213,15 +224,18 @@ def values(state: State, settings: Settings, ids: Sequence[int], know=None) -> d
     """{pick id: value} for several picks, the standings read once; a pick of the running rookie draft at its own
     overall place, and (with `know`) never above the rookie it can still become: the k-th pick from now takes at
     best the k-th best rookie left, so once the good ones are gone a pick is not sold at the curve's price."""
-    places = slots(state, settings) if ids else {}
+    odds = replay_pick_odds.slot_odds(state, settings, know) if ids else {}
+    even = (1.0 / settings.teams,) * settings.teams                  # a later draft: any slot alike
     left: list[float] | None = None
     found = {}
     for item_id in ids:
         pick, now = parse(item_id), draft_place(state, item_id)
         years = pick.season - (settings.season + 1)
-        place = places[pick.team] if years == 0 else (settings.teams + 1) / 2
-        overall = now if now is not None else (pick.round - 1) * settings.teams + place
-        found[item_id] = round(replay_picks_fit.at(curve(), overall) * YEAR_DISCOUNT ** max(years, 0), 1)
+        if now is not None:
+            price = replay_picks_fit.at(curve(), now)
+        else:
+            price = _expected(odds[pick.team] if years == 0 else even, pick.round, settings.teams)
+        found[item_id] = round(price * YEAR_DISCOUNT ** max(years, 0), 1)
         if now is not None and know is not None:
             left = _rookies_left(state, know) if left is None else left
             ahead = now - len(state.picks)                      # 1 = the pick on the clock

@@ -33,12 +33,13 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from types import MappingProxyType, SimpleNamespace
 
-from services import lineup_gain, my_team as mt, replay_chart, replay_pool, replay_slots, replay_state
+from services import (lineup_gain, my_team as mt, replay_chart, replay_dynasty_anchor, replay_pool, replay_slots,
+                      replay_state)
 from services import replay_chart_injury  # noqa: F401 (tests reach it as rv.replay_chart_injury)
 from services.league import LeagueSettings, replacement_levels
 from services.replay_news import Report
 from services.replay_pool import SKILL, Injury, SeasonData
-from services.replay_freeze import _absences, _frozen, _live, chart_view  # noqa: F401 (re-exported)
+from services.replay_freeze import _absences, _frozen, _live, anchors_for, chart_view  # noqa: F401 (re-exported)
 from services.replay_rows import (  # noqa: F401 (re-exported)
     IR_OUT_SHARE, OUT_SHARE, OUT_SHARE_LONG, RECENCY_WEIGHTS, RECENT_GAMES, _out_streak, _priors, _projection, _recent,
     _ros_ppg, _row,
@@ -76,13 +77,16 @@ class ReplayValue:
     injury: Injury | None = None   # this week's tag; at week 0 only a preseason IR, PUP or SUS
     recent_points: tuple[float, ...] = ()   # real points of his last RECENT_GAMES games before this week, newest first
     last_game_week: int = 0        # the week of his last game before this week (0 = none)
+    recent_volume: tuple[float, ...] = ()   # expected points of those games' workload (replay_form), newest first
     chart: float = 0.0             # 0-1000 trade chart value after injury (replay_chart)
     healthy_chart: float = 0.0     # chart value if healthy
     pre_chart: float = 0.0         # chart value at draft time
     expert_rank: int | None = None # this week's expert position rank (None = not ranked)
     pre_rank: int | None = None    # overall preseason rank: expert interleaved on ADP, else ADP order
     star: float = 0.0              # 0-1, replay_chart.star(pre_rank)
-    form_chart: float = 0.0        # signed chart points from his recent real games
+    form_chart: float = 0.0        # signed chart points his recent real games are worth to a manager's feelings (moods,
+                                   # personas: FORM_WEIGHT of the points' gap, replay_chart._felt)
+    model_form: float = 0.0        # signed chart points his recent games add to the chart itself (replay_form's split)
     news: Report | None = None     # injury report while he is out (replay_news)
     shock_chart: float = 0.0       # signed chart points from an opportunity shock (replay_shocks)
     shock: str | None = None       # its kind: teammate_out, teammate_left, starter_back, role_won, role_lost
@@ -147,6 +151,7 @@ class _Base:
     source: str
     live: Mapping[int, float]                       # healthy chart before the freeze, frozen players only
     regular: SeasonData                             # the 1-QB season, unmoved (fill-ins are read on it)
+    means: Mapping[int, float] = field(default_factory=dict)   # dynasty: running means of log live (replay_dynasty_anchor)
 
 
 
@@ -169,13 +174,26 @@ def _base(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
     frozen = _frozen(data, league, week, end_week, drafted)
     since = {pid: before + 1 for pid, before in _absences(data, week).items() if pid in frozen}
     live: dict[int, float] = {}
+    means: dict[int, float] = {}
     charts, parts, source = replay_chart.base_charts(chart_data, rows, priors, week, end_week, drafted,
-                                                     regular if two_qb else None, frozen, live, since, board)
+                                                     regular if two_qb else None, frozen, live, since, board,
+                                                     anchors_for(data, league), previous(data, league, week, end_week,
+                                                                                          drafted), means)
     shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid)}) if chart_data.dynasty else (lambda pid: {})
     rows = [{**row, **charts[row["player_id"]], **shown(row["player_id"])} for row in rows]
     replacement = replacement_levels(((r["position"], r["ros_ppg"]) for r in rows if r["position"] in SKILL), league)
     return _Base(MappingProxyType({r["player_id"]: _valued(r, replacement) for r in rows}), chart_data, parts,
-                 MappingProxyType(replacement), source, MappingProxyType(live), regular)
+                 MappingProxyType(replacement), source, MappingProxyType(live), regular, MappingProxyType(means))
+
+
+def previous(data: SeasonData, league: LeagueSettings, week: int, end_week: int, drafted: int) -> Mapping[int, float]:
+    """A dynasty league's running means of log live through the week before `week` (replay_dynasty_anchor: that
+    week's `_base`, built on data.as_of(week - 1)); empty before week 2 and for any other league. `data` is as of
+    `week`."""
+    if not data.dynasty or week <= 1 or replay_dynasty_anchor.smoothing() >= 1:      # no running mean to read
+        return {}
+    before = week - 1
+    return _base(data.as_of(before), league, before, end_week, min(drafted, before)).means
 
 
 @lru_cache(maxsize=32)

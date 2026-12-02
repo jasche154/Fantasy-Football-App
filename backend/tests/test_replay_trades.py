@@ -441,8 +441,9 @@ def test_a_roster_overflow_needs_the_users_own_drops():
         judge(*two_for_one)
     with pytest.raises(ValueError, match="on your roster and not part of the trade"):
         judge(*two_for_one, drops=[RB14])
-    with pytest.raises(ValueError, match="doesn't need you to drop anyone"):
-        judge(*FAIR, drops=[SCRUB])
+    assert judge(*FAIR, drops=[SCRUB]).your_drops == ()          # a drop the deal doesn't need is ignored
+    with pytest.raises(ValueError, match="on your roster and not part of the trade"):
+        judge(*FAIR, drops=[RB14])                                # a wrong one is still refused
     assert judge(*two_for_one, drops=[SCRUB]).your_drops == (SCRUB,)
 
 

@@ -35,7 +35,7 @@ def online(monkeypatch, tmp_path):
     monkeypatch.setattr(sim_draft_picks, "PICKS_CACHE", tmp_path / "draft_picks.json")
     monkeypatch.setattr(sim_draft_picks, "_today", lambda: date(SEASON, 12, 1))
     monkeypatch.setattr(sim_draft_picks, "_download", lambda seasons: made.append("picks") or picks(seasons))
-    monkeypatch.setattr(replay_birth_dates, "_download", lambda: made.append("births") or {"00-MW1": "1997-01-01"})
+    monkeypatch.setattr(replay_birth_dates, "_download", lambda: made.append("births") or {"births": {"00-MW1": "1997-01-01"}})
     return made
 
 
@@ -63,7 +63,7 @@ def test_it_loads_the_lists_the_draft_picks_and_the_birth_dates_once(db, online,
 
 
 def test_a_failure_is_reported_by_type_and_the_other_steps_still_run(db, online, monkeypatch):
-    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: 1 / 0)
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args, **kwargs: 1 / 0)
 
     found = replay_dynasty_data.ensure(db, SEASON, client(Sites()))
 
@@ -81,7 +81,7 @@ def test_a_request_waits_ten_seconds_once_per_list_and_the_background_pass_takes
             pass
 
     monkeypatch.setattr(replay_dynasty_data, "HistoryClient", Recorded)
-    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args, **kwargs: {})
 
     replay_dynasty_data.ensure(db, SEASON, quick=True)
     replay_dynasty_data.ensure(db, SEASON)
@@ -110,7 +110,7 @@ def test_the_history_client_tries_as_often_and_waits_as_long_as_it_is_told():
 
 def test_a_request_does_not_repeat_an_nflverse_download_that_just_failed_and_the_background_pass_does(db, online, monkeypatch):
     tries: list[str] = []
-    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args, **kwargs: {})
     monkeypatch.setattr(replay_dynasty_data, "load_draft_picks",
                         lambda season: tries.append("picks") or {"errors": {"draft_picks": "TimeoutError"}})
     monkeypatch.setattr(replay_birth_dates, "load_birth_dates", lambda season: tries.append("births") or 1 / 0)
@@ -128,7 +128,7 @@ def test_a_request_does_not_repeat_an_nflverse_download_that_just_failed_and_the
 
 def test_one_download_settles_every_class_so_the_next_season_asks_for_nothing(db, online, monkeypatch):
     monkeypatch.setattr(sim_draft_picks, "draft_picks", real_draft_picks)       # the db fixture stubbed it
-    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args, **kwargs: {})
 
     replay_dynasty_data.ensure(db, SEASON - 3, client(Sites()))        # `_today` is December of SEASON
     replay_dynasty_data.ensure(db, SEASON, client(Sites()))

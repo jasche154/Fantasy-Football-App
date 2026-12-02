@@ -71,6 +71,36 @@ def test_a_second_run_asks_nothing_and_a_forced_one_asks_again(db):
     assert forced["rookie"]["rows"] == 1
 
 
+def test_a_list_stored_by_an_older_matcher_is_fetched_once_more_outside_a_request(db):
+    sites = Sites(formats={"dynasty": DYNASTY, "rookie": ROOKIE})
+    replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites))
+    assert replay_data.matched_with(db, SEASON) == adp_history.MATCHER_VERSION
+    system_status.record(db, replay_data.MATCHER_KEY, {})            # stored before the marker existed
+    sites.requests.clear()
+
+    in_request = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites), refresh=False)
+    refreshed = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites))
+    after = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites))
+
+    assert in_request["skipped"] is True and refreshed["dynasty"]["rows"] == 2 and after["skipped"] is True
+    assert ffc_paths(sites) == ["dynasty", "rookie"]                  # once, then never again
+    assert replay_data.matched_with(db, SEASON) == adp_history.MATCHER_VERSION
+
+
+def test_a_failed_refresh_keeps_the_old_marker_and_tries_again_next_run(db):
+    replay_dynasty_data.load_dynasty_adp(db, SEASON, client(Sites(formats={"dynasty": DYNASTY, "rookie": ROOKIE})))
+    system_status.record(db, replay_data.MATCHER_KEY, {})
+
+    broken = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(Sites(broken="rookie", formats={"dynasty": DYNASTY})))
+
+    assert broken["errors"] == {"adp ffc rookie": "HistoryError"} and replay_data.matched_with(db, SEASON) == 1
+    assert stored(db, "rookie") == {"00-MW1": (1.5, "ffc")}            # the old list stays meanwhile
+
+
+def test_ffc_spellings_the_old_matcher_missed_are_matched():
+    assert adp_history.name_key("D'Wayne Eskridge") == adp_history.name_key("Dee Eskridge")
+
+
 def test_a_list_ffc_does_not_have_is_remembered_until_a_forced_run_and_survives_the_draft_lists_step(db):
     sites = Sites(formats={"dynasty": DYNASTY, "rookie": NO_DATA})
     first = replay_dynasty_data.load_dynasty_adp(db, SEASON, client(sites))

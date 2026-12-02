@@ -44,8 +44,10 @@ def rolled(settings: rs.Settings, data=SECOND, state: rs.State | None = None) ->
     return new, rg.next_season(state, new, data, rs.season_seed(SEED, new, state), old=FIRST)
 
 
-def with_places(state: rs.State, places: dict[int, int]) -> rs.State:
-    rows = tuple(Standing(team, place, 0, 0, 0, 0.0) for team, place in places.items())
+def with_places(state: rs.State, places: dict[int, int], wins: dict[int, int] | None = None) -> rs.State:
+    """Last season's final places; regular-season wins as the places imply unless given."""
+    wins = wins or {team: len(places) - place for team, place in places.items()}
+    rows = tuple(Standing(team, place, wins[team], len(places) - wins[team], 0, 100.0) for team, place in places.items())
     return replace(state, history=(SeasonSummary(fakes.SEASON, min(places, key=places.get), rows),))
 
 
@@ -60,6 +62,18 @@ def test_the_rookie_order_is_reverse_standings_with_the_champion_last():
     order = [2, 4, 6, 1, 5, 3]
     assert slots == tuple((r, t) for r in range(1, settings.rookie_rounds + 1) for t in order)
     assert off.draft_slots(state, settings, SEED) == slots
+
+
+def test_the_non_playoff_teams_pick_by_record_whatever_the_consolation_games_did():
+    """Team 2 had the worst record but won the consolation pool (place 5): it still picks first, so nobody gains a
+    pick by losing a consolation game, and the price of its pick is known once the regular season ends."""
+    settings = small()
+    state = with_places(fakes.drafted_state(settings), {1: 3, 2: 5, 3: 1, 4: 6, 5: 2, 6: 4},
+                        wins={1: 2, 2: 0, 3: 3, 4: 1, 5: 3, 6: 2})
+
+    order = [team for round_, team in off.rookie_slots(state, settings, SEED) if round_ == 1]
+
+    assert order == [2, 4, 6, 1, 5, 3]
 
 
 def test_the_lottery_draws_only_the_non_playoff_teams_worst_most_likely():

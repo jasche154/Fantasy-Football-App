@@ -2,7 +2,7 @@
  * Bounds mirror backend/services/replay_state.py (ROOKIE_ROUNDS_RANGE, KEEPERS_RANGE, IR_SLOTS_RANGE; the server checks again). */
 import type { ReplayCreateBody, ReplayKeeperCost, ReplayMode, ReplayRookieOrder, ReplayScoringRules, ReplaySlot } from '../../api/types';
 import { SelectField } from '../../components/SelectField';
-import { sameStarters, STANDARD_STARTERS } from './LeagueRulesFields';
+import { sameStarters, STANDARD_STARTERS, type LineupPreset } from './LeagueRulesFields';
 import { RadioCards, type RadioOption } from './SeasonChoice';
 
 type Starters = Readonly<Record<Exclude<ReplaySlot, 'BN'>, number>>;
@@ -67,6 +67,14 @@ const LINEUP_OPTIONS: readonly RadioOption<DynastyLineup>[] = [
   { value: 'superflex', title: 'Superflex', text: 'A superflex spot that takes a QB, so most teams start two and quarterbacks go early.' },
   { value: 'superflex_tep', title: 'Superflex + TE premium', text: `Superflex, and tight ends score ${TE_PREMIUM} more per catch.` },
 ];
+
+/** League format's one preset in a dynasty league: the lineup the Dynasty lineup control set (1-QB when none matches). */
+export function dynastyFormatPreset(lineup: DynastyLineup | null): LineupPreset {
+  const chosen = lineup ?? 'one_qb';
+  const title = LINEUP_OPTIONS.find((option) => option.value === chosen)?.title ?? '1-QB';
+  return { value: 'dynasty', title: 'Dynasty lineup', starters: DYNASTY_LINEUPS[chosen].starters,
+    note: `The starters of the Dynasty lineup chosen above (${title}). Custom sets each slot and the bench yourself.` };
+}
 
 /** Which dynasty preset the lineup and scoring match, if any. */
 export function dynastyLineup(starters: Starters, rules: ReplayScoringRules): DynastyLineup | null {
