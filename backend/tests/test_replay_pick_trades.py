@@ -38,8 +38,9 @@ def dynasty_league(**kwargs):
     return with_persona(state, CPU, "balanced"), know
 
 
-def value(state, pick: int) -> float:
-    return picks.value(state, DYNASTY, None, pick)
+def value(state, pick: int, know) -> float:
+    """The pick's price as the trade screen gives it: with the week's Knowledge (each team's projected strength)."""
+    return picks.value(state, DYNASTY, know, pick)
 
 
 # ---------------- evaluate ----------------
@@ -50,9 +51,9 @@ def test_a_pick_is_its_value_on_the_side_that_gets_it_and_nothing_else():
     plain = rt.evaluate(state, DYNASTY, know, USER, CPU, (RB14,), (TE7,))
     sweetened = rt.evaluate(state, DYNASTY, know, USER, CPU, (RB14, mine(2)), (TE7,))
 
-    assert sweetened.value_give == pytest.approx(plain.value_give + value(state, mine(2)))
-    assert sweetened.give_values == (*plain.give_values, (mine(2), value(state, mine(2))))
-    assert sweetened.score == pytest.approx(plain.score + value(state, mine(2)), abs=0.05)
+    assert sweetened.value_give == pytest.approx(plain.value_give + value(state, mine(2), know))
+    assert sweetened.give_values == (*plain.give_values, (mine(2), value(state, mine(2), know)))
+    assert sweetened.score == pytest.approx(plain.score + value(state, mine(2), know), abs=0.05)
     assert (sweetened.your_gain, sweetened.their_gain, sweetened.their_drops) == (plain.your_gain, plain.their_gain,
                                                                                   plain.their_drops)
 
@@ -63,8 +64,8 @@ def test_a_cpu_pick_the_user_gets_counts_for_him_and_against_the_cpu():
     plain = rt.evaluate(state, DYNASTY, know, USER, CPU, (RB14,), (TE7,))
     asked = rt.evaluate(state, DYNASTY, know, USER, CPU, (RB14,), (TE7, theirs(3)))
 
-    assert asked.value_get == pytest.approx(plain.value_get + value(state, theirs(3)))
-    assert asked.get_values[-1] == (theirs(3), value(state, theirs(3))) and asked.score < plain.score
+    assert asked.value_get == pytest.approx(plain.value_get + value(state, theirs(3), know))
+    assert asked.get_values[-1] == (theirs(3), value(state, theirs(3), know)) and asked.score < plain.score
 
 
 def test_picks_for_picks_and_a_pick_for_a_player_are_trades():
@@ -73,7 +74,7 @@ def test_picks_for_picks_and_a_pick_for_a_player_are_trades():
     swap = rt.evaluate(state, DYNASTY, know, USER, CPU, (mine(1),), (theirs(2), theirs(3)))
     for_player = rt.evaluate(state, DYNASTY, know, USER, CPU, (mine(1),), (TE7,), (SCRUB,))
 
-    assert swap.your_drops == () and swap.value_give == value(state, mine(1))
+    assert swap.your_drops == () and swap.value_give == value(state, mine(1), know)
     assert for_player.your_drops == (SCRUB,)       # a pick takes no roster spot: the player arriving needs one
 
 
@@ -272,7 +273,7 @@ def test_selling_a_pick_and_buying_it_back_never_leaves_the_user_ahead(persona):
                    key=lambda p: know.by_id[p].chart)
     trips = 0
     for pick in (mine(1), mine(1, NEXT + 1)):
-        start = value(state, pick)
+        start = value(state, pick, know)
         cheaper = [p for p in _skill(state, know, CPU, 15) if know.by_id[p].chart <= start][:6]
         for get in _packages(cheaper):
             sold = _verdict(state, know, (pick,), get, tuple(worst[:len(get)]))
@@ -280,10 +281,15 @@ def test_selling_a_pick_and_buying_it_back_never_leaves_the_user_ahead(persona):
                 continue
             swapped = replace(rt._apply(state, DYNASTY, know, USER, CPU, (pick,), get, sold), traded={})
             # with what he received or with any of his own best players: whatever he pays, he keeps `get` less that
+            # and the players he cut to make room, and his pick at its price once he holds it again (it follows his
+            # team's strength: cutting players makes his own first dearer, a gain only on paper)
             own = [p for p in _skill(swapped, know, USER, 6) if p not in get]
-            backs = [b for b in (*_packages(list(get)), *((p,) for p in own))
+            backs = [(b, found) for b in (*_packages(list(get)), *((p,) for p in own))
                      if (found := _verdict(swapped, know, b, (pick,))) and found.accepted]
-            kept = max((_chart(know, get) - _chart(know, b) for b in backs), default=None)
+            cut = _chart(know, sold.your_drops)
+            kept = max((_chart(know, get) - _chart(know, b) - cut - start + value(
+                rt._apply(swapped, DYNASTY, know, USER, CPU, b, (pick,), found), pick, know) for b, found in backs),
+                default=None)
             if kept is not None:
                 assert kept <= TRIP_CEILING[style] * start + 0.5, (persona, pick, get, backs)
             trips += 1
@@ -382,7 +388,7 @@ def test_the_trade_screen_lists_every_teams_picks_and_offers_show_picks_beside_p
     ref = next(p for p in screen["picks"] if p["id"] == theirs(3))
     assert set(ref) == {"id", "season", "round", "original_team", "owner", "label", "value"}
     assert (ref["season"], ref["round"], ref["original_team"]["team_id"], ref["owner"]["team_id"]) == (NEXT, 3, CPU, USER)
-    assert ref["label"] == f"{NEXT} round 3 (via CPU 9)" and ref["value"] == value(waiting, theirs(3))
+    assert ref["label"] == f"{NEXT} round 3 (via CPU 9)" and ref["value"] == value(waiting, theirs(3), _game(waiting).know)
     traded = screen["results"][0]
     assert [p["id"] for p in traded["give"]] == [RB14] and [p["id"] for p in traded["give_picks"]] == [mine(2)]
     assert [p["id"] for p in traded["get_picks"]] == [theirs(3)]
@@ -399,7 +405,7 @@ def test_a_verdict_shows_picks_apart_from_players():
     shown = league_views.verdict(_game(state), found)
 
     assert [row["player"]["id"] for row in shown["give"]] == [RB14] and shown["get_picks"] == []
-    assert [(row["pick"]["id"], row["value"]) for row in shown["give_picks"]] == [(mine(2), value(state, mine(2)))]
+    assert [(row["pick"]["id"], row["value"]) for row in shown["give_picks"]] == [(mine(2), value(state, mine(2), know))]
 
 
 # ---------------- routes ----------------

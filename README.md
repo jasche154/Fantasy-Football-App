@@ -1362,8 +1362,13 @@ that week's games on; only scoring a week reads its real points.
   `replay_trade_value.DEPTH_SHARE` (35%), so five bench players worth twice a starter on the chart still
   don't buy him, while a fair 2-for-1 is unchanged. It also refuses a deal
   that loses it 20% of market value (counted with the same depth discount). Declines come with the reasons.
-  The verdict's headline ("Slight loss for you") is on trade value; its totals add the best-player premium
-  and take off your drops (it says so when they differ from the rows), and a lineup loss of 10 or more
+  The verdict's headline ("Slight loss for you") is on trade value: "You give X value, get Y and drop Z to make
+  room"; its totals add the best-player premium (it says so when they differ from the rows) and count your drops
+  against what you get, never taking them off it. A decline gives the CPU's own count ("would give 300 of value
+  and get 142 back by their count") and, when that differs from the chart numbers on the rows, the chart's ("On
+  the trade chart: 300 given, 107 received; the rest is their own count: 35 for the roster spot it frees") and
+  what makes the difference (its own prices of the players, the best-player premium, roster spots, a need, its
+  lineup). A drop you picked that the deal doesn't need is ignored, and a lineup loss of 10 or more
   points over the rest of the season gets its own warning under the lineup line. A CPU's lineup loss counts
   in full but at most 15% of what it sends (`LINEUP_CAP`), so a CPU can accept a deal that costs its lineup
   when the value is right (selling its QB in a one-QB league), as real managers do. A player on IR can be traded: he takes the receiving team's free IR slot, else a
@@ -1651,10 +1656,22 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
   players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
   `python -m services.replay_picks --fit`: what FantasyFootballCalculator dynasty startup drafts paid, on the
-  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft: the
-  next draft's slot from the standings so far (worst record first; the middle of the round before any game), a
-  later draft's at mid-round and 0.8 times a year further out (a hand-set rule of thumb: no market prices
-  those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
+  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft. The
+  next draft's pick is the curve's price averaged over every slot it may still fall in
+  (`services/replay_pick_odds.py`): each game left is won with the normal chance the team's projected weekly score
+  (its best lineup's rest-of-season projection on its roster with this week's trades undone, so a trade moves
+  pick prices only after a game is played with it; 90% of its edge over the league average, as measured on CPU
+  seasons) beats its scheduled opponent's, a weekly score varying by 20% of the average and a team's level for the
+  season by 5% more than its projection says (both measured on finished leagues); ties on wins go by points so far
+  plus projection. So before week 1 a stacked team's first is cheap and
+  a weak team's dear, one result moves a pick about as much as one game of fourteen should, and once the regular
+  season is over a non-playoff team's pick is its place (or the lottery's odds) and a playoff team's settles as the
+  bracket is played (every playoff game a coin flip). At the end of the season every pick is priced at its place
+  in the rookie draft. It is the average of the prices, not the price of the average slot: the curve is convex,
+  so the price of the average slot would make every pick gain as the season settles. The rookie draft's order is
+  the non-playoff teams by regular-season record, worst first (the consolation games decide places, never picks),
+  or by lottery, then the playoff teams by final place. A later draft's pick is any slot alike and 0.8 times a
+  year further out (a hand-set rule of thumb: no market prices those picks apart). A pick is value only: it takes no roster spot. A contender gives picks more readily, a
   CPU out of the race asks more for them.
 - **Trades during the rookie draft**: while it runs you can trade with the CPUs (players and picks, including
   the draft's own picks not yet made, labelled by round and pick number, "2027 pick 1.03"); the draft room has a

@@ -78,7 +78,7 @@ def _returns(state: State, settings: Settings, know: Knowledge, team: Team,
              just_added: frozenset[int]) -> list[tuple[float, tuple[int, ...]]]:
     """(chart sum, ids) of every return the team may pay: 1 to MAX_PICKS of its tradeable picks, with or without one
     of its `young` players."""
-    menu = replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id))
+    menu = replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id), know)
     picks = [(sum(menu[pid] for pid in combo), combo) for size in range(1, MAX_PICKS + 1)
              for combo in combinations(sorted(menu), size)]
     extras = [(0.0, ())] + [(tv.chart(know, pid, just_added), (pid,)) for pid in young(state, know, team)]

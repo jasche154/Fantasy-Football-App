@@ -152,28 +152,40 @@ def test_leave_one_out_scores_each_season_on_a_curve_fitted_without_it():
     assert errors[2019] == pytest.approx(errors[2020]) and errors[2021] > errors[2019] > 0
 
 
-def test_before_any_game_the_next_drafts_picks_sit_mid_round(state):
-    """12 teams: slot 6.5 of round 1, the curve between its 6th and 7th rookies; every team's the same."""
-    curve, middle = picks.curve(), (DYNASTY.teams + 1) / 2
+def test_before_any_game_every_next_draft_pick_is_worth_the_rounds_average(state):
+    """12 teams: any slot of round 1 alike, so the price is the curve's mean over picks 1-12, the same for every team
+    (above the price of the middle slot: the curve is convex)."""
+    curve = picks.curve()
 
     found = {picks.value(state, DYNASTY, None, picks.pick_id(NEXT, 1, team.id)) for team in state.teams}
 
-    assert found == {round(fit.at(curve, middle), 1)}
-    assert curve[6] <= found.pop() <= curve[5]
+    assert found == {round(sum(curve[:12]) / 12, 1)}
+    assert found.pop() > fit.at(curve, (DYNASTY.teams + 1) / 2)
+    assert picks.slots(state, DYNASTY)[CPU] == pytest.approx(6.5)
 
 
-def test_the_next_drafts_slot_follows_the_standings_so_far_worst_first(state):
-    """CPU 9 lost every game: its pick is the first of the round; the best team's the last."""
+def test_early_in_the_season_the_standings_only_lean_the_price(state):
+    """Three weeks in, the winless team's first is worth the most and the best team's the least, but both stay far
+    from the first and last picks' prices: most of the season is still to play."""
     season = played(state, [CPU])
-    first = picks.value(season, DYNASTY, None, picks.pick_id(NEXT, 1, CPU))
     best = rs.standings(season)[0]["team_id"]
+    worst_pick = picks.value(season, DYNASTY, None, picks.pick_id(NEXT, 1, CPU))
+    best_pick = picks.value(season, DYNASTY, None, picks.pick_id(NEXT, 1, best))
 
-    assert first == round(picks.curve()[0], 1)
-    assert picks.value(season, DYNASTY, None, picks.pick_id(NEXT, 1, best)) == round(picks.curve()[11], 1)
-    assert picks.slots(season, DYNASTY)[CPU] == 1.0
-    # a later draft's pick stays mid-round whatever the standings
+    assert picks.curve()[11] < best_pick < picks.value(state, DYNASTY, None, picks.pick_id(NEXT, 1, best))
+    assert picks.value(state, DYNASTY, None, picks.pick_id(NEXT, 1, CPU)) < worst_pick < picks.curve()[0]
+    assert 1.0 < picks.slots(season, DYNASTY)[CPU] < 4.0
+    # a later draft's pick stays any slot alike whatever the standings
     later = picks.pick_id(NEXT + 1, 1, CPU)
     assert picks.value(season, DYNASTY, None, later) == picks.value(state, DYNASTY, None, later)
+
+
+def test_after_the_regular_season_a_non_playoff_pick_is_its_place(state):
+    """CPU 9 lost every game: its pick is the first of the round."""
+    season = played(state, [CPU], weeks=DYNASTY.regular_season_weeks)
+
+    assert picks.value(season, DYNASTY, None, picks.pick_id(NEXT, 1, CPU)) == round(picks.curve()[0], 1)
+    assert picks.slots(season, DYNASTY)[CPU] == 1.0
 
 
 def test_a_later_drafts_pick_loses_the_yearly_discount_per_year(state):
@@ -184,14 +196,12 @@ def test_a_later_drafts_pick_loses_the_yearly_discount_per_year(state):
 
 
 def test_a_smaller_league_reads_the_curve_at_its_own_overall_pick():
-    """A 6-team league's 2.01 is the 7th rookie taken, its 1.06 the 6th (a 12-team 1.07 and 1.06)."""
+    """A 6-team league's 2.01 is the 7th rookie taken (a 12-team 1.07)."""
     six = fakes.fake_settings(mode="dynasty", teams=6, playoff_teams=4)
     small = fakes.drafted_state(six)
-    season = played(small, [3])        # team 3 worst: slot 1
+    season = played(small, [3], weeks=six.regular_season_weeks)        # team 3 worst: slot 1
 
     assert picks.value(season, six, None, picks.pick_id(NEXT, 2, 3)) == round(picks.curve()[6], 1)
-    best = rs.standings(season)[0]["team_id"]
-    assert picks.value(season, six, None, picks.pick_id(NEXT, 1, best)) == round(picks.curve()[5], 1)
 
 
 def test_the_value_reads_only_the_results_so_far(state):

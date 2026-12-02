@@ -122,12 +122,14 @@ def _lottery(teams: list[int], draw) -> list[int]:
 
 
 def rookie_slots(state: State, settings: Settings, seed: int) -> tuple[tuple[int, int], ...]:
-    """The linear rookie draft, the same order every round: the non-playoff teams worst first (or by `_lottery`,
-    seeded per season), then the playoff teams by final place, the champion last."""
-    worst_first = _finish_order(state)
-    places = {row.team_id: row.place for row in state.history[-1].standings}
-    out = [team for team in worst_first if places[team] > settings.playoff_teams]
-    playoff = [team for team in worst_first if places[team] <= settings.playoff_teams]
+    """The linear rookie draft, the same order every round: the non-playoff teams worst first by their regular-season
+    record (rs.standings' order reversed; the consolation games decide places, never picks, so nobody loses them to
+    pick higher), or by `_lottery`, seeded per season; then the playoff teams by final place, the champion last.
+    replay_pick_odds prices every pick on this order."""
+    rows = state.history[-1].standings
+    out = [row.team_id for row in sorted((row for row in rows if row.place > settings.playoff_teams),
+                                         key=lambda row: (row.wins + 0.5 * row.ties, row.points_for, -row.team_id))]
+    playoff = [team for team in _finish_order(state) if team not in out]
     if settings.rookie_order == "lottery":
         out = _lottery(out, rs.rng(seed, "lottery", settings.season))
     order = [*out, *playoff]
