@@ -58,20 +58,23 @@ class HistoryClient:
     """One shared httpx client: a pause between requests, a timeout, one retry, then HistoryError."""
 
     def __init__(self, http: httpx.Client | None = None, pause: float = PAUSE_SECONDS,
-                 sleep: Callable[[float], None] = time.sleep):
-        self._http = http or httpx.Client(timeout=TIMEOUT_SECONDS)
+                 sleep: Callable[[float], None] = time.sleep, timeout: float = TIMEOUT_SECONDS,
+                 attempts: int = ATTEMPTS):
+        """`timeout`, `attempts`: a caller inside a request (replay_dynasty_data.ensure) waits less, once."""
+        self._http = http or httpx.Client(timeout=timeout)
         self._owns_http = http is None
         self._pause, self._sleep = pause, sleep
+        self._timeout, self._attempts = timeout, attempts
         self.requests = 0
 
     def get_json(self, label: str, url: str, params: Any = None, headers: Mapping[str, str] | None = None) -> Any:
         error: Exception | None = None
-        for _ in range(ATTEMPTS):
+        for _ in range(self._attempts):
             if self.requests:
                 self._sleep(self._pause)
             self.requests += 1
             try:
-                response = self._http.get(url, params=params, timeout=TIMEOUT_SECONDS,
+                response = self._http.get(url, params=params, timeout=self._timeout,
                                           headers={"User-Agent": USER_AGENT, **(headers or {})})
                 response.raise_for_status()
                 return response.json()

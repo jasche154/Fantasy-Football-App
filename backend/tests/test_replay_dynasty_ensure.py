@@ -69,6 +69,44 @@ def test_a_failure_is_reported_by_type_and_the_other_steps_still_run(db, online,
     assert found["errors"] == {"dynasty_adp": "ZeroDivisionError"} and "draft_picks" in found and "births" in online
 
 
+def test_a_request_waits_ten_seconds_once_per_list_and_the_background_pass_takes_its_time(db, online, monkeypatch):
+    built: list[dict] = []
+
+    class Recorded:
+        def __init__(self, **kwargs):
+            built.append(kwargs)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(replay_dynasty_data, "HistoryClient", Recorded)
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+
+    replay_dynasty_data.ensure(db, SEASON, quick=True)
+    replay_dynasty_data.ensure(db, SEASON)
+
+    assert [(kw.get("timeout"), kw.get("attempts")) for kw in built] == [
+        (replay_dynasty_data.QUICK_TIMEOUT_SECONDS, 1), (None, None)]
+
+
+def test_the_history_client_tries_as_often_and_waits_as_long_as_it_is_told():
+    import httpx
+
+    from integrations.adp_history import HistoryClient, HistoryError
+
+    seen: list[float] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(500)
+
+    quick = HistoryClient(httpx.Client(transport=httpx.MockTransport(refuse)), pause=0, timeout=10.0, attempts=1)
+    with pytest.raises(HistoryError):
+        quick.get_json("list", "https://example.test/adp")
+
+    assert seen == [10.0]
+
+
 def test_league_seasons_are_the_real_seasons_dynasty_leagues_are_on(session):
     for name, settings in (("a", fakes.fake_settings(mode="dynasty")), ("b", fakes.fake_settings(mode="keeper")),
                            ("c", fakes.fake_settings(mode="dynasty", sim_from=5)),

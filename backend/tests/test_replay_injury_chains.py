@@ -92,4 +92,5 @@ def test_buying_him_hurt_and_selling_him_healthy_gains_only_the_discount_he_carr
 
 def test_a_cpu_never_pays_more_for_an_injured_player_than_his_healthy_value(chain):
     injured, _, _, _, back = chain
-    assert back and max(back) <= injured.chart * (1 + SLACK) <= injured.healthy_chart
+    # measured: the best offer is 171 against a chart of 377 (45%); 60% leaves room without letting it double
+    assert back and max(back) <= 0.6 * injured.chart <= injured.healthy_chart

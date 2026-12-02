@@ -1573,7 +1573,7 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   default 1). Each year a **rookie draft** follows: linear (the same order every round), 3-5 rounds (default 4),
   rookies only (`SeasonData.experience` 0: a player in his first NFL season, a preseason fact), held as if a few
   weeks after the NFL draft: the board ranked by that year's rookie-draft ADP; a rookie without one (no 2024 or live
-  season list, or one the list leaves out: after everyone on it) by where a rookie taken at his NFL pick at his
+  season list, or one the list leaves out: on the same scale as the list) by where a rookie taken at his NFL pick at his
   position usually goes (`python -m services.replay_rookie_order --fit` -> `replay_rookie_order.json`: per position,
   rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
   NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far

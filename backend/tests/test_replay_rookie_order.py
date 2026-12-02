@@ -1,6 +1,6 @@
 """A rookie without a rookie-list place (services/replay_rookie_order.py, replay_dynasty_lists.stand_ins): the fit
 (isotonic in the NFL pick, read between knots, a held-out refit, the leave-season-out evaluation), the stand-ins a
-season build gives, the rookie pool's order (list, then stand-in, then undrafted), what the draft room shows of it,
+season build gives, the rookie pool's order (list ADP and stand-in place on one scale, then undrafted), what the draft room shows of it,
 and no hindsight."""
 import json
 from dataclasses import replace
@@ -97,19 +97,22 @@ def unlisted(data, listed: int, stand_ins: dict[int, tuple[float, int]]):
     return replace(data, rookie_adp=MappingProxyType(keep), rookie_stand_in=MappingProxyType(stand_ins))
 
 
-def test_the_pool_takes_the_list_then_the_stand_ins_then_the_undrafted():
+def test_the_pool_reads_list_adp_and_stand_in_places_on_one_scale_then_the_undrafted():
     new, drafting = rolled(DYNASTY)
     rookies = sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get)
-    off_list = rookies[2:]
-    stand_ins = {pid: (1.0 + n, n) for n, pid in enumerate(reversed(off_list[1:]))}   # the last one undrafted
+    first, second, undrafted, early, *late = rookies
+    between = (SECOND.rookie_adp[first] + SECOND.rookie_adp[second]) / 2    # a high pick the list leaves out
+    assert SECOND.rookie_adp[first] < between < SECOND.rookie_adp[second] and late
+    stand_ins = {early: (between, 9), **{pid: (500.0 + n, 100 + n) for n, pid in enumerate(late)}}
     data = unlisted(SECOND, 2, stand_ins)
 
     pool = [p.player_id for p in rrd.rookie_pool(drafting, data.as_of(0))]
     whole_class = [p.player_id for p in rrd.rookie_pool(drafting, unlisted(SECOND, 0, stand_ins).as_of(0))]
 
     taken = rs.rostered(drafting)
-    by_stand_in = [pid for pid in reversed(off_list[1:]) if pid not in taken]
-    assert pool == [pid for pid in rookies[:2] if pid not in taken] + by_stand_in + [off_list[0]] * (off_list[0] not in taken)
+    assert pool == [pid for pid in (first, early, second, *late, undrafted) if pid not in taken]
+    by_stand_in = [pid for pid in (early, *late) if pid not in taken]
+    off_list = [undrafted]
     # a class with no list: the stand-ins first, the rookies with neither (undrafted) after them
     assert whole_class[:len(by_stand_in)] == by_stand_in
     assert set(whole_class[len(by_stand_in):]) == {pid for pid in (*rookies[:2], off_list[0]) if pid not in taken}

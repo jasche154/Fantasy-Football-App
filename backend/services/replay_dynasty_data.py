@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 
 FIRST_DRAFT = 2000             # the oldest draft class a 2018 player came from (Tom Brady's): hand-set, a range bound
 ENABLED = True                 # `ensure`'s downloads; tests/conftest.py turns them off for every test
+QUICK_TIMEOUT_SECONDS = 10.0   # a list download inside a request (`ensure(quick=True)`); FFC answers in under a second
 
 
 def _store(session: Session, season: int, fmt: str, pairs: list[tuple[AdpEntry, int | None]]) -> int:
@@ -109,13 +110,15 @@ def load_draft_picks(season: int) -> dict:
     return {"picks": sum(p["season"] == season for p in picks), "classes": len({p["season"] for p in picks})}
 
 
-def ensure(session: Session, season: int, client: HistoryClient | None = None) -> dict:
+def ensure(session: Session, season: int, client: HistoryClient | None = None, quick: bool = False) -> dict:
     """What a dynasty league on the real `season` reads, loaded where missing (module docstring): {step: result},
-    failures under "errors" by type. The caller holds replay_data.exclusive()."""
+    failures under "errors" by type. The caller holds replay_data.exclusive(). `quick`: inside a request, where the
+    user and both import locks wait: one short try per list (auto_update's pass retries at leisure)."""
     if not ENABLED:
         return {"skipped": "downloads off"}
     out: dict = {"errors": {}}
-    http = client or HistoryClient(pause=adp_history.PAUSE_SECONDS)
+    patience = {"timeout": QUICK_TIMEOUT_SECONDS, "attempts": 1} if quick else {}
+    http = client or HistoryClient(pause=adp_history.PAUSE_SECONDS, **patience)
     try:
         out["dynasty_adp"] = load_dynasty_adp(session, season, http)
         out["errors"].update(out["dynasty_adp"].pop("errors", {}))

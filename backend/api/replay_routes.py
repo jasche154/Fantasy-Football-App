@@ -367,10 +367,14 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
 def ensure_dynasty(session: Session, season: int, kind: str) -> None:
     """A dynasty league's lists, draft picks and birth dates (replay_dynasty_data.ensure) for the real season its
     data comes from: its own, or for a season simulated whole the one that season is built from. The caller holds
-    replay_data.exclusive()."""
+    replay_data.exclusive(). Nothing for a past season that is not prepared yet: a list stored before its players
+    exist would be matched by name against too few of them, and a later prepare skips a stored list."""
     found = sim_setup.source(session) if kind == sim_setup.FUTURE else (season, None)
-    if found is not None:
-        replay_dynasty_data.ensure(session, found[0])
+    if found is None:
+        return
+    if kind == sim_setup.REPLAY and not replay_pool.readiness(session, season)["ready"]:
+        return      # not prepared: its prepare loads the lists after the players they are matched to (the route's 503)
+    replay_dynasty_data.ensure(session, found[0], quick=True)
 
 
 def _sim_seed() -> int:

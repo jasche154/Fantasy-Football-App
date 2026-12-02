@@ -129,8 +129,9 @@ def test_a_dynasty_offseason_over_http_is_a_rookie_draft_then_a_cut_down(app):
 
 def test_a_dynasty_league_loads_its_data_when_created_and_rolled_over_and_a_keeper_league_does_not(app, monkeypatch):
     client, engine = app
-    asked: list[int] = []
-    monkeypatch.setattr(replay_dynasty_data, "ensure", lambda session, season: asked.append(season) or {})
+    asked: list[tuple[int, bool]] = []
+    monkeypatch.setattr(replay_dynasty_data, "ensure",
+                        lambda session, season, quick=False: asked.append((season, quick)) or {})
     keeper = finished(client, engine, small(mode="keeper"), _loaded(engine, FIRST.season))
     post(client, f"/games/{keeper}/next-season")
     dynasty = finished(client, engine, small(), _loaded(engine, FIRST.season))
@@ -138,7 +139,21 @@ def test_a_dynasty_league_loads_its_data_when_created_and_rolled_over_and_a_keep
     with replay_data.exclusive():                       # an import is running: the league starts with what is loaded
         busy = post(client, "/games", {"season": FIRST.season, "seed": SEED, "teams": 6, "mode": "dynasty"})["game"]
 
-    assert asked == [FIRST.season, SECOND.season] and busy["settings"]["mode"] == "dynasty"
+    # inside a request: one short try per list (quick)
+    assert asked == [(FIRST.season, True), (SECOND.season, True)] and busy["settings"]["mode"] == "dynasty"
+
+
+def test_a_season_that_is_not_prepared_downloads_no_lists(app, monkeypatch):
+    """Its prepare stores the lists after the players they are matched to; a list stored first would stay short."""
+    client, _ = app
+    asked: list[int] = []
+    monkeypatch.setattr(replay_dynasty_data, "ensure", lambda session, season, quick=False: asked.append(season) or {})
+    real = replay_pool.readiness
+    monkeypatch.setattr(replay_pool, "readiness", lambda session, season, *args: {**real(session, season, *args), "ready": False})
+
+    status, _ = refused(client, "/games", {"season": FIRST.season, "seed": SEED, "teams": 6, "mode": "dynasty"})
+
+    assert (status, asked) == (503, [])                 # refused as before, and nothing was fetched on the way
 
 
 def test_a_dynasty_league_is_not_created_when_no_players_experience_is_known(app, monkeypatch):
