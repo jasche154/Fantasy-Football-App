@@ -48,6 +48,7 @@ log = logging.getLogger(__name__)
 
 SKILL = ("QB", "RB", "WR", "TE")
 ALL_POSITIONS = SKILL + ("K", "DST")
+SEASON_POSITIONS = SKILL + ("K",)               # a page that can move a player (DST pages are teams)
 SOURCES = ("espn", "sleeper")               # in order of preference
 
 PlayerWeek = tuple[int, int]                # (player_id, week)
@@ -386,10 +387,22 @@ def _pool(session: Session, season: int, ids: set[int], two_way: Mapping[int, tu
         ReplayAdp.season == season, ReplayAdp.format == adp_format))}
     people = session.execute(select(Player.id, Player.full_name, Player.position).where(
         or_(Player.position.in_(ALL_POSITIONS), Player.id.in_(list(two_way)))))
-    return {pid: PoolPlayer(pid, name, two_way[pid][1] if pid in two_way else position,
+    played = _season_positions(session, season)
+    return {pid: PoolPlayer(pid, name, (position != "DST" and played.get(pid))
+                            or (two_way[pid][1] if pid in two_way else position),
                             adp[pid].adp if pid in adp else None, adp[pid].stdev if pid in adp else None,
                             adp[pid].team if pid in adp and adp[pid].team in teams else None)
             for pid, name, position in people if pid in ids or pid in adp}
+
+
+def _season_positions(session: Session, season: int) -> dict[int, str]:
+    """{player id: the position of his first FantasyPros page of `season`} (replay_expert_ranks, 2020 on): players.position
+    is today's (N'Keal Harry, a 2020 WR, is a TE now). The first page is the preseason one when he has it, so a move
+    later in the season reaches no earlier week; a player without a page that season keeps players.position."""
+    rows = session.execute(select(ReplayExpertRank.player_id, ReplayExpertRank.position).where(
+        ReplayExpertRank.season == season, ReplayExpertRank.position.in_(SEASON_POSITIONS)).order_by(
+        ReplayExpertRank.scrape_date.desc(), ReplayExpertRank.kind.desc(), ReplayExpertRank.id.desc()))
+    return dict(rows.all())                           # newest first: the dict keeps each player's first page
 
 
 def _defense_ids(session: Session) -> dict[str, int]:
