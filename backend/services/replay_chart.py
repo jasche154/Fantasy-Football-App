@@ -37,6 +37,10 @@ bye is behind him.
   chart is discounted: while he is out it is his frozen pre-absence value (replay_values._frozen). The
   discount follows the user's targets (out 1-4 weeks 5-12% off, 6+ weeks 35-45%), not the share of games
   missed: availability and expected_missed (lineups, waivers) stay the real expected games.
+- A dynasty league (a season marked `dynasty`): an absence costs only the share of his value this season carries
+  (`_dynasty`, replay_dynasty_value.injured): chart = H x (1 - S x (1 - the one-season chart / H)), H his value before
+  the injury (frozen, before the return factor), S = replay_dynasty_value.season_share (SEASON_SHARE / his age
+  multiple x the share of his team's games left). healthy_chart takes the return factor the same way.
 
 Pure: no database, no Knowledge.
 """
@@ -228,6 +232,16 @@ def _game_weeks(data: SeasonData, team: str | None, week: int, end_week: int) ->
     return [w for w in range(max(1, week), end_week + 1) if data.schedule.opponent(team, w) is not None]
 
 
+def _dynasty(data: SeasonData, row: dict, healthy: float, value: float, end_week: int) -> float:
+    """`value` (one season's rules) as a dynasty league holds him: replay_dynasty_value.injured, `healthy` his value
+    before the injury, the season left his team's games from this week on (unchanged outside a dynasty league)."""
+    if not data.dynasty:
+        return value
+    total = len(_game_weeks(data, row["team"], 1, end_week))
+    left = row["games_left"] / total if total else 1.0
+    return replay_dynasty_value.injured(data, row["player_id"], row["position"], healthy, value, left)
+
+
 def _injured(data: SeasonData, row: dict, news: "replay_news.Report | None", week: int, end_week: int,
              expert: float, model: float) -> tuple[float, dict]:
     """(chart, availability fields from the news) from his weighted expert and model parts."""
@@ -326,11 +340,13 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             streak = replay_news.open_streak(data, pid, week)
             if streak is not None:
                 parts[pid] = (expert, model_part, streak, missed)
+            whole = expert + model_part                 # before the return factor: a dynasty league's healthy value
             if missed is not None:                      # what he comes back worth (the length known so far)
                 expert *= replay_chart_injury.return_factor(missed)
             chart, _ = _injured(data, row, None, week, end_week, expert, model_part)
             fields[pid] = {
-                "chart": round(chart, 1), "healthy_chart": round(expert + model_part, 1),
+                "chart": round(_dynasty(data, row, whole, chart, end_week), 1),
+                "healthy_chart": round(_dynasty(data, row, whole, expert + model_part, end_week), 1),
                 "pre_chart": round(min(CHART_MAX, max(pick_value(priced[pid]) * scale, pre_floors.get(pid, 0.0))), 1)
                 if pid in priced else 0.0,
                 "expert_rank": listed.get(pid), "pre_rank": overall.get(pid), "star": round(stars[pid], 3),
@@ -350,9 +366,11 @@ def with_news(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, d
         started = data.injuries.get((pid, since))          # the streak's first tag sets its news group
         first = started.tag if started is not None else tag
         news = replay_news.report(seed, pid, since, back, week, tag, data.last_week, first)
+        whole = expert + model_part                     # before the return factor (`_dynasty`)
         if news.vague:                                  # "no timetable yet": the market prices the whole spread
             _, extra = _injured(data, rows[pid], news, week, end_week, expert, model_part)
-            chart = (expert + model_part) * _vague_keep(data, rows[pid], news, first, week, end_week, missed)
+            chart = whole * _vague_keep(data, rows[pid], news, first, week, end_week, missed)
+            chart = _dynasty(data, rows[pid], whole, chart, end_week)
             out[pid] = {**fields[pid], **extra, "chart": round(chart, 1), "news": news}
             continue
         if missed is not None:                          # frozen: what he comes back worth after the reported absence
@@ -361,6 +379,7 @@ def with_news(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, d
             factor = replay_chart_injury.return_factor(missed + left)
             expert, model_part = expert * factor, model_part * factor
         chart, extra = _injured(data, rows[pid], news, week, end_week, expert, model_part)
+        chart = _dynasty(data, rows[pid], whole, chart, end_week)
         out[pid] = {**fields[pid], **extra, "chart": round(chart, 1), "news": news}
     shocked = {**out, **_shocked(data, rows, fields, out, week)}
     return {**shocked, **_filling(data, rows, {**fields, **shocked}, week, end_week, seed, regular)}

@@ -22,7 +22,7 @@ from api.deps import DbId, Scoring
 from database.db import get_session
 from database.models import ReplayLeague
 from services import (
-    replay_adp_format, replay_blob, replay_data, replay_dynasty, replay_game as rg, replay_live, replay_offseason,
+    replay_adp_format, replay_blob, replay_data, replay_dynasty, replay_dynasty_data, replay_game as rg, replay_live, replay_offseason,
     replay_pool, replay_scoring, replay_slots, replay_state as rs, replay_views as views,
     replay_views_league as league_views, sim_setup,
 )
@@ -342,8 +342,16 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
                             adp_format=replay_adp_format.wanted(scoring, rules, starters),
                             **_window(body, kind, through))
         simulated = settings.sim_from is not None
+        if settings.mode == "dynasty":
+            with replay_data.exclusive() as free:   # busy: an import or stats load; the league goes on with what is in
+                if free:
+                    ensure_dynasty(session, season, kind)
         blob, raw = (_build(session, settings, _sim_seed()) if simulated else
                      (None, replay_pool.load_season_data(session, season, scoring, rules, settings.adp_format)))
+        if settings.mode == "dynasty" and not raw.experience:
+            # no draft picks and no rookie list on record: no rookie is known, so no taxi squad and no draft capital
+            raise NoDataError(f"The {season} players' NFL experience is not loaded yet: try again in a minute, "
+                              f"or prepare the {season} season again.")
         data = league_season(raw, settings)
         state = rg.create_game(settings, data, seed)
         name = (body.name or "").strip() or f"{season} {'Sim' if simulated else 'Replay'}"
@@ -354,6 +362,19 @@ def create_game(body: CreateBody, session: Session = Depends(get_session)) -> di
             replay_blob.remember(session, row.id, raw)
         game = _game(row, settings, state, data)
         return {"game": views.summary(game), "events": views.new_events(game, None)}
+
+
+def ensure_dynasty(session: Session, season: int, kind: str) -> None:
+    """A dynasty league's lists, draft picks and birth dates (replay_dynasty_data.ensure) for the real season its
+    data comes from: its own, or for a season simulated whole the one that season is built from. The caller holds
+    replay_data.exclusive(). Nothing for a past season that is not prepared yet: a list stored before its players
+    exist would be matched by name against too few of them, and a later prepare skips a stored list."""
+    found = sim_setup.source(session) if kind == sim_setup.FUTURE else (season, None)
+    if found is None:
+        return
+    if kind == sim_setup.REPLAY and not replay_pool.readiness(session, season)["ready"]:
+        return      # not prepared: its prepare loads the lists after the players they are matched to (the route's 503)
+    replay_dynasty_data.ensure(session, found[0], quick=True)
 
 
 def _sim_seed() -> int:

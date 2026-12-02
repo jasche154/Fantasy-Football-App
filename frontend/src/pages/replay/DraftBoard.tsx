@@ -14,11 +14,16 @@ const RANK_NOTES: Record<ReplaySummary['rank_source'], string> = {
   model: 'Rank: ADP order — no expert ranks for this season.',
 };
 const PROJ_NOTE = 'Proj: raw points a game, not adjusted for position.';
+/** A dynasty rookie draft: the board, its Rank and its ADP are the rookie pool's order, which the CPUs draft by. */
+const ROOKIE_NOTE = 'Rank: the order the CPUs draft by, held as if a few weeks after the NFL draft. ADP: rookie-draft ADP; '
+  + 'for a rookie with none, the rookie-draft spot his NFL draft pick and position usually get.';
 
 interface DraftBoardProps {
   draft: ReplayDraft;
   /** Where the Rank column comes from: expert ranks, or ADP order when the season has none. */
   rankSource: ReplaySummary['rank_source'];
+  /** A dynasty rookie draft: Rank and ADP are the rookie draft's own (ROOKIE_NOTE). */
+  isRookieDraft?: boolean;
   /** The ADP attribution line (shared.adpSource); real drafts when omitted. */
   adpNote?: string;
   position: ReplayPositionTab;
@@ -41,7 +46,7 @@ interface DraftBoardProps {
 
 /** Who is left, sorted by rank, ADP or projection, with a Draft button per row that works on the user's turn. */
 export function DraftBoard({
-  draft, rankSource, adpNote = 'ADP: Fantasy Football Calculator', position, onPosition, search, onSearch, sort, onSort, onShowMore, canDraft, isBusy, pressedId, error, onDraft,
+  draft, rankSource, isRookieDraft = false, adpNote = 'ADP: Fantasy Football Calculator', position, onPosition, search, onSearch, sort, onSort, onShowMore, canDraft, isBusy, pressedId, error, onDraft,
   openPlayer,
 }: DraftBoardProps) {
   const searchId = useId();
@@ -70,7 +75,7 @@ export function DraftBoard({
                 <th scope="col" className="num" title="The round his rank puts him in">Rd</th>
                 <th scope="col">Player</th>
                 <th scope="col">Pos rank</th>
-                <SortableHeader columnKey="adp" sort={sort} onSort={onSort} title="Preseason average draft position">ADP</SortableHeader>
+                <SortableHeader columnKey="adp" sort={sort} onSort={onSort} title={isRookieDraft ? 'Rookie-draft average draft position' : 'Preseason average draft position'}>ADP</SortableHeader>
                 <SortableHeader columnKey="projection" sort={sort} onSort={onSort}>Proj</SortableHeader>
                 <th scope="col"><span className="sr-only">Draft</span></th>
               </tr>
@@ -99,7 +104,7 @@ export function DraftBoard({
               })}
             </tbody>
           </table>
-          <p className="hint">{RANK_NOTES[rankSource]} {PROJ_NOTE}</p>
+          <p className="hint">{isRookieDraft ? ROOKIE_NOTE : RANK_NOTES[rankSource]} {PROJ_NOTE}</p>
         </div>
       )}
       <div className="weekly-controls">

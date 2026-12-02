@@ -124,6 +124,12 @@ describe('DraftView', () => {
     expect(await screen.findByText(/Rank: ADP order — no expert ranks for this season\./)).toBeInTheDocument();
   });
 
+  it('says a rookie draft ranks and prices by the rookie draft, not the redraft list', async () => {
+    renderDraft(draft(), [], vi.fn(), draftSummary({ draft: { kind: 'rookie', rounds: 4, linear: true } }));
+    expect(await screen.findByText(/Rank: the order the CPUs draft by, held as if a few weeks after the NFL draft\. ADP: rookie-draft ADP/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /ADP/ })).toHaveAttribute('title', 'Rookie-draft average draft position');
+  });
+
   it('lists my roster by position against the lineup, and the picks most recent first', async () => {
     renderDraft();
     const roster = await screen.findByRole('region', { name: 'My roster' });

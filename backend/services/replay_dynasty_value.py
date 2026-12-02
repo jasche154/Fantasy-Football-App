@@ -42,3 +42,28 @@ def floors(data: SeasonData, preseason: bool = False) -> dict[int, float]:
     curve = replay_picks.curve()
     return {pid: replay_picks_fit.at(curve, place) * max(0.0, 1 - (before + played[pid]) / FLOOR_GAMES)
             for pid, (place, before) in data.rookie_pick.items()}
+
+
+# Hand-set within a real-market check, a deliberate exception to "fitted, not hand-set": the share of a dynasty value
+# that rides on this season, for a player the dynasty market prices like a one-season league (age multiple 1.0); an
+# age multiple m makes it SEASON_SHARE / m (an old player's value is mostly this season, a young one's mostly later).
+# Check (dynasty startup lists 2019-25 against the year before, each player against healthy players of his position
+# within a year of his age): the 7 who opened a season on IR/PUP and missed 6+ weeks kept 0.56 of their value (log
+# standard error 0.36), the 5 who missed it all 0.70; mostly 26-28 year-old backs and receivers (m about 0.8-0.9), for
+# whom 0.30 / m takes 33-37%. Real dynasty markets mark a season-ending August injury down by about 15-40%.
+SEASON_SHARE = 0.30
+
+
+def season_share(data: SeasonData, player_id: int, position: str, left: float) -> float:
+    """0-1: the share of his dynasty value this season still carries, `left` the share of his team's games still to
+    play (module docstring of SEASON_SHARE)."""
+    return min(1.0, SEASON_SHARE / max(factor(data, player_id, position), SEASON_SHARE)) * min(1.0, max(0.0, left))
+
+
+def injured(data: SeasonData, player_id: int, position: str, healthy: float, value: float, left: float) -> float:
+    """His chart through an injury: `value` (the one-season rules: discount, return factor, news) outside a dynasty
+    league; in one only this season's share of `healthy` (his value before the injury) takes the one-season
+    loss, so a player out for the season keeps every later season."""
+    if not data.dynasty or healthy <= 0:
+        return value
+    return healthy * (1 - season_share(data, player_id, position, left) * (1 - min(1.0, value / healthy)))

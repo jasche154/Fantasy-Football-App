@@ -17,7 +17,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from api.replay_routes import GameId, _build, _game, _season_data, _sim_seed, errors, game_lock, league_season, show, turn
+from api.replay_routes import (
+    GameId, _build, _game, _season_data, _sim_seed, ensure_dynasty, errors, game_lock, league_season, show, turn,
+)
 from database.db import get_session
 from database.models import ReplayLeague, ReplaySeasonData
 from services import (
@@ -78,6 +80,8 @@ def _roll(session: Session, row: ReplayLeague, settings: rs.Settings, state: rs.
     kind, through = _next_kind(session, season)
     sim_from = None if kind == sim_setup.REPLAY else through + 1 if kind == sim_setup.LIVE else 1
     new = replay_offseason.next_settings(settings, season, sim_from)
+    if new.mode == "dynasty":
+        ensure_dynasty(session, season, kind)
     old = _season_data(session, settings, row.id, state.carried)
     if sim_from is None:
         blob = None

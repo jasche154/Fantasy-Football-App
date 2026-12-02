@@ -127,8 +127,10 @@ def activate(state: State, settings: Settings, know: Knowledge, team_id: int, pl
 
 # ---------------- the CPUs ----------------
 
-def _by_value(value: ReplayValue) -> tuple[float, float, int]:
-    return value.chart, value.healthy_value, -value.player_id
+def _by_value(value: ReplayValue) -> tuple[float, float, float, int]:
+    """What a CPU keeps up or on its squad by: the healthy (dynasty) chart, so an injury never sends a prospect down
+    or off the roster (replay_hold.worth: a taxi squad is a dynasty league's)."""
+    return value.healthy_chart, value.chart, value.healthy_value, -value.player_id
 
 
 def _stash(state: State, settings: Settings, know: Knowledge, team: rs.Team) -> State:

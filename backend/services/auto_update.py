@@ -13,6 +13,9 @@ Every CHECK_HOURS (first check shortly after startup) a background thread:
    then builds the default league's rankings, which records each player's pre-kickoff
    projection in projection_history. That's what the next weight update learns from, so
    learning keeps going even in weeks you never open the Week X page.
+5. **Fills in what dynasty Replay leagues read** for the real seasons they are on (FFC's dynasty and rookie lists,
+   the draft picks and birth dates caches: services/replay_dynasty_data.ensure), so a league started on a season
+   prepared before dynasty leagues existed gets them; skipped while a season import or stats load runs.
 
 Every PROPS_TICK_MINUTES on game days it also buys Vegas props for games kicking off within
 two hours (integrations/odds_api.py).
@@ -116,7 +119,30 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
     except Exception as exc:
         log.exception("Pre-game snapshot failed")
         result.fail(f"saving this week's projections failed ({type(exc).__name__})")
+    try:
+        _dynasty_data(session_factory, result)
+    except Exception as exc:
+        log.exception("Dynasty league data check failed")
+        result.fail(f"loading dynasty league data failed ({type(exc).__name__})")
     return result
+
+
+def _dynasty_data(session_factory: Callable[[], Session], result: UpdateResult) -> None:
+    """Step 5 (module docstring): best-effort, a failed download is noted and retried at the next check."""
+    from services import replay_data, replay_dynasty_data
+
+    with session_factory() as session:
+        seasons = replay_dynasty_data.league_seasons(session)
+        if not seasons:
+            return
+        with replay_data.exclusive() as free:
+            if not free:                    # a season import or stats load: the next check
+                return
+            for season in seasons:
+                errors = replay_dynasty_data.ensure(session, season).get("errors")
+                if errors:
+                    result.notes.append(f"{season} dynasty league data incomplete ({', '.join(sorted(errors))}); "
+                                        "will retry")
 
 
 def _load_stats(session_factory: Callable[[], Session], load_stats: Callable[[list[int]], None],

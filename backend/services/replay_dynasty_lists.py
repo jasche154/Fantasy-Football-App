@@ -13,17 +13,23 @@
 - `rookie_picks`: a player in his first two seasons -> (his place on his rookie season's rookie list, else on his
   class's NFL draft order among RB / WR / TE, his games before this season): the draft capital a dynasty league's
   floor reads (replay_dynasty_value).
+- `stand_ins`: a rookie drafted in the NFL this year -> (the rookie-list place his NFL pick and position usually get,
+  services/replay_rookie_order.py; his pick): where the rookie draft puts one without a rookie-list place.
 """
 from collections.abc import Collection, Mapping
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database.models import Player, PlayerStatsWeekly, ReplayAdp
-from services import replay_birth_dates
+from services import replay_birth_dates, replay_rookie_order
 from services.projections import REGULAR_SEASON
 from services.replay_adp_format import DYNASTY, ROOKIE
 from services.sim_draft_picks import cached_draft_ages, cached_draft_order, cached_draft_seasons
+
+if TYPE_CHECKING:
+    from services.replay_pool import PoolPlayer
 
 # A simulated rookie's age on September 1 when the offseason file gives none: the median age of the players drafted
 # at his position in the 2018-2025 NFL drafts (nflverse picks with nflverse birth dates; QB 94 players, RB 168,
@@ -100,3 +106,21 @@ def _by_nfl_pick(session: Session, season: int) -> list[tuple[int, float]]:
     rows = session.execute(select(Player.id, Player.gsis_id).where(
         Player.gsis_id.in_(list(order)), Player.position.in_(STAND_IN_POSITIONS))).all() if order else []
     return [(pid, float(order[gsis])) for pid, gsis in rows]
+
+
+def stand_ins(session: Session, season: int, experience: Mapping[int, int],
+              players: Mapping[int, "PoolPlayer"]) -> dict[int, tuple[float, int]]:
+    """{rookie (`experience` 0) in `season`'s NFL draft class: (replay_rookie_order.place of his position and overall
+    pick, that pick)} from the draft picks cache; a position with no fitted curve, or an undrafted rookie, has none."""
+    order = cached_draft_order(season)
+    rookies = [pid for pid, years in experience.items() if years == 0]
+    if not order or not rookies:
+        return {}
+    gsis = dict(session.execute(select(Player.id, Player.gsis_id).where(Player.id.in_(rookies))).all())
+    found = {}
+    for pid in rookies:
+        pick = order.get(gsis.get(pid) or "")
+        where = replay_rookie_order.place(players[pid].position, pick) if pick is not None else None
+        if where is not None:
+            found[pid] = (round(where, 2), pick)
+    return found

@@ -9,6 +9,7 @@ import pytest
 from services import (replay_dynasty, replay_dynasty_age, replay_dynasty_value, replay_picks, replay_picks_fit,
                       replay_values as rv, replay_views)
 from services.replay_chart import CHART_MAX
+from services.replay_pool import Injury
 from tests import replay_fakes as fakes
 
 BASE = fakes.fake_season()
@@ -111,3 +112,54 @@ def test_no_hindsight(week):
     mine, theirs = _charts(replay_dynasty.view(data), week), _charts(replay_dynasty.view(changed), week)
 
     assert {pid: (v.chart, v.age) for pid, v in mine.items()} == {pid: (v.chart, v.age) for pid, v in theirs.items()}
+
+
+# ---------------- an injury in a dynasty league ----------------
+
+HURT_FROM = 6
+
+
+def _out_for_good(data, player_id: int = YOUNG):
+    """`data` with `player_id` on IR from HURT_FROM to the end, never back (an ACL)."""
+    tags = {(player_id, w): Injury("IR") for w in range(HURT_FROM, data.last_week + 1)}
+    hurt = fakes.patched(fakes.tagged(data, tags), projected={(player_id, w): None for w in range(HURT_FROM, END + 1)},
+                         actual={(player_id, w): None for w in range(HURT_FROM, END + 1)})
+    return replace(hurt, returns=MappingProxyType({**hurt.returns, (player_id, HURT_FROM): 0}))
+
+
+def test_a_season_ending_injury_costs_a_dynasty_player_only_this_seasons_share():
+    data = _out_for_good(_aged())
+    week = HURT_FROM + 3
+    before = _charts(replay_dynasty.view(data), HURT_FROM - 1)[YOUNG]
+    plain, dynasty = _charts(data, week)[YOUNG], _charts(replay_dynasty.view(data), week)[YOUNG]
+    share = replay_dynasty_value.season_share(replay_dynasty.view(data), YOUNG, "WR", 1.0)
+
+    assert plain.out and dynasty.out and plain.chart < 0.25 * plain.healthy_chart      # one season: nearly nothing
+    assert dynasty.chart >= (1 - share) * before.healthy_chart * 0.9                   # a dynasty: every later season
+    assert dynasty.chart < dynasty.healthy_chart <= before.healthy_chart * 1.04        # (x the bye bump at most)
+    assert 0.10 < share < 0.30                                                          # a 22-year-old receiver (x2.1)
+
+
+def test_the_season_share_shrinks_as_the_season_runs_out_and_is_larger_for_an_old_player():
+    view = replay_dynasty.view(_aged())
+    young, old = (replay_dynasty_value.season_share(view, pid, "WR", 1.0) for pid in (YOUNG, OLD))
+
+    assert old > replay_dynasty_value.SEASON_SHARE > young
+    assert replay_dynasty_value.season_share(view, OLD, "WR", 0.25) == pytest.approx(old / 4)
+    assert replay_dynasty_value.injured(view, OLD, "WR", 500.0, 0.0, 0.0) == 500.0     # nothing this season left
+    assert replay_dynasty_value.injured(view, OLD, "WR", 500.0, 500.0, 1.0) == 500.0   # healthy: unchanged
+    assert replay_dynasty_value.injured(_aged(), OLD, "WR", 500.0, 40.0, 1.0) == 40.0  # not a dynasty season
+
+
+@pytest.mark.parametrize("mode", ["redraft", "keeper"])
+def test_an_injured_players_value_outside_a_dynasty_league_never_reads_the_dynasty_rule(mode, monkeypatch):
+    data = replay_dynasty.for_league(_out_for_good(_aged()), fakes.fake_settings(mode=mode))
+    plain = {pid: (v.chart, v.healthy_chart) for pid, v in _charts(data, HURT_FROM + 3).items()}
+
+    def refused(*_args):
+        raise AssertionError("a one-season league read the dynasty injury rule")
+
+    monkeypatch.setattr(replay_dynasty_value, "injured", refused)
+    from services import replay_values
+    replay_values.clear_cache()
+    assert {pid: (v.chart, v.healthy_chart) for pid, v in _charts(data, HURT_FROM + 3).items()} == plain

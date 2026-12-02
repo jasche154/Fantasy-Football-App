@@ -48,6 +48,7 @@ from services.schedule_strength import NEUTRAL, DefenseStrength, Schedule
 FLEX_POSITIONS = replay_slots.FLEX_POSITIONS
 eligible = replay_slots.eligible                      # slot -> the positions that can play there
 BACKUPS = {"QB": 1, "RB": 3, "WR": 4, "TE": 1}        # most a CPU carries behind its starters (no spare K or DST)
+BACKUP_BENCH = 6                                      # ... on the default bench; a deeper one scales them (position_cap)
 
 
 @dataclass(frozen=True)
@@ -106,6 +107,7 @@ class Knowledge:
     rank_source: str = "model"                       # "experts" | "model": what this week's chart leans on
     experience: Mapping[int, int] = field(default_factory=dict)   # SeasonData.experience (preseason): replay_taxi
     age: Mapping[int, int] = field(default_factory=dict)          # SeasonData.age (preseason): dynasty values, rebuilds
+    dynasty: bool = False                                         # a dynasty league's season: CPUs hold by replay_hold
 
 
 class ReplayProjector(lineup_gain.Projector):
@@ -189,7 +191,7 @@ def _knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: in
                      by_id=MappingProxyType({v.player_id: v for v in values}),
                      replacement=base.replacement, schedule=data.schedule, defense=NEUTRAL,
                      weeks_remaining=max(1, end_week - through), through_week=through, rank_source=base.source,
-                     experience=data.experience, age=data.age)
+                     experience=data.experience, age=data.age, dynasty=data.dynasty)
 
 
 def knowledge(data: SeasonData, league: LeagueSettings, week: int, end_week: int, seed: int = 0,
@@ -271,12 +273,14 @@ def can_field_lineup(positions: Sequence[str], settings) -> bool:
 
 
 def position_cap(position: str, settings) -> int:
-    """The most a CPU carries at a position, the limits its draft keeps: its starting slots (a FLEX counts
-    for backs and receivers, a SUPERFLEX for quarterbacks) plus BACKUPS. 2 QB, 6 RB, 7 WR, 2 TE, 1 K and
-    1 DST on the default lineup."""
+    """The most a CPU carries at a position (its draft, waivers, free agency and trades): its starting slots (a FLEX
+    counts for backs and receivers, a SUPERFLEX for quarterbacks) plus BACKUPS x bench / BACKUP_BENCH, rounded
+    down and never below BACKUPS: 2 QB, 6 RB, 7 WR, 2 TE, 1 K and 1 DST on the default lineup with a bench of up
+    to 7, 3 QB, 10 RB, 13 WR, 3 TE with a dynasty bench of 15 (a deep bench holds more of each, never the K/DST)."""
     flex = settings.starters.get("FLEX", 0) if position in ("RB", "WR") else 0
     flex += settings.starters.get("SUPERFLEX", 0) if position == "QB" else 0
-    return settings.starters.get(position, 0) + flex + BACKUPS.get(position, 0)
+    backups = BACKUPS.get(position, 0)
+    return settings.starters.get(position, 0) + flex + max(backups, backups * settings.bench // BACKUP_BENCH)
 
 
 def crowded(kept: Sequence[ReplayValue], added: Sequence[ReplayValue], position: str, settings) -> bool:

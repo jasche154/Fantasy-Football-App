@@ -108,7 +108,7 @@ export function DraftView({ game, version, act, isBusy, actError, openPlayer }: 
                 label={isPending('rest') ? 'Drafting the rest…' : 'Auto-draft the rest'}
                 onConfirm={() => run('rest', () => replayDraftAuto(game.id, true, data.overall))} />
             </Clock>
-            <DraftBoard draft={data} rankSource={game.rank_source} adpNote={adpSource(game.kind, game.start_week > 1)} position={position} search={search} sort={sort} canDraft={canAct} isBusy={isBusy}
+            <DraftBoard draft={data} rankSource={game.rank_source} isRookieDraft={game.draft?.kind === 'rookie'} adpNote={adpSource(game.kind, game.start_week > 1)} position={position} search={search} sort={sort} canDraft={canAct} isBusy={isBusy}
               pressedId={typeof pressed === 'number' ? pressed : null} error={actError} openPlayer={openPlayer}
               onPosition={(next) => { setPosition(next); setLimit(PAGE_SIZE); }}
               onSearch={(next) => { setSearch(next); setLimit(PAGE_SIZE); }}

@@ -127,6 +127,9 @@ class SeasonData:
     # player in his first two seasons -> (his place on his rookie season's rookie-draft list, his NFL games before
     # this season): the draft capital a dynasty league's value floor reads (replay_dynasty_value)
     rookie_pick: Mapping[int, tuple[float, int]] = field(default_factory=lambda: MappingProxyType({}))
+    # rookie (experience 0) drafted in the NFL this year -> (the rookie-list place his NFL pick and position usually
+    # get, replay_rookie_order; his NFL overall pick): the rookie draft's order for one with no rookie_adp
+    rookie_stand_in: Mapping[int, tuple[float, int]] = field(default_factory=lambda: MappingProxyType({}))
     # the season as a dynasty league prices it (replay_dynasty.view sets it; never stored): the chart pays for age
     # and draft capital (replay_dynasty_value)
     dynasty: bool = False
@@ -469,6 +472,7 @@ def _build(session: Session, season: int, scoring: str, rules: ScoringRules | No
                       experience=MappingProxyType(experience),
                       age=MappingProxyType(replay_dynasty_lists.ages(session, season, players)),
                       rookie_pick=MappingProxyType(replay_dynasty_lists.rookie_picks(session, season, experience)),
+                      rookie_stand_in=MappingProxyType(replay_dynasty_lists.stand_ins(session, season, experience, players)),
                       defense_prior=MappingProxyType(replay_defense.load_prior(session, season, rescored))))
 
 

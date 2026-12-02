@@ -10,6 +10,10 @@ type Starters = Readonly<Record<Exclude<ReplaySlot, 'BN'>, number>>;
 /** Bench spots a dynasty league may have (replay_slots.DYNASTY_BENCH_MAX); other leagues stop at 10. */
 export const DYNASTY_BENCH_MAX = 18;
 export const BENCH_MAX = 10;
+/** What a new dynasty league starts with: 24 players on the standard lineup. Dynasty guides put 12-team rosters at
+ * 25-28 with ten starters (a 26-player baseline); the low end here, because the player pool is one season's ADP list
+ * (about 315 players) and 12 teams must leave a waiver wire. The server's own default stays 6: this is always sent. */
+export const DYNASTY_DEFAULT_BENCH = 15;
 const ROOKIE_ROUNDS = [3, 4, 5];
 const IR_SLOTS = [1, 2, 3];
 const KEEPER_COUNTS = [1, 2, 3, 4, 5, 6];
@@ -96,7 +100,7 @@ export function LeagueTypeFields({ value, onChange, lineup, onLineup }: LeagueTy
           <RadioCards legend="Rookie draft order" options={ROOKIE_ORDERS} value={value.rookieOrder} onChange={(rookieOrder) => set({ rookieOrder })} />
           {/* Unchecked when the lineup or scoring below was set to something else. */}
           <RadioCards legend="Dynasty lineup" options={LINEUP_OPTIONS} value={lineup ?? ('' as DynastyLineup)} onChange={onLineup} />
-          <p className="hint">Dynasty benches can go up to {DYNASTY_BENCH_MAX} spots: set them under League format, Custom.</p>
+          <p className="hint">A dynasty league starts with {DYNASTY_DEFAULT_BENCH} bench spots (up to {DYNASTY_BENCH_MAX}): change them under League format, Custom.</p>
         </>
       )}
       {value.mode === 'keeper' && (

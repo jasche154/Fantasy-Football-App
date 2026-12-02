@@ -819,3 +819,29 @@ def test_the_charts_form_reads_his_last_five_games_not_three():
 
     assert replay_chart.FORM_GAMES == rv.RECENT_GAMES == 5 and len(plain.recent_points) == 5
     assert boosted.recent_points[4] == 60.0 and boosted.form_chart > plain.form_chart
+
+
+# ---------------- position caps ----------------
+
+LINEUPS = (dict(replay_state.DEFAULT_STARTERS),
+           {"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1, "SUPERFLEX": 1, "K": 1, "DST": 1},
+           {"QB": 2, "RB": 2, "WR": 3, "TE": 1, "FLEX": 2, "K": 1, "DST": 1},
+           {"QB": 1, "RB": 1, "WR": 1, "FLEX": 1}, {"SUPERFLEX": 3, "FLEX": 3, "TE": 3, "QB": 3},
+           {"QB": 3, "RB": 3, "WR": 3, "TE": 3})
+
+
+@pytest.mark.parametrize("starters", LINEUPS)
+def test_the_caps_always_hold_a_full_roster(starters):
+    for bench in range(0, replay_state.DYNASTY_BENCH_MAX + 1):
+        settings = replay_state.Settings(season=fakes.SEASON, starters=starters, bench=bench)
+        assert sum(rv.position_cap(p, settings) for p in ("QB", "RB", "WR", "TE", "K", "DST")) >= settings.roster_size
+
+
+def test_the_caps_grow_with_a_deep_bench_and_stay_as_they_were_up_to_seven():
+    def caps(bench: int) -> tuple[int, ...]:
+        settings = replay_state.Settings(season=fakes.SEASON, bench=bench)
+        return tuple(rv.position_cap(p, settings) for p in ("QB", "RB", "WR", "TE", "K", "DST"))
+
+    assert all(caps(bench) == (2, 6, 7, 2, 1, 1) for bench in range(0, 8))
+    assert caps(15) == (3, 10, 13, 3, 1, 1)
+    assert all(a <= b for bench in range(18) for a, b in zip(caps(bench), caps(bench + 1)))

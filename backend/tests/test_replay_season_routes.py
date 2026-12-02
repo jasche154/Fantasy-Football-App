@@ -19,7 +19,7 @@ from api import replay_season_routes
 from config import get_settings
 from database.db import get_session
 from database.models import Base, ReplayLeague, ReplaySeasonData
-from services import replay_blob, replay_game as rg, replay_pool, replay_state as rs
+from services import replay_blob, replay_data, replay_dynasty_data, replay_game as rg, replay_pool, replay_state as rs
 from services.valuation import NoDataError
 from tests import replay_fakes as fakes
 from tests.test_replay_offseason import play_season, small
@@ -127,6 +127,50 @@ def test_a_dynasty_offseason_over_http_is_a_rookie_draft_then_a_cut_down(app):
     assert answer["game"]["seasons_played"] == 1 and answer["game"]["matchup"] is not None
 
 
+def test_a_dynasty_league_loads_its_data_when_created_and_rolled_over_and_a_keeper_league_does_not(app, monkeypatch):
+    client, engine = app
+    asked: list[tuple[int, bool]] = []
+    monkeypatch.setattr(replay_dynasty_data, "ensure",
+                        lambda session, season, quick=False: asked.append((season, quick)) or {})
+    keeper = finished(client, engine, small(mode="keeper"), _loaded(engine, FIRST.season))
+    post(client, f"/games/{keeper}/next-season")
+    dynasty = finished(client, engine, small(), _loaded(engine, FIRST.season))
+    post(client, f"/games/{dynasty}/next-season")
+    with replay_data.exclusive():                       # an import is running: the league starts with what is loaded
+        busy = post(client, "/games", {"season": FIRST.season, "seed": SEED, "teams": 6, "mode": "dynasty"})["game"]
+
+    # inside a request: one short try per list (quick)
+    assert asked == [(FIRST.season, True), (SECOND.season, True)] and busy["settings"]["mode"] == "dynasty"
+
+
+def test_a_season_that_is_not_prepared_downloads_no_lists(app, monkeypatch):
+    """Its prepare stores the lists after the players they are matched to; a list stored first would stay short."""
+    client, _ = app
+    asked: list[int] = []
+    monkeypatch.setattr(replay_dynasty_data, "ensure", lambda session, season, quick=False: asked.append(season) or {})
+    real = replay_pool.readiness
+    monkeypatch.setattr(replay_pool, "readiness", lambda session, season, *args: {**real(session, season, *args), "ready": False})
+
+    status, _ = refused(client, "/games", {"season": FIRST.season, "seed": SEED, "teams": 6, "mode": "dynasty"})
+
+    assert (status, asked) == (503, [])                 # refused as before, and nothing was fetched on the way
+
+
+def test_a_dynasty_league_is_not_created_when_no_players_experience_is_known(app, monkeypatch):
+    """No draft picks and no rookie list on record: nobody could go on the taxi squad and no rookie has a price."""
+    client, _ = app
+    real = replay_pool.load_season_data
+    monkeypatch.setattr(replay_pool, "load_season_data",
+                        lambda *args, **kwargs: replace(real(*args, **kwargs), experience=MappingProxyType({})))
+    body = {"season": FIRST.season, "seed": SEED, "teams": 6, "mode": "dynasty"}
+
+    status, detail = refused(client, "/games", body)
+
+    assert (status, detail) == (503, f"The {FIRST.season} players' NFL experience is not loaded yet: try again in a "
+                                     f"minute, or prepare the {FIRST.season} season again.")
+    assert post(client, "/games", {**body, "mode": "keeper"})["game"]["settings"]["mode"] == "keeper"
+
+
 def test_a_dynasty_league_is_not_rolled_over_without_its_rookie_class(app, monkeypatch):
     """No rookie list and no draft picks on record: the rookie draft would have no picks and pass unseen."""
     client, engine = app
@@ -188,11 +232,12 @@ def test_the_refusals(app, monkeypatch):
     assert status == 422 and "redraft" in detail
 
     dynasty = finished(client, engine, small(), _loaded(engine, FIRST.season))
-    monkeypatch.setattr(replay_season_routes.sim_setup, "kind_of", lambda session, season: (_ for _ in ()).throw(
-        ValueError("no such season")))
-    status, detail = refused(client, f"/games/{dynasty}/next-season")
+    # scoped patches: monkeypatch.undo() would also undo conftest's (no downloads, no developer caches)
+    with monkeypatch.context() as patch:
+        patch.setattr(replay_season_routes.sim_setup, "kind_of", lambda session, season: (_ for _ in ()).throw(
+            ValueError("no such season")))
+        status, detail = refused(client, f"/games/{dynasty}/next-season")
     assert (status, detail) == (422, f"The {SECOND.season} season has not been played or simulated yet.")
-    monkeypatch.undo()
 
     real = replay_pool.load_season_data
 
@@ -200,10 +245,10 @@ def test_the_refusals(app, monkeypatch):
         if season == SECOND.season:
             raise NoDataError("not loaded")
         return real(session, season, *args, **kwargs)
-    monkeypatch.setattr(replay_season_routes.replay_pool, "load_season_data", unprepared)
-    status, detail = refused(client, f"/games/{dynasty}/next-season")
+    with monkeypatch.context() as patch:
+        patch.setattr(replay_season_routes.replay_pool, "load_season_data", unprepared)
+        status, detail = refused(client, f"/games/{dynasty}/next-season")
     assert status == 503 and str(SECOND.season) in detail
-    monkeypatch.undo()
     assert get(client, f"/games/{dynasty}")["season"] == FIRST.season                # nothing was saved
 
 
