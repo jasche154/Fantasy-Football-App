@@ -231,7 +231,7 @@ def _season_offers(seed: int, weeks: int = 5) -> list[rs.Offer]:
 
 
 def test_cpus_put_picks_in_some_of_their_deals_and_offers():
-    offers = [offer for seed in (3, 7) for offer in _season_offers(seed)]
+    offers = [offer for seed in (3, 7, 8) for offer in _season_offers(seed)]
     carried = [offer for offer in offers if picks.split((*offer.give, *offer.get))[1]]
 
     assert carried and len(carried) < len(offers)
