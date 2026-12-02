@@ -135,6 +135,12 @@ export function taxiBlockedText(game: ReplaySummary): string | null {
       : 'he is no longer a rookie or second-year player (or drop him).');
 }
 
+/** Why no row offers "Move to taxi": nobody on the roster is a rookie or second-year player (replay_taxi.eligible). */
+export function TaxiNoneEligible({ taxi }: { taxi: TaxiEditing | undefined }) {
+  if (!taxi || taxi.eligible.length > 0) return null;
+  return <p className="hint">No one on your active roster can go on the taxi squad: only rookies and second-year players can.</p>;
+}
+
 export function TaxiBlockedNotice({ game }: { game: ReplaySummary }) {
   const text = taxiBlockedText(game);
   return text ? <p className="notice" role="status">{text}</p> : null;

@@ -9,7 +9,7 @@ import { Chooser, DIALOG_KEY } from './PlayersDropDialog';
 import { EDIT_PHASES, ReplayDrawer, ReplayIrBlockedNotice, TeamSelect, useKeyedAct, type ReplayViewProps } from './shared';
 import { BENCH_NOT_SAVED, lineupSpots, lineupWarnings, swappedLineup, weekOptions, type LineupSpot } from './teamLineup';
 import { TeamRosterTable } from './TeamRosterTable';
-import { TaxiBlockedNotice, useTaxiMoves } from './TaxiSquad';
+import { TaxiBlockedNotice, TaxiNoneEligible, useTaxiMoves } from './TaxiSquad';
 
 interface RosterProps extends Omit<ReplayViewProps, 'version' | 'actError'> {
   team: ReplayTeam;
@@ -104,6 +104,7 @@ function Roster({ team, isStale, game, act, isBusy, openPlayer }: RosterProps) {
     <>
       {team.team.is_user && isCurrent && <ReplayIrBlockedNotice game={game} />}
       {team.team.is_user && isCurrent && <TaxiBlockedNotice game={game} />}
+      <TaxiNoneEligible taxi={taxiMoves.taxi} />
       {isCurrent && !game.has_injuries && (
         <p className="notice" role="status">
           Injury reports are not loaded for the {game.season} season, so no tags are shown and the IR slot can&apos;t be used.

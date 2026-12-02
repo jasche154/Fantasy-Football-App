@@ -46,6 +46,13 @@ describe('TeamView taxi squad', () => {
     expect(screen.queryByRole('button', { name: /to taxi/ })).not.toBeInTheDocument();
   });
 
+  it('says so when nobody on the roster can go on the taxi squad', async () => {
+    renderTeam(team({ taxi: [], taxi_eligible: [] }));
+    await table();
+    expect(screen.getByText('No one on your active roster can go on the taxi squad: only rookies and second-year players can.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /to taxi/ })).not.toBeInTheDocument();
+  });
+
   it('moves an eligible player to the taxi squad', async () => {
     const { api, user } = renderTeam(team({ taxi: [], taxi_eligible: [COOK.id] }), {},
       [{ method: 'POST', path: PLACE_PATH, reply: json(actionResult()) }]);
