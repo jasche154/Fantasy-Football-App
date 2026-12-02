@@ -161,9 +161,10 @@ GET  .../draft?position=&search=&sort=&direction=&limit=&offset=
       the draft). sort: rank (pre_rank, default) | adp | projection; direction asc | desc (default asc, desc for
       projection); players without that number come last either way. round: the round pre_rank implies,
       ceil(pre_rank / teams), or null. projection: raw preseason points a game. buzz: as in PlayerRow, at the draft.
-      A rookie draft or a dynasty startup shows the order the CPUs draft by: pre_rank is the place among the players
-      left, adp that pool's ADP (rookie-draft ADP; the dynasty board, superflex-placed in a 2-QB league) and round
-      the round it implies. pos_rank: his place among the players left at his position, in pre_rank order.
+      A rookie draft or a dynasty startup shows the order the CPUs draft by: pre_rank is the place in the pool the
+      draft started with (replay_draft.board: a pick renumbers nobody), adp that pool's ADP (rookie-draft ADP; the
+      dynasty board, superflex-placed in a 2-QB league) and round the round it implies. pos_rank: his place at his
+      position in that starting pool, in pre_rank order, in every draft ("QB5" stays QB5 when QB1-4 are taken).
       + {phase, on_the_clock, is_user_turn, round, overall, rounds, total_picks, order: TeamRef[], picks: [{overall, round, team: TeamRef, player: PlayerRef}],
       roster: {position: PlayerRef[]},     round / overall: the pick now on the clock, null when done
       slots: [{overall, round, team: TeamRef, original_team: TeamRef}]}   a rookie draft's every pick, `team` its
@@ -662,14 +663,16 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
         known = replay_chart.superflex_view(known)
     left = replay_draft.available(state, known, settings) if drafting else []
     found = [know.by_id[p.player_id] for p in left if p.position in wanted and name_matches(search, p.name)]
-    place = {p.player_id: n for n, p in enumerate(left, start=1)} if cpu_order else {}
+    # Rank and Pos rank are places in the pool the draft started with: a pick renumbers nobody (QB5 stays QB5).
+    pool = [p for p in replay_draft.board(state, known, settings) if p.player_id in know.by_id] if drafting else []
+    place = {p.player_id: n for n, p in enumerate(pool, start=1)} if cpu_order else {}
     shown_adp = {p.player_id: (replay_rookie_draft.board_adp(known, p.player_id, replay_slots.two_qb(settings.starters))
                                if rookie else p.adp) for p in left} if cpu_order else {}
     sorts = {**DRAFT_SORTS, "rank": lambda v: place.get(v.player_id),
              "adp": lambda v: shown_adp.get(v.player_id)} if cpu_order else DRAFT_SORTS
     board = sorted_board(found, sort, direction, sorts)
-    # Pos rank: his place among the players left at his position, in the Rank column's order.
-    by_rank = sorted_board([know.by_id[p.player_id] for p in left], "rank", None, sorts)
+    # Pos rank: his place at his position in that pool, in the Rank column's order.
+    by_rank = sorted_board([know.by_id[p.player_id] for p in pool], "rank", None, sorts)
     counts: Counter[str] = Counter()
     pos_rank: dict[int, str] = {}
     for value in by_rank:

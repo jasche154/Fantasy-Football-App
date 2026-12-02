@@ -146,7 +146,10 @@ def test_the_draft_room_shows_the_order_and_the_adp_the_cpus_draft_by():
 
     pool = [p.player_id for p in rrd.rookie_pool(drafting, data.as_of(0))]
     assert [row["player"]["id"] for row in board] == pool
-    assert [row["pre_rank"] for row in board] == list(range(1, len(pool) + 1))
+    # Rank: the place in the class the draft started with, so the picks already made renumber nobody
+    place = {p.player_id: n for n, p in enumerate(rrd.rookie_pool(drafting, data.as_of(0), whole=True), start=1)}
+    assert [row["pre_rank"] for row in board] == [place[pid] for pid in pool]
+    assert len(place) == len(pool) + len(drafting.picks)
     assert [row["adp"] for row in board] == [rrd.board_adp(data.as_of(0), pid) for pid in pool]
     assert [row["adp"] for row in board] == sorted(row["adp"] for row in board)          # the column is the order
     assert all(row["round"] == -(-int(row["adp"]) // new.teams) or row["round"] is None for row in board)

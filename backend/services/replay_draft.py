@@ -178,6 +178,15 @@ def available(state: State, data: SeasonData, settings: Settings | None = None) 
     return [player for player in _board(data.as_of(state.week)) if player.player_id not in taken]
 
 
+def board(state: State, data: SeasonData, settings: Settings | None = None) -> Sequence[PoolPlayer]:
+    """The pool this draft started with, in `available`'s order, the players taken since included: the draft
+    room numbers its ranks on it, so a pick renumbers nobody."""
+    if state.draft_kind == "rookie":
+        superflex = settings is not None and replay_slots.two_qb(settings.starters)
+        return replay_rookie_draft.rookie_pool(state, data.as_of(state.week), superflex, whole=True)
+    return _board(data.as_of(state.week))
+
+
 # ---------------- what a CPU wants ----------------
 
 def _band(round_: int) -> int:

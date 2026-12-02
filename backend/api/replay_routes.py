@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from api.deps import DbId, Scoring
 from database.db import get_session
-from database.models import ReplayLeague
+from database.models import Player, ReplayLeague
 from services import (
     replay_adp_format, replay_blob, replay_data, replay_dynasty, replay_dynasty_data, replay_game as rg, replay_live, replay_offseason,
     replay_pool, replay_scoring, replay_slots, replay_state as rs, replay_views as views,
@@ -477,7 +477,18 @@ def players(game_id: GameId, position: str | None = None, search: str | None = Q
 
 @router.get("/games/{game_id}/players/{player_id}")
 def player(game_id: GameId, player_id: DbId, session: Session = Depends(get_session)) -> dict:
-    return show(session, game_id, lambda game: league_views.player(game, player_id))
+    def card(game: views.Game) -> dict:
+        shown = league_views.player(game, player_id)
+        return {**shown, "espn_id": _espn_id(session, player_id, shown["player"]["player"]["name"])}
+    return show(session, game_id, card)
+
+
+def _espn_id(session: Session, player_id: int, name: str) -> str | None:
+    """His ESPN id, for the card's link to his ESPN page (past seasons' stats); None for a simulated player, who
+    has no row here or whose id is another man's, and for an id that is not a plain number."""
+    row = session.get(Player, player_id)
+    known = row is not None and row.full_name == name and (row.espn_player_id or "").isdigit()
+    return row.espn_player_id if known else None
 
 
 @router.get("/games/{game_id}/box")

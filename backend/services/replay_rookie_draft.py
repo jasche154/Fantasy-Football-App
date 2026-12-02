@@ -29,10 +29,11 @@ MIN_DRAW = 0.5
 WINDOW = 3                              # rounds of the best rookies left a CPU looks at
 
 
-def rookie_pool(state: State, known: SeasonData, superflex: bool = False) -> list[PoolPlayer]:
+def rookie_pool(state: State, known: SeasonData, superflex: bool = False, whole: bool = False) -> list[PoolPlayer]:
     """Unrostered rookies (`known.experience` 0), best first (module docstring); `superflex`: a league that starts two
-    QBs (replay_slots.two_qb), its rookie QBs at their superflex places (`_superflex_places`)."""
-    taken = rs.rostered(state)
+    QBs (replay_slots.two_qb), its rookie QBs at their superflex places (`_superflex_places`). `whole`: the pool this
+    draft started with, its own picks included (the draft room's ranks, which a pick must not renumber)."""
+    taken = rs.rostered(state) - ({pick.player_id for pick in state.picks} if whole else set())
     return sorted((p for p in known.players.values()
                    if known.experience.get(p.player_id) == 0 and p.player_id not in taken),
                   key=lambda p: _key(known, p, superflex))

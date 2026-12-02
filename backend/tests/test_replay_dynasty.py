@@ -177,3 +177,26 @@ def test_the_draft_rooms_pos_rank_follows_its_rank_column():
         for position in ("QB", "RB", "WR", "TE"):
             shown = [row["pos_rank"] for row in room if row["player"]["position"] == position]
             assert shown == [f"{position}{n}" for n in range(1, len(shown) + 1)], mode
+
+
+@pytest.mark.parametrize("mode", ["redraft", "dynasty"])
+def test_a_pick_renumbers_nobody_in_the_draft_room(mode):
+    from services import replay_draft, replay_views as views
+
+    settings = fakes.fake_settings(mode=mode)
+    data = replay_dynasty.for_league(DATA, settings)
+
+    def room(state):
+        rows = views.draft(views.Game(1, "League", settings, state, data, "2026-01-01T00:00:00"), limit=200)["results"]
+        return {row["player"]["id"]: (row["pre_rank"], row["pos_rank"]) for row in rows}
+
+    state = replay_draft.new_game(settings, 3)
+    before, taken = room(state), []
+    for _ in range(5):
+        taken.append(replay_draft.available(state, data, settings)[0].player_id)
+        state = replay_draft.make_pick(state, settings, data, taken[-1], team_id=replay_draft.on_the_clock(state, settings))
+    after = room(state)
+
+    assert not set(taken) & set(after) and set(taken) <= set(before)
+    stayed = [pid for pid in after if pid in before]
+    assert len(stayed) > 100 and all(before[pid] == after[pid] for pid in stayed)      # QB5 stays QB5

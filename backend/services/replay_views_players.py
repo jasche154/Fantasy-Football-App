@@ -38,7 +38,9 @@ GET  .../players/{player_id}      {player: WireRow, weeks: [{week, played, team,
                                    points, ros_ppg, value, rank, pos_rank, expert_rank, news, defense,
                                    injury: Injury | null, usage: Usage | null, box: BoxLine | null}],
                                    upcoming: [{week, opponent, away, bye, estimate, defense, out_expected}],
-                                   defense_basis: {weeks, prior}, buzz: [{week, text}]}
+                                   defense_basis: {weeks, prior}, buzz: [{week, text}], espn_id: string | null}
+      espn_id: added by the route (api/replay_routes._espn_id) for the card's link to his ESPN page; null for a
+      simulated player.
       injury: that week's tag (weeks 1..current). usage / box: that week's own game once played, else null.
       weeks from the first one he was in the pool (a late arrival has no rows before his first projection
       or game) to the current one. points: null when the week is unplayed or he did not play. away: his team

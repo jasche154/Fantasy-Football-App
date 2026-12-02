@@ -985,7 +985,8 @@ that week's games on; only scoring a week reads its real points.
   listed player at his pick; one the list lacks where the dynasty market puts a player of his one-season pick and
   age: his 1-QB pick as chart points times the fitted age multiple, read back as a pick, `replay_dynasty.stand_in`,
   so 2021's Pitts goes 17th instead of 163rd; kickers and defenses at their redraft pick; a superflex league gets the
-  board as its 1-QB list). A dynasty startup's draft room ranks by that board (Rank = the place among the players left,
+  board as its 1-QB list). A dynasty startup's draft room ranks by that board (Rank = the place on the board the draft
+  started with, and Pos rank the place at his position on it, so a pick renumbers nobody: QB5 stays QB5;
   ADP the board's, superflex-placed in a 2-QB league, Rd its round), not by the redraft expert rank. FFC's 2021 list
   itself has Mahomes at 2.5 and six QBs by pick 35 (Rodgers 57.9), from 290 mock drafts: the app keeps it as is. The trade chart is the one-season chart lifted by what
   the dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
