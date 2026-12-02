@@ -326,8 +326,9 @@ def _scores(by_cell: Mapping[tuple[int, int, bool], Sequence[tuple[float, float]
         pairs = [pair for (_, _, end), found in by_cell.items() if keep(end) for pair in found]
         rhos = [rho for (_, _, end), found in by_cell.items() if keep(end) and len(found) > 4
                 and (rho := spearman([g for g, _ in found], [t for _, t in found])) is not None]
-        out[f"rmse_{mark}"] = round(math.sqrt(sum((g - t) ** 2 for g, t in pairs) / len(pairs)), 4)
-        out[f"spearman_{mark}"] = round(sum(rhos) / len(rhos), 4)
+        # None, not a crash at the end of a 15-minute fit, when a narrow --seasons leaves a group empty
+        out[f"rmse_{mark}"] = round(math.sqrt(sum((g - t) ** 2 for g, t in pairs) / len(pairs)), 4) if pairs else None
+        out[f"spearman_{mark}"] = round(sum(rhos) / len(rhos), 4) if rhos else None
     return out
 
 

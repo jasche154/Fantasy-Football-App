@@ -556,6 +556,8 @@ def test_the_card_links_espn_only_for_the_real_player(session):
     assert _espn_id(session, 90001, "Real Man") == "3117251"
     assert _espn_id(session, 90001, "Sim Rookie") is None       # a simulated player on a real man's id
     assert _espn_id(session, 90002, "Odd Id") is None           # only a plain number goes into the link
+    session.get(Player, 90002).espn_player_id = "²٣"    # digits to str.isdigit, not ASCII ones
+    assert _espn_id(session, 90002, "Odd Id") is None
     assert _espn_id(session, 99999, "Nobody") is None
 
 

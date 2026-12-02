@@ -1656,7 +1656,8 @@ and the API sends no result of an unplayed week. The look ("Game Night", `styles
   touches a game, yards per carry / catch / target, catch rate, total TDs, TD rate per touch, passing
   yards a game, completion % and TD:INT, each blank when there is nothing to divide by. Click a column header to sort
   on the server (again to flip); players without the number come last either way.
-- **Player card:** his status, five stat tiles, a game log of played weeks (opponent, projection, points,
+- **Player card:** his status, a **Career stats on ESPN** link (his ESPN page in a new tab: past seasons the app
+  does not store, and the seasons after the one being replayed too; none for a simulated player), five stat tiles, a game log of played weeks (opponent, projection, points,
   box line; a played week's opponent opens that NFL game's **box score**: the final score, then one tab per
   team with every pool player's passing (C/ATT first, "22/34", as on a real box score), rushing and receiving
   line and fantasy points under the league's scoring, K and DST points included; Back returns to the card).

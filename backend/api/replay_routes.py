@@ -487,8 +487,8 @@ def _espn_id(session: Session, player_id: int, name: str) -> str | None:
     """His ESPN id, for the card's link to his ESPN page (past seasons' stats); None for a simulated player, who
     has no row here or whose id is another man's, and for an id that is not a plain number."""
     row = session.get(Player, player_id)
-    known = row is not None and row.full_name == name and (row.espn_player_id or "").isdigit()
-    return row.espn_player_id if known else None
+    found = (row.espn_player_id or "") if row is not None and row.full_name == name else ""
+    return found if found.isascii() and found.isdigit() else None
 
 
 @router.get("/games/{game_id}/box")

@@ -419,7 +419,8 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             expert, model_part = expert * scale, model_part * scale
             pre = (_lifted(data, pid, position, pick_value(priced[pid])) if pid in priced else 0.0)
             expert, model_part = _floored(expert, model_part, floors.get(pid, 0.0))    # the live value the fit reads
-            stand_in = pid not in anchors and bool(anchors)     # the list lacks him (no list: his preseason price)
+            # the list lacks him: a skill player only (no list, or a K / DST: his preseason price, blended as listed)
+            stand_in = pid not in anchors and bool(anchors) and position in replay_pool.SKILL
             if stand_in:                                # read off preseason prices: a healthy price (not his floor)
                 pre = _healthy_stand_in(data, row, pre, end_week)
             anchor = replay_dynasty_anchor.anchor_of(data, anchors, pid, priced, picks,

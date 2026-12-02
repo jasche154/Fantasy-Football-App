@@ -215,6 +215,28 @@ def test_a_preseason_injury_is_priced_once_for_a_player_the_list_lacks():
     assert hurt.chart < hurt.healthy_chart
 
 
+def test_a_kicker_keeps_his_preseason_price_as_anchor_and_the_listed_blend():
+    data = _listed()
+    kicker = fakes.player_id("K", 3)
+    anchors = anchor.anchors(replay_dynasty.redraft(data), False)
+
+    assert anchors and kicker not in anchors
+    assert anchor.anchor_of(data, anchors, kicker, {}, {}, 7.0) == 7.0     # no list's-last-pick floor for a K / DST
+    assert anchor.stand_in(7.0, 0.0, 0.0) == 7.0
+    w = anchor.weight("K", 9, END)
+    live = _live(data, 9)[kicker][0]
+    value = _by_id(data, 9)[kicker]
+    if 0 < value.pre_chart and 0 < live:                                    # geometric, as a listed price is
+        assert value.healthy_chart <= max(value.pre_chart, live) + 0.1
+        assert value.healthy_chart <= (1 - w) * value.pre_chart + w * live + 0.1
+
+
+def test_the_stand_in_scores_are_none_not_a_crash_without_any_pair():
+    from services import replay_dynasty_anchor_fit as fit
+
+    assert fit._scores({}) == {"rmse_all": None, "spearman_all": None, "rmse_end": None, "spearman_end": None}
+
+
 def test_only_a_preseason_price_that_held_the_injury_is_made_a_healthy_price():
     from services import replay_chart
 
