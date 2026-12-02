@@ -1,9 +1,10 @@
 """Replay League dynasty values anchored on the August dynasty market (services/replay_dynasty_anchor.py): the value is
 anchor^(1 - w) x exp(running mean of log live)^w, for dynasty leagues only. Pure: the fake season with a dynasty list
 and ages set here; "live" is the same build `unanchored`."""
-import hashlib
+import json
 import math
 from dataclasses import replace
+from pathlib import Path
 from types import MappingProxyType
 
 import pytest
@@ -103,6 +104,27 @@ def test_the_running_mean_carries_last_weeks_and_is_point_in_time():
     assert rv.previous(BASE.as_of(6), LEAGUE, 6, END, 0) == {}          # not a dynasty league
 
 
+def test_a_cold_build_late_in_the_season_fills_the_running_mean_forward_not_by_deep_recursion(monkeypatch):
+    data = _listed()
+    rv.clear_cache()
+    built, depth, deepest = rv._base, [0], [0]
+
+    def counted(*args, **kwargs):
+        depth[0] += 1
+        deepest[0] = max(deepest[0], depth[0])
+        try:
+            return built(*args, **kwargs)
+        finally:
+            depth[0] -= 1
+
+    with monkeypatch.context() as patched:
+        patched.setattr(rv, "_base", counted)
+        late = rv.knowledge(data, LEAGUE, END, END).by_id[LISTED].healthy_chart
+    assert deepest[0] <= 3          # this week's build, an earlier week's, its cache hit on the week before (not 17 deep)
+    rv.clear_cache()
+    assert rv.knowledge(data, LEAGUE, END, END).by_id[LISTED].healthy_chart == late     # the same values either way
+
+
 @pytest.mark.parametrize("week", [1, 6, 11])
 def test_no_hindsight(week):
     data = _listed()
@@ -140,17 +162,39 @@ def test_values_stay_below_the_top_of_the_scale_without_ties_there():
         assert all(t <= CHART_MAX for t in tops) and len(set(tops)) == len(tops)
 
 
-def test_one_season_charts_are_exactly_as_before():
-    """Every chart field of a redraft season (regular and superflex, 12 and 10 teams, five weeks) hashes to what the
-    code before the dynasty anchor produced (8bd1222f372a7f56), re-pinned once on purpose when the form began reading
-    workload (replay_form) and the latest projection weight went to 0.25 (replay_role)."""
-    found = []
-    for starters in (None, replay_slots.PRESETS["superflex"]):
+TABLE_PATH = Path(__file__).parent / "data" / "replay_one_season_charts.json"
+FIELDS = ("chart", "healthy_chart", "pre_chart", "form_chart", "shock_chart")
+STEP = 0.1 + 1e-6          # one step of the chart's own 0.1 rounding: a float's last digit may move a value across one
+
+
+def one_season_table() -> dict[str, dict[str, list[float]]]:
+    """{"<lineup>/<teams>/<week>": {player: [FIELDS]}} for a redraft season, regular and superflex, 12 and 10 teams,
+    five weeks (`python -m tests.test_replay_dynasty_anchor` rewrites the checked-in table)."""
+    found = {}
+    for name, starters in (("regular", None), ("superflex", replay_slots.PRESETS["superflex"])):
         for teams in (12, 10):
             settings = fakes.fake_settings(teams=teams, **({"starters": starters} if starters else {}))
             league = rv.league_settings(settings)
             for week in (0, 1, 5, 9, 14):
                 know = rv.knowledge(BASE, league, week, settings.end_week, 3)
-                found += [f"{v.player_id}:{v.chart}:{v.healthy_chart}:{v.pre_chart}:{v.form_chart}:{v.shock_chart}:"
-                          f"{v.rank}" for v in know.values]
-    assert hashlib.sha256("\n".join(found).encode()).hexdigest()[:16] == "0df65319f69bca9c"
+                found[f"{name}/{teams}/{week}"] = {str(v.player_id): [getattr(v, f) for f in FIELDS] for v in know.values}
+    return found
+
+
+def test_one_season_charts_are_exactly_as_before():
+    """Every chart field of a redraft season matches the checked-in table to one 0.1 rounding step. It holds what the
+    code produced when the form began reading workload (replay_form) and the latest projection weight went to 0.25
+    (replay_role); the anchor itself changed none of it. Not a hash: Python 3.12+ sums floats with compensation,
+    which moves a value that sits on a rounding edge by 0.1 (a hash of the same values failed on Windows / 3.13)."""
+    expected = json.loads(TABLE_PATH.read_text(encoding="utf-8"))
+    found = one_season_table()
+    assert found.keys() == expected.keys()
+    for key, players in expected.items():
+        assert found[key].keys() == players.keys(), key
+        off = [(key, pid, FIELDS[n], mine, theirs) for pid, values in players.items()
+               for n, (mine, theirs) in enumerate(zip(found[key][pid], values, strict=True)) if abs(mine - theirs) > STEP]
+        assert not off, off[:5]
+
+
+if __name__ == "__main__":       # rewrite the table after a deliberate change of one-season values
+    TABLE_PATH.write_text(json.dumps(one_season_table(), separators=(",", ":")), encoding="utf-8")

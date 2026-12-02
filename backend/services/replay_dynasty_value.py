@@ -37,17 +37,24 @@ def lifted(data: SeasonData, player_id: int, position: str, share: float) -> flo
     return replay_dynasty_age.saturated(share, factor(data, player_id, position)) if data.dynasty else share
 
 
-def floors(data: SeasonData, preseason: bool = False) -> dict[int, float]:
+def floors(data: SeasonData, preseason: bool = False, superflex: bool = False) -> dict[int, float]:
     """{player: the least he is worth for his draft capital} (module docstring) for the players a rookie list placed
     in their first two seasons; empty outside a dynasty league. `preseason`: before any of this season's games
-    (pre_chart); otherwise his games in `data` (as of the week valued) count too."""
+    (pre_chart); otherwise his games in `data` (as of the week valued) count too. `superflex`: a league that starts
+    two QBs, where a rookie QB's draft capital is the place its own rookie draft gives him
+    (replay_rookie_draft.superflex_places: Burrow 4th, Tua 7th, Herbert 10th in 2020, not 11th, 15th and 19th on
+    the 1-QB list), so the pick spent on him there is never worth more than he is. shortcut: a second-year QB keeps
+    his 1-QB place (his class is not this season's), upgrade with the class's places if second-year QBs matter."""
     if not data.dynasty or not data.rookie_pick:
         return {}
     from services import replay_picks, replay_picks_fit     # they import replay_chart, which imports this module
+    from services.replay_rookie_draft import superflex_places
 
     played = Counter(pid for pid, _ in data.actual if pid in data.rookie_pick) if not preseason else Counter()
     curve = replay_picks.curve()
-    return {pid: replay_picks_fit.at(curve, place) * max(0.0, 1 - (before + played[pid]) / FLOOR_GAMES)
+    places = superflex_places(data) if superflex else {}
+    return {pid: replay_picks_fit.at(curve, min(place, places.get(pid, place)))
+            * max(0.0, 1 - (before + played[pid]) / FLOOR_GAMES)
             for pid, (place, before) in data.rookie_pick.items()}
 
 

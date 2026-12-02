@@ -133,13 +133,17 @@ def test_one_season_leagues_move_exactly_as_before(mode):
     """A whole 10-team season (draft, waivers, free agency, IR, trades) on a fixed seed: the event log and the final
     rosters hash to what the code before the dynasty hold rules and the depth-aware position caps produced, re-pinned
     once on purpose when the one-season chart's form began reading workload (replay_form) and the latest projection
-    weight went to 0.25 (replay_role): a deliberate change of every league's values, not of the hold rules."""
+    weight went to 0.25 (replay_role), and again when a game without a touch became zero workload (replay_form): a
+    deliberate change of every league's values, not of the hold rules. It hashes moves, which read charts rounded to
+    0.1, so a float's last digit could flip one only through a rounding edge or a tie; checked against Python 3.12+'s
+    compensated float sums (emulated with math.fsum) and a one-ulp exp / log: the same hash. Ties of model scores
+    are compared at replay_chart.TIE_DIGITS for that reason."""
     import hashlib
     data, settings = fakes.fake_season(), fakes.fake_settings(mode=mode, teams=10)
     state = play_season(rg.create_game(settings, data, 5), settings, data, 5)
     text = "\n".join(f"{e.week}|{e.kind}|{e.team_id}|{e.text}|{e.player_ids}" for e in state.events)
     rosters = "|".join(f"{t.id}:{sorted(rs.held(t))}" for t in state.teams)
-    assert hashlib.sha256((text + rosters).encode()).hexdigest()[:16] == "8ec71dbac95c81b5"
+    assert hashlib.sha256((text + rosters).encode()).hexdigest()[:16] == "bfa1ae457c608ee4"
 
 
 # ---------------- the dynasty branches of replay_waiver_ai, one by one ----------------

@@ -128,7 +128,7 @@ def test_a_fill_ins_chart_is_his_share_of_a_starters_value_without_the_form_bonu
     assert priced.fill_in is not None and 0 < priced.fill_in < 1 and plain.fill_in is None
     curve = replay_chart.slot_curve(season.as_of(6))
     backup_value = replay_chart.value_at(curve, "QB", 33)
-    rank_value = plain.healthy_chart - plain.form_chart
+    rank_value = plain.healthy_chart - plain.model_form          # the chart's own form (form_chart: the feeling)
     expected = min(plain.chart, priced.fill_in * rank_value + (1 - priced.fill_in) * min(backup_value, rank_value))
     assert priced.chart == pytest.approx(expected, abs=0.1) and priced.form_chart == 0.0
     assert priced.chart <= plain.chart
@@ -271,3 +271,26 @@ def test_a_graduates_prior_group_is_the_same_in_every_lineup_and_league_size(dat
         graduate = expected * plain.chart + (1 - expected) * min(backup_value, plain.chart)
         assert priced.chart == pytest.approx(graduate, abs=0.1), (settings.teams, settings.starters)
     rv.clear_cache()
+
+
+def test_a_dynasty_fill_in_loses_only_this_seasons_share_of_his_value(data, monkeypatch):
+    """The fill-in rule prices this season's starts: in a dynasty league it costs only the share of his value this
+    season carries (replay_chart._dynasty, as an injury does), so a young QB filling in keeps his later years."""
+    from services import replay_dynasty
+    season = _season(data, OUT)[0]
+    backup = _season(data, OUT)[3]
+    league = rv.league_settings(fakes.fake_settings())
+
+    def kept(league_season):
+        rv.clear_cache()
+        priced = rv.knowledge(league_season, league, 6, 16, 0).by_id[backup]
+        with monkeypatch.context() as patched:
+            patched.setattr(replay_fillin, "_fill_ins", lambda data, week, teams: MappingProxyType({}))
+            rv.clear_cache()
+            plain = rv.knowledge(league_season, league, 6, 16, 0).by_id[backup]
+        rv.clear_cache()
+        assert priced.fill_in is not None
+        return priced.chart / plain.chart
+
+    one_season, dynasty = kept(season), kept(replay_dynasty.view(season))
+    assert one_season < dynasty <= 1.0

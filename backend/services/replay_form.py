@@ -15,7 +15,9 @@ carries, targets) is information. So a game is read twice:
 model_ppg = ros_ppg + n / FORM_GAMES x (VOLUME x volume surprise + EFFICIENCY x efficiency surprise), both weights
 per position fitted by least squares on the next weeks' points per game (`fit`, leave-season-out in the report),
 the star adjustments of replay_chart on top. A window with a game that has no box line (an old simulated blob, a
-trade-eval slice without workloads) reads the old form, FORM_WEIGHT of the points' gap.
+trade-eval slice without workloads), and any league with custom key settings (its points are on its own rules, the
+rates on the stock scorings'), reads the old form, FORM_WEIGHT of the points' gap. A game with no workload at all
+(a return touchdown, a backup who never touched the ball) counts 0 expected points, as the fit counts it.
 
 Fitted values: replay_form.json (`python -m services.replay_form --fit`, read-only on the database).
 """
@@ -35,6 +37,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from services import replay_box
 from services.replay_pool import SKILL, SeasonData
 
 log = logging.getLogger(__name__)
@@ -60,10 +63,16 @@ def _scoring(data: SeasonData) -> str:
 
 
 def expected(data: SeasonData, player_id: int, week: int, position: str) -> float | None:
-    """His expected points from that game's workload; None without a box line or a fit."""
+    """His expected points from that game's workload (0 for a game with no attempts, carries or targets, as the fit
+    counts it); None without a box line, a fit, or a passing line whose attempts were never recorded (an old
+    simulated blob: replay_box.recorded) or in a league with custom key settings (`data.rules`): its points are
+    rescored on its rules while the rates are the stock scorings', so the chart reads the old, single-scale form.
+    shortcut: custom rules keep the box-score form; upgrade by fitting rates per rule set."""
+    if data.rules is not None:
+        return None
     line = data.box.get((player_id, week))
     rates = _file().get("rates", {}).get(_scoring(data), {}).get(position)
-    if line is None or rates is None or not any(getattr(line, key) for key in WORKLOAD):
+    if line is None or rates is None or not replay_box.recorded(line):
         return None
     return sum(rates[key] * getattr(line, key) for key in WORKLOAD)
 

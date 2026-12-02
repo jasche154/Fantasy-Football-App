@@ -213,3 +213,22 @@ def test_a_player_with_no_team_late_in_the_season_risks_only_what_is_left_of_it(
 
     assert unattached == pytest.approx(hurt, rel=0.03)                          # about a sixth of the season's share
     assert 500.0 - unattached < 0.3 * (500.0 - week_one)
+
+
+def test_a_superflex_leagues_rookie_qb_is_worth_at_least_the_pick_its_own_rookie_draft_spends_on_him():
+    """FFC's rookie lists are 1-QB leagues': a league that starts two QBs drafts its rookie QBs earlier
+    (replay_rookie_draft.superflex_places), and the floor reads that place there."""
+    qb, wr1, wr2 = fakes.player_id("QB", 40), fakes.player_id("WR", 70), fakes.player_id("WR", 71)
+    data = replace(BASE, experience=MappingProxyType({**BASE.experience, qb: 0, wr1: 0, wr2: 0}),
+                   rookie_adp=MappingProxyType({wr1: 1.0, wr2: 2.0, qb: 3.0}),
+                   rookie_stand_in=MappingProxyType({wr1: (1.0, 30), wr2: (2.0, 40), qb: (3.0, 1)}),
+                   rookie_pick=MappingProxyType({qb: (3.0, 0), wr1: (1.0, 0)}))
+    view = replay_dynasty.view(data)
+    one, two = (replay_dynasty_value.floors(view, preseason=True, superflex=sf) for sf in (False, True))
+    curve = replay_picks.curve()
+
+    assert one[qb] == pytest.approx(replay_picks_fit.at(curve, 3.0))
+    from services.replay_rookie_draft import superflex_places
+    place = superflex_places(view)[qb]                                  # the place this league's rookie draft gives him
+    assert place < 3.0 and two[qb] > one[qb] and two[qb] == pytest.approx(replay_picks_fit.at(curve, place))
+    assert two[wr1] == one[wr1]                                                             # a receiver: unchanged
