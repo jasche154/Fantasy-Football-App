@@ -12,7 +12,7 @@ import { useAction } from '../../hooks/useAction';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { DEFAULT_BENCH, LeagueFormatFields, presetRules, sameStarters, ScoringFields, STANDARD_STARTERS, startersBody } from './LeagueRulesFields';
 import { TaxiField, taxiBody } from './TaxiField';
-import { BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_LINEUPS, dynastyLineup, LeagueTypeFields, leagueTypeBody, type DynastyLineup } from './LeagueTypeFields';
+import { BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_DEFAULT_BENCH, DYNASTY_LINEUPS, dynastyLineup, LeagueTypeFields, leagueTypeBody, type DynastyLineup } from './LeagueTypeFields';
 import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoice } from './SeasonChoice';
 import { adpSource, STEP_LABELS } from './shared';
 
@@ -148,14 +148,15 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [waiverMode, setWaiverMode] = useState<ReplayWaiverMode>('wednesday');
   const [difficulty, setDifficulty] = useState<ReplayDifficulty>('normal');
   const [starters, setStarters] = useState(STANDARD_STARTERS);
-  const [bench, setBench] = useState(DEFAULT_BENCH);
+  const [bench, setBench] = useState<number | null>(null);   // null: untouched, the league type's default
   const [rules, setRules] = useState<ReplayScoringRules>(presetRules('half'));
   const [leagueType, setLeagueType] = useState(DEFAULT_LEAGUE_TYPE);
   const [taxi, setTaxi] = useState(0);
   // Bumped when a dynasty lineup preset sets the lineup and scoring: the format and scoring fields start over from them.
   const [presetVersion, setPresetVersion] = useState(0);
   const isDynasty = leagueType.mode === 'dynasty';
-  const chosenBench = isDynasty ? bench : Math.min(bench, BENCH_MAX);
+  const defaultBench = isDynasty ? DYNASTY_DEFAULT_BENCH : DEFAULT_BENCH;
+  const chosenBench = bench === null ? defaultBench : isDynasty ? bench : Math.min(bench, BENCH_MAX);
   const applyLineup = (lineup: DynastyLineup) => {
     setStarters({ ...DYNASTY_LINEUPS[lineup].starters });
     setRules({ ...rules, te_premium: DYNASTY_LINEUPS[lineup].tePremium });
@@ -295,8 +296,9 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
               <TaxiField mode={leagueType.mode} value={taxi} onChange={setTaxi} />
-              <LeagueFormatFields key={`format-${presetVersion}`} starters={starters} bench={chosenBench} onChange={setStarters} onBench={setBench}
-                maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} />
+              <LeagueFormatFields key={`format-${presetVersion}`} starters={starters} bench={chosenBench} onChange={setStarters}
+                onBench={(next) => setBench(next === defaultBench ? null : next)}
+                maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} defaultBench={defaultBench} />
               <ScoringFields key={`scoring-${presetVersion}`} scoring={scoring} rules={rules} onScoring={setScoring} onRules={setRules} />
               <RadioCards legend="Waivers" options={WAIVER_MODES} value={waiverMode} onChange={setWaiverMode} />
               <RadioCards legend="Difficulty" options={DIFFICULTIES} value={difficulty} onChange={setDifficulty} />

@@ -77,13 +77,53 @@ describe('SetupForm league type', () => {
     ['rookie_rounds', 'rookie_order', 'ir_slots'].forEach((field) => expect(body).not.toHaveProperty(field));
   });
 
+  it('starts a dynasty league on 15 bench spots without a change, and goes back to 6 for another type', async () => {
+    const { user, submit } = renderForm();
+    await screen.findByLabelText('Season');
+    expect(screen.getByText(/9 starters \+ 6 bench = 15 roster spots/)).toBeInTheDocument();
+    await user.click(leagueType('Dynasty'));
+    expect(screen.getByText(/9 starters \+ 15 bench = 24 roster spots/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');   // not Custom
+    await user.click(leagueType('Keeper'));
+    expect(screen.getByText(/9 starters \+ 6 bench/)).toBeInTheDocument();
+    await user.click(leagueType('Dynasty'));
+    expect(await submit()).toMatchObject({ mode: 'dynasty', bench: 15 });
+  });
+
+  it('keeps a bench the user set through a change of league type, and a preset puts the dynasty default back', async () => {
+    const { user, submit } = renderForm();
+    await screen.findByLabelText('Season');
+    await user.click(leagueType('Dynasty'));
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+    await user.click(screen.getByRole('button', { name: 'Fewer bench spots' }));
+    expect(benchCount()).toBe('14');
+    await user.click(leagueType('Redraft'));
+    expect(benchCount()).toBe('10');
+    await user.click(leagueType('Dynasty'));
+    expect(benchCount()).toBe('14');
+    await user.click(screen.getByRole('button', { name: 'Superflex' }));
+    expect(screen.getByText(/10 starters \+ 15 bench = 25 roster spots/)).toBeInTheDocument();
+    expect(await submit()).toMatchObject({ bench: 15 });
+  });
+
+  it('sends no bench for a dynasty league set to 6: the server default', async () => {
+    const { user, submit } = renderForm();
+    await screen.findByLabelText('Season');
+    await user.click(leagueType('Dynasty'));
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+    const fewer = screen.getByRole('button', { name: 'Fewer bench spots' });
+    for (let step = 0; step < 9; step += 1) await user.click(fewer);
+    expect(benchCount()).toBe('6');
+    expect(await submit()).not.toHaveProperty('bench');
+  });
+
   it('lets a dynasty bench go to 18, and a bench past 10 falls back to 10 outside dynasty', async () => {
     const { user, submit } = renderForm();
     await screen.findByLabelText('Season');
     await user.click(leagueType('Dynasty'));
     await user.click(screen.getByRole('button', { name: 'Custom' }));
     const more = screen.getByRole('button', { name: 'More bench spots' });
-    for (let step = 0; step < 13; step += 1) await user.click(more);
+    for (let step = 0; step < 3; step += 1) await user.click(more);
     expect(benchCount()).toBe('18');
     expect(more).toHaveAttribute('aria-disabled', 'true');
 

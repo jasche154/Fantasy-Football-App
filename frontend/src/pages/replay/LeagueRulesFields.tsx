@@ -65,6 +65,8 @@ interface FormatProps {
   onBench: (bench: number) => void;
   /** The most bench spots allowed (a dynasty league goes deeper). */
   maxBench?: number;
+  /** The bench a preset goes back to (a dynasty league's is deeper). */
+  defaultBench?: number;
 }
 
 interface StepProps {
@@ -110,9 +112,9 @@ function PresetButton({ isActive, onClick, children }: { isActive: boolean; onCl
 }
 
 /** Preset buttons and a note on the chosen one; Custom shows a stepper per slot (a step out of bounds does nothing). */
-export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBench = MAX_BENCH }: FormatProps) {
+export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBench = MAX_BENCH, defaultBench = DEFAULT_BENCH }: FormatProps) {
   const matched = PRESETS.find((preset) => sameStarters(preset.starters, starters))?.value;
-  const [isCustom, setIsCustom] = useState(matched === undefined || bench !== DEFAULT_BENCH);
+  const [isCustom, setIsCustom] = useState(matched === undefined || bench !== defaultBench);
   const active = isCustom || matched === undefined ? CUSTOM : matched;
   const total = STARTING_SLOTS.reduce((sum, slot) => sum + starters[slot], 0);
   const stepped = (slot: StartingSlot, delta: number) => ({ ...starters, [slot]: starters[slot] + delta });
@@ -122,7 +124,7 @@ export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBenc
       <div className="segmented replay-segmented" role="group" aria-label="Lineup preset">
         {PRESETS.map((preset) => (
           <PresetButton key={preset.value} isActive={active === preset.value}
-            onClick={() => { setIsCustom(false); onChange({ ...preset.starters }); onBench(DEFAULT_BENCH); }}>{preset.title}</PresetButton>
+            onClick={() => { setIsCustom(false); onChange({ ...preset.starters }); onBench(defaultBench); }}>{preset.title}</PresetButton>
         ))}
         <PresetButton isActive={active === CUSTOM} onClick={() => setIsCustom(true)}>Custom</PresetButton>
       </div>
