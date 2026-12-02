@@ -168,8 +168,9 @@ def user_offer(state: State, settings: Settings, know: Knowledge, seed: int) -> 
     sales = _candidates(state, settings, know, [user], cpus) if selling else _candidates(state, settings, know, cpus, [user])
     for buyer, seller, picks, vet in sales[:SALE_SCORED]:
         cpu, sends, gets = (buyer, vet, picks) if selling else (seller, picks, vet)     # what the user sends / gets
+        drops = [] if replay_picks.players(sends) else spare         # paying with a player: his roster does not grow
         try:
-            verdict = rt.evaluate(state, settings, know, user.id, cpu, sends, gets, spare, offered=True, counter=True)
+            verdict = rt.evaluate(state, settings, know, user.id, cpu, sends, gets, drops, offered=True, counter=True)
         except ValueError:
             continue
         if (verdict.accepted and not rt.cuts_an_arrival(verdict, sends, gets)

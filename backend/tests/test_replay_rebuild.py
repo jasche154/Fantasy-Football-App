@@ -210,7 +210,38 @@ def test_a_full_roster_still_gets_the_offer_and_accepting_it_takes_a_drop(looks)
     assert offer.give[0] in rs.user_team(done).roster and drop not in rs.user_team(done).roster
 
 
+def with_a_player(monkeypatch) -> None:
+    """Every return on offer includes one of the buyer's young players."""
+    real = rb._returns
+    monkeypatch.setattr(rb, "_returns", lambda *args: [found for found in real(*args) if picks.players(found[1])])
+
+
+def test_a_full_roster_paying_with_a_young_player_gets_the_offer_and_needs_no_drop(looks, monkeypatch):
+    looks.update({SELLER: ro.REBUILD})
+    with_a_player(monkeypatch)
+    state, know = setup(young=USER)
+    assert len(rs.user_team(state).roster) == DYNASTY.roster_size
+
+    offered = rb.user_offer(state, DYNASTY, know, seed=3)
+
+    offer = offered.offers[-1]
+    assert (offer.from_team, offer.kind) == (SELLER, "rebuild") and len(picks.players(offer.get)) == 1
+    done = rt.respond(offered, DYNASTY, know, offer.id, accept=True)
+    assert offer.give[0] in rs.user_team(done).roster and len(rs.user_team(done).roster) == DYNASTY.roster_size
+
+
 # ---------------- chat ----------------
+
+def test_a_contender_adding_a_young_player_to_his_picks_is_not_a_rebuilder_selling(looks, monkeypatch):
+    looks.update({USER: ro.REBUILD, BUYER: ro.CONTEND})
+    with_a_player(monkeypatch)
+    state, know = setup(old=USER)
+    offered = rb.user_offer(state, DYNASTY, know, seed=3)
+    assert offered.offers[-1].kind == "rebuild" and picks.players(offered.offers[-1].give)
+
+    labelled = replay_chat.label_offers(offered, know, 3, fakes.fake_season().as_of(1), DYNASTY)
+
+    assert labelled.chat[-1].kind != "offer_rebuild"
 
 def test_a_rebuild_offer_says_so_naming_the_veteran(looks):
     looks.update({SELLER: ro.REBUILD})

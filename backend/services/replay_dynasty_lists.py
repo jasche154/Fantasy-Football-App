@@ -71,6 +71,7 @@ def ages(session: Session, season: int, players: Collection[int]) -> dict[int, i
             found[pid] = replay_birth_dates.age_on(births[code], season)
         elif code in drafted and drafted[code][0] <= season:
             draft_season, draft_age = drafted[code]
+            # nflverse's draft age is the September 1 age already: equal for 6,401 of 6,608 players with a birth date
             found[pid] = draft_age + season - draft_season
     return found
 

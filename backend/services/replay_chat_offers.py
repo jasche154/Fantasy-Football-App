@@ -17,7 +17,8 @@ offer or a decline that names no player names the pick it asks for or was asked 
 """
 from dataclasses import replace
 
-from services import replay_fans, replay_mood, replay_personas, replay_picks, replay_state as rs, replay_styles, replay_trades
+from services import (replay_fans, replay_mood, replay_personas, replay_picks, replay_rebuild, replay_state as rs,
+                      replay_styles, replay_trades)
 from services.replay_chat import PROMISE, post
 from services.replay_mood import might_be_hurt
 from services.replay_pool import SeasonData
@@ -41,7 +42,8 @@ def _offer_kind(state: State, settings: Settings, know: Knowledge, played: Seaso
     persona = replay_personas.now(state, cpu)
     shopped = rs.markdowns(state, cpu.id)
     give, get = replay_picks.players(offer.give), replay_picks.players(offer.get)
-    if offer.kind == "rebuild" and give:          # a rebuilder selling his veteran (replay_rebuild; never a shopped one)
+    # a rebuilder selling his veteran (replay_rebuild; never a shopped one), not a contender adding a young player
+    if offer.kind == "rebuild" and give and replay_rebuild.is_veteran(know, give[0]):
         return "offer_rebuild", give[0]
     worried = [pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
         (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype)) and felt.kind == "worried"
