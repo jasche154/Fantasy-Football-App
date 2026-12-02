@@ -232,3 +232,40 @@ def test_a_superflex_leagues_rookie_qb_is_worth_at_least_the_pick_its_own_rookie
     place = superflex_places(view)[qb]                                  # the place this league's rookie draft gives him
     assert place < 3.0 and two[qb] > one[qb] and two[qb] == pytest.approx(replay_picks_fit.at(curve, place))
     assert two[wr1] == one[wr1]                                                             # a receiver: unchanged
+
+
+def _superflex_class(late: bool = False):
+    """A rookie class of two receivers and a QB the NFL took first: 3rd on the 1-QB board, earlier in superflex.
+    `late`: the second receiver has no ADP and no projection or game before week 4, so he joins the pool then."""
+    qb, wr1, wr2 = fakes.player_id("QB", 40), fakes.player_id("WR", 70), fakes.player_id("WR", 71)
+    data = replace(BASE, experience=MappingProxyType({**BASE.experience, qb: 0, wr1: 0, wr2: 0}),
+                   rookie_adp=MappingProxyType({wr1: 1.0, wr2: 2.0, qb: 3.0}),
+                   rookie_stand_in=MappingProxyType({wr1: (1.0, 30), wr2: (2.0, 40), qb: (3.0, 1)}),
+                   rookie_pick=MappingProxyType({qb: (3.0, 0), wr1: (1.0, 0)}))
+    if late:
+        early = {key for key in (*data.projected, *data.actual) if key[0] == wr2 and key[1] < 4}
+        data = replace(data, players=MappingProxyType({**data.players, wr2: replace(data.players[wr2], adp=None)}),
+                       projected=MappingProxyType({k: v for k, v in data.projected.items() if k not in early}),
+                       actual=MappingProxyType({k: v for k, v in data.actual.items() if k not in early}))
+    return replay_dynasty.view(data), qb, wr2
+
+
+def test_a_rookie_who_joins_the_pool_later_moves_no_superflex_floor():
+    """The places are the draft-time class's (as_of(0)): a listed rookie with no ADP whose first projection comes in
+    week 4 would otherwise push every QB after him down a place from that week on."""
+    view, qb, late = _superflex_class(late=True)
+    assert late not in view.as_of(0).players and late in view.as_of(5).players
+    drafted, later = (replay_dynasty_value.floors(view.as_of(week), preseason=True, superflex=True)[qb] for week in (0, 5))
+    assert later == drafted
+
+
+def test_the_chart_reads_the_superflex_floor_only_in_a_league_that_starts_two_qbs():
+    """replay_chart.base_charts passes `superflex` from the league's lineup: the same rookie QB opens at his superflex
+    floor there and at his 1-QB floor in a 1-QB league."""
+    from services import replay_slots
+    view, qb, _ = _superflex_class()
+    superflex = rv.league_settings(fakes.fake_settings(starters=replay_slots.PRESETS["superflex"]))
+    one_floor, two_floor = (replay_dynasty_value.floors(view, preseason=True, superflex=sf)[qb] for sf in (False, True))
+    one, two = (rv.knowledge(view, league, 1, END).by_id[qb].pre_chart for league in (LEAGUE, superflex))
+    assert two_floor > one_floor + 1
+    assert two >= two_floor - 0.1 and one < two_floor - 1

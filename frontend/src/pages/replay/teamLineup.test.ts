@@ -91,6 +91,21 @@ describe('lineup helpers', () => {
     ]);
   });
 
+  it('gives the one bench player to the idle starter at his own position before the FLEX', () => {
+    const rows = team().results.map((row) => (row.player.id === MCCAFFREY.id ? rosterRow(MCCAFFREY, 'RB', { out: true })
+      : row.player.id === PACHECO.id ? rosterRow(PACHECO, 'FLEX', { out: true })
+        : row.player.id === COOK.id ? rosterRow(COOK, 'BN', { opponent: 'NE' }) : row));
+    const spots = lineupSpots(rows, STARTERS);
+    const expected = [
+      'Christian McCaffrey (RB) is out.',
+      'Isiah Pacheco (FLEX) is out. Nobody on the bench can play FLEX: the slot scores nothing.',
+    ];
+    expect(lineupWarnings(spots)).toEqual(expected);
+    // the same with the FLEX listed first: the order of the spots does not decide who is covered
+    const flexFirst = [...spots.filter((spot) => spot.slot === 'FLEX'), ...spots.filter((spot) => spot.slot !== 'FLEX')];
+    expect(lineupWarnings(flexFirst)).toEqual([expected[1], expected[0]]);
+  });
+
   it('words a tagged starter by his tag, in slot order, and ignores a tagged bench player', () => {
     const swap: Record<number, ReplayRosterRow> = {
       [MAHOMES.id]: rosterRow(tagged(MAHOMES, 'O', 'DNP', 'Ankle'), 'QB', { out: true }),
