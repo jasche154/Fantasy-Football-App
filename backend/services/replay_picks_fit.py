@@ -7,6 +7,12 @@ points (`replay_chart.pick_value`, the curve every trade value is on); a rookie 
 priced one pick past its last (a few points: the market drafted him in no startup). The curve is the mean over
 seasons by rookie rank (a season counts for the ranks it lists), made non-increasing (a running minimum: a later
 pick is never worth more). `leave_one_out` refits without each season and scores it on that season's values.
+The drop from the 1.01 (708) to the 1.02 (307) is signal, not noise: five of the seven classes paid 750-970 for their
+1.01 (a blue-chip back taken in round 1 of startups), 2019 and 2020 about 330. A smooth power curve, A x pick^-b
+(fitted b = 1.00, A = 703: 703, 352, 234, 117 at 1, 2, 3, 6), predicted held-out classes a little better
+(leave-one-class-out RMSE 83.2 against 87.3 points, 144 against 153 over round 1) but was not adopted: it took the
+pick round trip contender -> user -> rebuilder past one CPU's ceiling (+3.1% against 2%,
+tests/test_replay_rebuild_chains.py), at PICK_LEAN 0.02 and 0.01 alike.
 
 The raw lists are cached in backend/data/cache/ffc_rookie_dynasty.json (git-ignored), so a refit needs no network
 (`--refresh` downloads them again). Run as `python -m services.replay_picks --fit`.
