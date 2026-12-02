@@ -184,13 +184,9 @@ def _band(round_: int) -> int:
 
 
 def _caps(settings: Settings) -> dict[str, int]:
-    """Most players a CPU takes per position: QB 2, RB 6, WR 7, TE 2, K 1, DST 1 on the default roster.
-    A deeper bench than the caps can fill goes to backs and receivers."""
-    caps = {position: position_cap(position, settings) for position in ALL_POSITIONS}
-    # shortcut: waivers and trades (position_cap) do not share this spare; it only exists for a bench above
-    # 10, move it into position_cap when bench becomes configurable
-    spare = max(0, settings.rounds - sum(caps.values()))
-    return {**caps, "RB": caps["RB"] + spare // 2, "WR": caps["WR"] + spare - spare // 2}
+    """Most players a CPU takes per position (replay_values.position_cap, which waivers and trades share): QB 2,
+    RB 6, WR 7, TE 2, K 1, DST 1 on the default roster, more of each on a deep bench."""
+    return {position: position_cap(position, settings) for position in ALL_POSITIONS}
 
 
 def _starting(position: str, settings: Settings) -> int:
