@@ -28,6 +28,10 @@ numbers for the current week), so no CPU ever sees a result or a projection from
   a CPU that added him for it would cut him again the week after. For a claim or an
   open spot it drops only one of its DROPPABLE_COUNT least valuable skill players. A kicker or defense is
   only ever swapped for another one.
+- A dynasty league (services/replay_hold.py) ranks and protects by the healthy dynasty chart, protects as deep as
+  its rosters, never drops a player for being out for the season (an out player worth KEEP_OUT_CHART stays,
+  whenever he is back), gives the IR slot to the out player worth most, and drops a player for a claim, an add or a
+  trim only for one worth as much to hold; `_cover` (a slot nobody plays) is the exception.
 - No add takes a CPU over its positional limit (`replay_values.crowded`: 2 QB, 2 TE, 1 K, 1 DST, 6 RB,
   7 WR) unless nobody it has there plays this week, and it lets the extra one go again afterwards.
 - `cpu_ir` (before claims and free agency): a CPU brings back an IR player who lost his tag (into an open
@@ -45,8 +49,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
-from services import (lineup_gain, replay_claim_ai as claim_ai, replay_fans, replay_ir, replay_mood, replay_state as rs,
-                      replay_styles, replay_values as rv)
+from services import (lineup_gain, replay_claim_ai as claim_ai, replay_fans, replay_hold as hold, replay_ir, replay_mood,
+                      replay_state as rs, replay_styles, replay_values as rv)
 from services import replay_waivers
 from services.replay_cover import cpu_cover  # noqa: F401  (re-exported: replay_game and tests call it here)
 from services.replay_pool import SKILL
@@ -59,8 +63,9 @@ CLAIM_GAIN_PER_WEEK = 1.0         # claim when the gain is this many lineup poin
 MAX_CLAIMS = 2                    # per CPU per waiver run
 MAX_FREE_AGENT_MOVES = 2          # per CPU per week (covering a starting slot is always allowed)
 DROPPABLE_COUNT = 4               # a CPU only drops one of its lowest skill players by healthy value
-PROTECTED_RANK = 100              # never a player in the league's top 100 by healthy value (12 teams; scaled
-                                  # by league size, else nearly every rostered player of an 8-team league is safe)
+PROTECTED_RANK = hold.PROTECTED_RANK    # never a player in the league's top 100 by healthy value (12 teams; scaled
+                                  # by league size, else nearly every rostered player of an 8-team league is safe;
+                                  # a dynasty league protects far deeper, replay_hold.protected_count)
 EARLY_ROUNDS = 8                  # draft picks from these rounds (pick 96 of 12 teams: the depth PROTECTED_RANK
 EARLY_WEEKS = 4                   # covers) stay through the league's first 4 weeks: about three games before a
                                   # manager gives up on a mid-round pick (2026: a CPU cut its round-7 TE after one)
@@ -117,11 +122,7 @@ def protected_rank(settings: Settings) -> int:
     return PROTECTED_RANK * settings.teams // 12
 
 
-def _season_over(value: ReplayValue | None) -> bool:
-    """Does the news have him out for the season? Never a vague report ("no timetable yet"): one whose guess runs
-    past the season also carries no week (replay_news.report), but what the public reads is that nobody knows."""
-    return (value is not None and value.out and value.news is not None and value.news.back is None
-            and not value.news.vague)
+_season_over = hold.season_over
 
 
 def _coming_back(value: ReplayValue) -> bool:
@@ -134,13 +135,12 @@ def early_picks(state: State, settings: Settings, know: Knowledge) -> frozenset[
     if state.week >= settings.start_week + EARLY_WEEKS:
         return frozenset()
     return frozenset(pick.player_id for pick in state.picks
-                     if pick.round <= EARLY_ROUNDS and not _season_over(know.by_id.get(pick.player_id)))
+                     if pick.round <= EARLY_ROUNDS and not hold.lost(know, know.by_id.get(pick.player_id)))
 
 
 def _context(know: Knowledge, settings: Settings, state: State | None = None) -> _Context:
     horizon = rv.horizon(know, settings)
-    valued = sorted((v for v in know.values if v.healthy_value > 0), key=lambda v: (-v.healthy_value, v.player_id))
-    top = frozenset(v.player_id for v in valued[:protected_rank(settings)])
+    top = hold.protected(know, settings)
     needs = (MappingProxyType({tid: found[0] for tid, found in replay_styles.position_needs(state, settings, know).items()})
              if state is not None else MappingProxyType({}))
     return _Context(know, settings, horizon, rv.projector(know),
@@ -173,19 +173,22 @@ def _spare(roster: Sequence[ReplayValue], know: Knowledge, protected: frozenset[
     """Every skill player a CPU could bear to lose, least valuable first (by healthy value, so an injury
     alone never makes a good player droppable; nor one out a while who still has trade value). One the news has
     out for the season comes first, whatever he was worth healthy and whoever protects him: nobody holds a
-    roster spot for a player who is not coming back (a CPU kept Jalen Hurts on its bench all season)."""
+    roster spot for a player who is not coming back (a CPU kept Jalen Hurts on its bench all season). A dynasty
+    league (replay_hold) ranks by healthy dynasty chart and keeps an out player worth KEEP_OUT_CHART whenever he is
+    back: next season counts."""
     def safe(value: ReplayValue) -> bool:
         if value.position not in SKILL:
             return False                              # (replacement levels exist for skill positions only)
-        if _season_over(value):
+        if hold.lost(know, value):
             return True
         if value.player_id in protected:
             return False
-        return not (value.out and (value.last_projection > know.replacement[value.position]
-                                   or (value.healthy_chart >= KEEP_OUT_CHART and _coming_back(value))))
+        stash = value.healthy_chart >= KEEP_OUT_CHART and (know.dynasty or _coming_back(value))
+        return not (value.out and (value.last_projection > know.replacement[value.position] or stash))
 
     return sorted((v for v in roster if safe(v)),
-                  key=lambda v: (not _season_over(v), v.player_id in keep, v.healthy_value, v.ros_ppg, -v.player_id))
+                  key=lambda v: (not hold.lost(know, v), v.player_id in keep, hold.worth(know, v), v.healthy_value,
+                                 v.ros_ppg, -v.player_id))
 
 
 def droppable(roster: Sequence[ReplayValue], know: Knowledge, protected: frozenset[int],
@@ -270,7 +273,7 @@ def _best_add(roster: Sequence[ReplayValue], pool: Sequence[ReplayValue], ctx: _
             continue
         out = None
         if full:
-            legal = _legal_drops(roster, add, drops, ctx)
+            legal = [out for out in _legal_drops(roster, add, drops, ctx) if hold.holds_up(ctx.know, add, out)]
             if not legal:
                 continue
             gain, out = lineup_gain.best_add(owned, legal, add, ctx.horizon, ctx.projector, league)
@@ -364,7 +367,7 @@ def _cover(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: _Con
     ir_full = len(ctx.stash) >= ctx.settings.ir_slots
     gone = sorted((v for v in roster if ir_full and v.position in SKILL and v.player_id not in ctx.protected
                    and v not in spare and v.injury is not None and v.injury.tag in LONG_TAGS),
-                  key=lambda v: (v.healthy_value, v.ros_ppg, -v.player_id))
+                  key=lambda v: (hold.worth(ctx.know, v), v.ros_ppg, -v.player_id))
     # Not counting ctx.stash in either branch: this slot has nobody who plays, and an IR player there would
     # use up crowded's allowance for it (two QBs on bye and one on IR would leave the slot empty).
     bare = replace(ctx, stash=())
@@ -396,9 +399,9 @@ def _fill_spot(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: 
     holes = rv.lineup_holes(positions, ctx.settings)
     needs = [v for v in free if rv.lineup_holes([*positions, v.position], ctx.settings) < holes]
     if needs:                                         # one out for the season only when nobody else fills the hole
-        return _top([v for v in needs if not _season_over(v)] or needs).player_id, None
+        return _top([v for v in needs if not hold.lost(ctx.know, v)] or needs).player_id, None
     pool = [v for v in candidates(ctx.know, free)
-            if not _season_over(v) and not rv.crowded([*roster, *ctx.stash], [v], v.position, ctx.settings)]
+            if not hold.lost(ctx.know, v) and not rv.crowded([*roster, *ctx.stash], [v], v.position, ctx.settings)]
     best = _best_add(roster, pool, ctx, MIN_FILL_GAIN)
     add = best[1] if best else next(iter(pool), None)       # nobody helps the lineup: the most valuable
     return (add.player_id, None) if add else None
@@ -408,8 +411,8 @@ def _replace_lost(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ct
     """A player on the active roster whom the news has out for the season (its IR slot is someone else's) is cut
     for whoever fills his spot best, as an open spot would be filled."""
     for out in _spare(roster, ctx.know, ctx.protected, ctx.keep):
-        if not _season_over(out):
-            return None                               # they sort first: nobody further down is one
+        if not hold.lost(ctx.know, out):
+            return None                               # they sort first: nobody further down is one (dynasty: never)
         move = _fill_spot([v for v in roster if v is not out], free, ctx)
         if move is not None and _legal_drops(roster, ctx.know.by_id[move[0]], [out], ctx):
             return move[0], out.player_id
@@ -422,20 +425,24 @@ def _trim(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: _Cont
     open spot best, as long as that is no step down in value."""
     idle = len(rv.idle_slots(ctx.know, [v.player_id for v in roster], ctx.settings))
     held = Counter(v.position for v in (*roster, *ctx.stash))
-    for out in _close_by_chart(_spare(roster, ctx.know, ctx.protected, ctx.keep)):
+    for out in _close_by_chart(_spare(roster, ctx.know, ctx.protected, ctx.keep), ctx.know):
         left = [v for v in roster if v is not out]
         if (held[out.position] > rv.position_cap(out.position, ctx.settings)
                 and len(rv.idle_slots(ctx.know, [v.player_id for v in left], ctx.settings)) <= idle):
             move = _fill_spot(left, free, ctx)
-            if move is not None and ctx.know.by_id[move[0]].healthy_value >= out.healthy_value:
+            added = ctx.know.by_id[move[0]] if move is not None else None
+            if added is not None and added.healthy_value >= out.healthy_value and hold.holds_up(ctx.know, added, out):
                 return move[0], out.player_id
     return None
 
 
-def _close_by_chart(spare: Sequence[ReplayValue]) -> list[ReplayValue]:
+def _close_by_chart(spare: Sequence[ReplayValue], know: Knowledge) -> list[ReplayValue]:
     """`spare` (least valuable first) with each run of healthy values within TRIM_CLOSE of its lowest one
     reordered by trade value, lowest first: the model can't tell them apart (often all 0), the market can. The
-    players out for the season `_spare` puts in front stay there: they are not in value order."""
+    players out for the season `_spare` puts in front stay there: they are not in value order. A dynasty league's
+    `spare` is in chart order already."""
+    if know.dynasty:
+        return list(spare)
     lost = [v for v in spare if _season_over(v)]
     runs: list[list[ReplayValue]] = []
     for value in spare[len(lost):]:
@@ -463,14 +470,16 @@ def _upgrade(roster: Sequence[ReplayValue], free: Sequence[ReplayValue], ctx: _C
     swap = [v.chart for v in ctx.stash if replay_ir.eligible(ctx.know, v.player_id)]
     stashed = (min(swap) if swap else max((v.chart for v in ctx.stash), default=None)) if full else None
     for add in sorted((v for v in free if v.position in SKILL), key=lambda v: (-v.chart, v.player_id)):
-        if _season_over(add) or (add.out and (not replay_ir.eligible(ctx.know, add.player_id)
+        if hold.lost(ctx.know, add) or (add.out and (not replay_ir.eligible(ctx.know, add.player_id)
                                               or (stashed is not None and add.chart <= stashed))):
             continue                                  # out for the season, or he would sit on the bench (suspended: no IR)
         drops = [*spare[:DROPPABLE_COUNT], *(v for v in spare[DROPPABLE_COUNT:] if v.position == add.position)]
         legal = [out for out in _legal_drops(roster, add, drops, ctx)
-                 if add.chart >= max(UPGRADE_SHARE * out.chart, out.chart + UPGRADE_GAP)]
+                 if add.chart >= max(UPGRADE_SHARE * hold.ir_worth(ctx.know, out),
+                                     hold.ir_worth(ctx.know, out) + UPGRADE_GAP)]
         if legal:
-            return add.player_id, min(legal, key=lambda v: (v.chart, v.healthy_value, -v.player_id)).player_id
+            return add.player_id, min(legal, key=lambda v: (hold.ir_worth(ctx.know, v), v.healthy_value,
+                                                            -v.player_id)).player_id
         if add.chart < UPGRADE_GAP:
             return None                               # sorted: nobody further down can clear the gap
     return None
@@ -536,8 +545,8 @@ def _stash_added(state: State, settings: Settings, know: Knowledge, team_id: int
     if len(team.ir) < settings.ir_slots:
         return replay_ir.place(state, know, team_id, added, settings.ir_slots)
     held = min((pid for pid in team.ir if replay_ir.eligible(know, pid)),
-               key=lambda pid: (know.by_id[pid].chart, pid), default=None)        # the spot it would give up
-    if held is not None and know.by_id[added].chart > know.by_id[held].chart:
+               key=lambda pid: (hold.ir_worth(know, know.by_id[pid]), pid), default=None)   # the spot it gives up
+    if held is not None and hold.ir_worth(know, know.by_id[added]) > hold.ir_worth(know, know.by_id[held]):
         return replay_ir.activate(state, settings, know, team_id, held, swap=added)
     return state
 
@@ -551,7 +560,12 @@ def _stash_pick(group: Sequence[ReplayValue], ctx: _Context) -> ReplayValue | No
     but one the news expects back comes before one it has out for the season, whatever their values."""
     keep = [v for v in group if v.position in SKILL and replay_ir.eligible(ctx.know, v.player_id)
             and rv.can_field_lineup([o.position for o in group if o is not v], ctx.settings)]
-    return max(keep, key=lambda v: (not _season_over(v), v.chart, v.healthy_value, -v.player_id), default=None)
+    return max(keep, key=lambda v: _ir_order(ctx.know, v), default=None)
+
+
+def _ir_order(know: Knowledge, value: ReplayValue) -> tuple:
+    """`_stash_pick`'s order: one expected back first (one-season leagues only), then `replay_hold.ir_worth`."""
+    return not hold.lost(know, value), hold.ir_worth(know, value), value.healthy_value, -value.player_id
 
 
 def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
@@ -563,14 +577,14 @@ def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
     if not stashed:
         return state                                  # they lost their tags and could not come back: still blocked
     # the spot it would give up: `_stash_pick`'s order, read from the bottom
-    held = min(stashed, key=lambda v: (not _season_over(v), v.chart, v.healthy_value, -v.player_id))
+    held = min(stashed, key=lambda v: _ir_order(ctx.know, v))
     pick = _stash_pick([*(ctx.know.by_id[pid] for pid in team.roster), held], ctx)
     if pick is None or pick is held:
         return state
-    if not _season_over(held) or _season_over(pick):
+    if not hold.lost(ctx.know, held) or hold.lost(ctx.know, pick):
         lasting = pick.news is not None and (pick.news.vague or pick.news.back is None
                                              or pick.news.back > ctx.know.week + 1)
-        if not lasting or pick.chart < held.chart + IR_SWAP_GAP:
+        if not lasting or hold.ir_worth(ctx.know, pick) < hold.ir_worth(ctx.know, held) + IR_SWAP_GAP:
             return state
     return replay_ir.activate(state, ctx.settings, ctx.know, team.id, held.player_id, swap=pick.player_id)
 

@@ -1019,7 +1019,10 @@ that week's games on; only scoring a week reads its real points.
   "Hard" halves the noise. The draft board (`GET .../draft?sort=rank|adp|projection&direction=`) defaults
   to **Rank** = `pre_rank` (below), with **Rd** = ceil(rank / teams); players without the number sorted on
   come last either way.
-- **CPU rosters:** at most 2 QB, 2 TE, 1 K, 1 DST, 6 RB and 7 WR. A CPU takes one extra only while nobody
+- **CPU rosters:** at most 2 QB, 2 TE, 1 K, 1 DST, 6 RB and 7 WR on the default lineup and a bench of up to 7
+  (`replay_values.position_cap`: its starting slots plus backups of QB 1, RB 3, WR 4, TE 1, scaled by bench / 6 on a
+  deeper bench, so a dynasty bench of 15 holds 3 QB, 10 RB, 13 WR and 3 TE; the draft, waivers, free agency and
+  trades share these caps, and they always add up to at least the roster). A CPU takes one extra only while nobody
   it has at that starting slot plays that week, and trims it afterwards. A CPU never drops a top-100
   player (100 in a 12-team league, scaled to the league size: 66 with 8 teams, 116 with 14), nor in the
   league's first 4 weeks one of the league's picks from rounds 1-8 (`replay_waiver_ai.EARLY_ROUNDS` /
@@ -1036,6 +1039,18 @@ that week's games on; only scoring a week reads its real points.
   projected `replay_waiver_ai.STREAM_EDGE` (4) points better; one on a bye or without a projection is
   always replaced. About 40% of CPU managers (`STREAMER_SHARE`, picked once per game from its seed) are
   streamers who chase the matchup: they swap for `STREAMER_EDGE` (1.5) points.
+  In a **dynasty** league (`services/replay_hold.py`) a CPU holds what a player is worth to hold, his healthy
+  dynasty chart (age and rookie draft capital in, an injury only by this season's share, below), not this season's
+  points: it ranks its drops by it, protects the league's top players by it as deep as its rosters (every skill
+  spot but `CHURN_SPOTS` 5 a team: 204 in a 12-team league on a bench of 15, never fewer than the redraft 100),
+  keeps an out player worth 50 or more whether he is back this season or next ("out for the season" is no reason
+  to drop), gives its IR slot to the out player worth most, and drops a player for a waiver claim, a free agent or
+  a trim only when the newcomer is worth as much to hold; only a team that cannot field a lineup may cut a cheaper
+  player for one who plays. Kickers and defenses stream as before. A 2018 superflex dynasty league (12 teams,
+  bench 15, 3 seeds, the user making no moves) went from 5-10 drops a season of players such as Jimmy
+  Garoppolo, Aaron Jones, O.J. Howard and Lamar Jackson to none above a healthy chart of 25 (backup QBs only),
+  with more moves (146-155 adds and 16-17 claims a season instead of 82-94 and 2-4) and full rosters (25 of 25,
+  was 21-24). Keeper leagues keep the one-season rules: everyone not kept goes back at the end of the season.
 - **Values:** `ros_ppg` is the weighted mean (4, 3, 2, 1) of a player's last four pre-game projections,
   with a preseason rate (the ADP order mapped onto the week-1 projection curve) filling the slots that
   do not exist yet. Waivers still use points over replacement (`trade_value`). Trades and the Value
@@ -1121,6 +1136,17 @@ that week's games on; only scoring a week reads its real points.
   nested freeze; the same values as a full build of that week, tested): a league's first trade evaluation after a
   restart (league 9 at week 11, through the API) 1.07 -> 0.95 s, the week's values 0.65 -> 0.52 s; later calls
   0.07 s.
+  In a **dynasty** league an absence costs only the share of his value this season carries
+  (`replay_dynasty_value.injured`): chart = H x (1 - S x (1 - the one-season chart / H)), H his value before the
+  injury (the frozen one, before the return factor), S = `SEASON_SHARE` (0.30) / his age multiple x the share of
+  his team's games still to play, so a 22-year-old receiver (x2.1) risks 14% of his value on a whole season, a
+  27-year-old back (x0.81) 37%, and a week-16 injury almost nothing. 0.30 is hand-set within a real-market check:
+  on the dynasty startup lists 2019-25, the 7 players who opened a season on IR or PUP and missed 6+ weeks kept
+  0.56 of their value against healthy players of their position and age (log standard error 0.36), the 5 who
+  missed it all 0.70. Jimmy Garoppolo (26, ACL in week 3 of 2018) is worth 402 of 474 in week 4 (one-season rules:
+  63); O.J. Howard (24) in week 12 150 of 158 (2). A CPU still pays the user little for an injured player (his
+  lineup loss counts) and buying one hurt and selling him healthy gains only the discount he carried
+  (`tests/test_replay_injury_chains.py`). Redraft and keeper leagues are unchanged.
 - **Fill-in quarterbacks' charts** (`services/replay_fillin.py`): a QB starting while his team's regular starter
   carries a hard tag (or the backup expected to start), one whose regular has just come back, or one who took the
   job, is priced at (share of his team's games left he is expected to start) x the value of his rank without the
@@ -1544,8 +1570,8 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
   season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by rookie ADP
   with its usual draft noise and position taste, and no roster-building rules. Rosters may run over the limit
-  during it; afterwards every CPU **cuts down** at once (lowest chart value first, never a player it needs to
-  field a lineup), and if you are over the limit the league waits in a **cut** step (Drop on your roster) until
+  during it; afterwards every CPU **cuts down** at once (lowest healthy dynasty chart first, so a star on
+  preseason PUP is held, never a player it needs to field a lineup), and if you are over the limit the league waits in a **cut** step (Drop on your roster) until
   you are within it, then week 1 starts.
 - **Keeper**: each team keeps 1-6 players (a setting, default 3); everyone else goes back into the pool (no
   waivers) and a full snake draft follows, without each team's keeper rounds, worst team first by last season's

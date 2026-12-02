@@ -143,9 +143,10 @@ def draft_slots(state: State, settings: Settings, seed: int) -> tuple[tuple[int,
 # ---------------- after the draft ----------------
 
 def _cut_order(team: rs.Team, settings: Settings, know: Knowledge) -> list[int]:
-    """Who a CPU over the limit cuts, first to last: the lowest chart value first (then the lowest id), never one
-    whose loss leaves it unable to field a lineup."""
-    roster = sorted(team.roster, key=lambda pid: (know.by_id[pid].chart, pid))
+    """Who a CPU over the limit cuts, first to last: the lowest healthy chart first (a dynasty value: a star on
+    preseason PUP is worth holding; then the chart, then the lowest id), never one whose loss leaves it unable to
+    field a lineup."""
+    roster = sorted(team.roster, key=lambda pid: (know.by_id[pid].healthy_chart, know.by_id[pid].chart, pid))
     cuts, kept = [], list(team.roster)
     for pid in roster:
         if len(kept) <= settings.roster_size:
