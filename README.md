@@ -919,6 +919,9 @@ that week's games on; only scoring a week reads its real points.
   regular season: one missing week would zero it). It also reports `injury_weeks` (weeks with tags
   stored), which `ready` does not require, and `last_week` (17 or 18: a week-18 final needs 18). A re-run of Prepare fetches the MyFantasyLeague ADP
   tail again while a season has none.
+  **Positions by season:** a player plays the position of his first FantasyPros page that season
+  (`replay_expert_ranks`, 2020 on), not today's (N'Keal Harry is a 2020 WR, a TE now); without a page that
+  season, and in every season before 2020, he keeps the `players` table's (today's) position.
   **ADP per draft format:** `replay_adp` holds one list per `format`: `ppr`, `half`, `std` and `2qb`
   (Fantasy Football Calculator's 12-team PPR, half-PPR, non-PPR and 2-QB mock drafts, every season
   2018-2025; a player one list leaves out but another FFC list of the season has takes his ADP and spread
