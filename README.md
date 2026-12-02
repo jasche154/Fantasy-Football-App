@@ -1001,7 +1001,9 @@ that week's games on; only scoring a week reads its real points.
   Pitts; now 981, 964, 967 and 752, Pitts ninth as on the real list) and 3.25 a season on average. Against the real
   dynasty lists, leave-season-out: Spearman on the top 12 0.49 -> 0.63, top 24 0.68 -> 0.73, top 50 0.76 -> 0.78, and
   a lower RMSE of the log value at every tier. On top, a rookie or
-  second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list,
+  second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list
+  (a rookie QB in a league that starts two QBs: the place its own rookie draft gives him, so 2020's Burrow, Tua and
+  Herbert open week 1 at 228 / 155 / 114, not 103 / 71 / 50),
   fading to nothing over his first 34 NFL games (two seasons: the one hand-set number, the user's "first two
   seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a
   dynasty list (the live and simulated seasons). `python -m services.replay_chart_eval --dynasty` scores the
@@ -1017,12 +1019,12 @@ that week's games on; only scoring a week reads its real points.
   anchor^(1 - w) x exp(mean)^w: the anchor is the value of his pick on that August's dynasty startup list (else
   his preseason dynasty value; nothing for a player with no preseason price, who keeps the live value), the mean
   is a running mean of the log live value (each week moves it 0.4 of the way; an injured player's waits for his
-  return) and w grows from about half before any game to about two thirds by the end (start -> full: QB 0.53 ->
-  0.62, RB 0.67 -> 0.66, WR 0.60 -> 0.66, TE 0.53 -> 0.59). All of it is fitted by `python -m
+  return) and w grows from about half before any game to about two thirds by the end (start -> full: QB 0.54 ->
+  0.61, RB 0.68 -> 0.65, WR 0.62 -> 0.67, TE 0.51 -> 0.59). All of it is fitted by `python -m
   services.replay_dynasty_anchor --fit` (`replay_dynasty_anchor.json`, about 15 minutes) on the market's own
   verdict: next August's dynasty list, 2018-2024, 756 player-seasons, aged a year through the age curve.
-  Leave-season-out RMSE of the log value at the season's end 0.761, against 0.986 for the live value alone and
-  1.005 for the anchor alone (QB 0.713 / 0.949, RB 0.787 / 0.988, WR 0.762 / 0.981, TE 0.747 / 1.046). In
+  Leave-season-out RMSE of the log value at the season's end 0.765, against 0.967 for the live value alone and
+  1.005 for the anchor alone (QB 0.733 / 0.979, RB 0.789 / 0.973, WR 0.760 / 0.954, TE 0.751 / 0.980). In
   superflex the listed QBs are re-slotted as the one-season superflex chart re-slots QBs, in the dynasty list's QB
   order (Spearman with three seasons of superflex points over replacement 2018-2023: all 0.636, QB 0.559; the
   2-QB list's own QB order 0.628 / 0.573). Under 12 teams the list value is tapered like the player's preseason
@@ -1146,7 +1148,9 @@ that week's games on; only scoring a week reads its real points.
   --fit`, least squares on the next weeks' points a game, weights kept at 0 or more). Leave-season-out, the old 0.5
   on points predicted the next weeks worse than no form at all (RMSE 3.611 against 3.573); the split 3.571. A
   manager's feelings still read the box score: moods, shops and the panicky and gambler personas take `form_chart`,
-  the old points-based form, while the chart's own form is `model_form` (fill-in QBs subtract that one). Two
+  the old points-based form, while the chart's own form is `model_form` (fill-in QBs subtract that one). A game
+  without a touch is zero workload; a league with custom key settings keeps the old form (its points are on its
+  own rules, the rates on the stock scorings'). Two
   extras keep the model rank from trailing the news (`services/replay_role.py`): from week 2 his newest
   projection counts a quarter of its gap to `ros_ppg` (a back the site re-rates after he wins the job moves now;
   half until December 2026: the same accuracy, but next week's matchup and the sites' reaction to one box score
@@ -1240,7 +1244,9 @@ that week's games on; only scoring a week reads its real points.
 - **Fill-in quarterbacks' charts** (`services/replay_fillin.py`): a QB starting while his team's regular starter
   carries a hard tag (or the backup expected to start), one whose regular has just come back, or one who took the
   job, is priced at (share of his team's games left he is expected to start) x the value of his rank without the
-  form bonus + (the rest) x a backup's value (the QB ranked just past one per team), never above his own chart.
+  form bonus + (the rest) x a backup's value (the QB ranked just past one per team), never above his own chart; in
+  a dynasty league only this season's share of that discount counts, as for an injury (a rookie filling in keeps
+  his draft capital: Herbert, week 4 of 2020, 104, was 77).
   The regular starter is the team's first passing-yards leader, and he changes only when a healthy regular does not
   play (one definition, shared with the simulator's realism measure, `sim_qb_fillins`). The shares are fitted on
   every real fill-in situation of 2019-2025 by starts so far and what the regular's news says (the same noisy

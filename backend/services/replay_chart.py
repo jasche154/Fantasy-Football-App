@@ -85,6 +85,7 @@ BYE_BUMP = 1.03                # once his bye is behind him
 DAYS_PER_WEEK = 7
 HYPE_ESTABLISHED = 24          # a role shock's "he won the backfield" never for a player already this high at his
                                # position (James Cook, Derrick Henry), nor for one who is out
+TIE_DIGITS = 9                 # fractional_ranks: scores equal to this many decimals tie, on every platform
 STAND_IN_EXPERTS = True        # a season with no expert ranks at all: ros_ppg ranks stand in at EXPERT_WEIGHT
 
 
@@ -191,7 +192,9 @@ def star(pre_rank: int | None) -> float:
 def fractional_ranks(scores: Mapping[int, float]) -> dict[int, float]:
     """{id: 1-based rank}. A lone score between two others sits between their ranks by where it falls between
     their scores (evenly spaced scores get 1, 2, 3, ...); the top, the bottom and every tied score take the
-    first rank their score holds, however many share it."""
+    first rank their score holds, however many share it. Scores are compared at TIE_DIGITS decimals, so whether two
+    tie does not hang on a float's last digit (Python 3.12+ sums floats with compensation: a tie broke differently)."""
+    scores = {pid: round(score, TIE_DIGITS) for pid, score in scores.items()}
     ascending = sorted(scores.values())
     count = len(ascending)
     ranks: dict[int, float] = {}
@@ -363,7 +366,9 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
     parts: dict[int, tuple[float, float, tuple[int, int, str]]] = {}
     source = "model"
     no_experts = not data.expert_ranks and STAND_IN_EXPERTS     # 2018-19: no expert ranks were ever loaded
-    floors, pre_floors = replay_dynasty_value.floors(data), replay_dynasty_value.floors(data, preseason=True)
+    two_qb = regular is not None                # base_charts gets the 1-QB season only in a league that starts two QBs
+    floors = replay_dynasty_value.floors(data, superflex=two_qb)
+    pre_floors = replay_dynasty_value.floors(data, preseason=True, superflex=two_qb)
     for position, group in by_position.items():
         ranks = [listed[r["player_id"]] for r in group if r["player_id"] in listed]
         w = age_weight if ranks else 0.0
@@ -465,7 +470,9 @@ def _filling(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, di
     established starter's starts x his chart + the rest x a backup's. `share` reads the regular starter's news,
     so it is the same report his injured chart is priced on. Who fills in, and his `prior` group, are read on
     `regular` (the 1-QB season, unmoved by the superflex view or the league-size taper: what the fit read); only
-    the backup's value comes off `data`'s curve."""
+    the backup's value comes off `data`'s curve. A dynasty season takes only this season's share of that discount
+    (`_dynasty`, as an injury does): a rookie filling in for a hurt starter keeps his draft capital and later years
+    (Justin Herbert, week 4 of 2020 in superflex: 77, below his rookie floor of 104; now 104)."""
     found = replay_fillin.fill_ins(regular or data, week)
     if not found:
         return {}
@@ -482,10 +489,12 @@ def _filling(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, di
             continue
         if replay_fillin.graduated(fill, news):         # the team's QB on a slower climb: his form counts
             chart = played * now["chart"] + (1 - played) * min(backup, now["chart"])
+            chart = _dynasty(data, rows[pid], now["chart"], chart, end_week)
             out[pid] = {**now, "chart": round(chart, 1), "fill_in": round(played, 3)}
             continue
         rank_value = now["healthy_chart"] - now.get("model_form", 0.0)
         chart = min(now["chart"], played * rank_value + (1 - played) * min(backup, rank_value))
+        chart = _dynasty(data, rows[pid], now["chart"], chart, end_week)       # dynasty: this season's share only
         out[pid] = {**now, "chart": round(chart, 1), "healthy_chart": round(chart, 1), "form_chart": 0.0, "model_form": 0.0,
                     "fill_in": round(played, 3)}
     return out

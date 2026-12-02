@@ -68,3 +68,24 @@ def test_managers_feelings_still_read_the_box_score_while_the_chart_reads_the_wo
     moved = [v for v in know.values if v.position in ("RB", "WR", "TE") and v.form_chart != v.model_form]
     assert len(moved) > 20
     assert sum(abs(v.model_form) for v in moved) < sum(abs(v.form_chart) for v in moved)
+
+
+def test_a_game_without_a_touch_is_zero_workload_not_a_missing_line():
+    data = replace(fakes.fake_season(), box=MappingProxyType({(1, 1): BoxLine(), (1, 2): BoxLine(rec_td=1, rec_yds=60)}))
+    assert form.expected(data, 1, 1, "WR") == 0.0 and form.expected(data, 1, 2, "WR") == 0.0
+    pid = fakes.player_id("WR", 5)
+    weeks = [w for w in range(1, 6) if (pid, w) in data.actual]
+    zeroed = replace(fakes.fake_season(), box=MappingProxyType({**fakes.fake_season().box, (pid, weeks[0]): BoxLine()}))
+    assert _volume(zeroed, pid, "WR", weeks)[0] == 0.0                   # still the workload form, not the old one
+    old_blob = replace(data, box=MappingProxyType({(1, 3): BoxLine(pass_yds=250, pass_td=2, carries=3)}))
+    assert form.expected(old_blob, 1, 3, "QB") is None                    # attempts never recorded
+
+
+def test_a_league_with_custom_key_settings_reads_the_old_single_scale_form():
+    from services.replay_scoring import ScoringRules
+    data = fakes.fake_season()
+    pid = fakes.player_id("WR", 5)
+    weeks = [w for w in range(1, 6) if (pid, w) in data.actual]
+    custom = replace(data, rules=ScoringRules(reception=1.0, pass_td=6.0))
+    assert form.expected(custom, pid, weeks[0], "WR") is None and _volume(custom, pid, "WR", weeks) == ()
+    assert len(_volume(data, pid, "WR", weeks)) == len(weeks)

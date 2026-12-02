@@ -81,6 +81,16 @@ describe('lineup helpers', () => {
     expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual(['Christian McCaffrey (RB) is out.']);
   });
 
+  it('lets one bench player cover one idle starter, not two', () => {
+    const rows = team().results.map((row) => (row.player.id === MCCAFFREY.id ? rosterRow(MCCAFFREY, 'RB', { out: true })
+      : row.player.id === ETIENNE.id ? rosterRow(ETIENNE, 'RB', { bye: true, opponent: 'BYE' })
+        : row.player.id === COOK.id ? rosterRow(COOK, 'BN', { opponent: 'NE' }) : row));       // the only playable bench back
+    expect(lineupWarnings(lineupSpots(rows, STARTERS))).toEqual([
+      'Christian McCaffrey (RB) is out.',
+      'Travis Etienne (RB) is on bye. Nobody on the bench can play RB: the slot scores nothing.',
+    ]);
+  });
+
   it('words a tagged starter by his tag, in slot order, and ignores a tagged bench player', () => {
     const swap: Record<number, ReplayRosterRow> = {
       [MAHOMES.id]: rosterRow(tagged(MAHOMES, 'O', 'DNP', 'Ankle'), 'QB', { out: true }),

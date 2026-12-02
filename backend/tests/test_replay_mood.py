@@ -274,9 +274,12 @@ def test_no_shop_for_a_trade_locked_player_or_one_on_ir():
     on_ir = rs.with_team(state, replace(cpu, roster=tuple(p for p in cpu.roster if p != star.player_id),
                                         ir=(*cpu.ir, star.player_id)))
 
-    assert any(shops for _, _, shops in open_shops(state, know))
-    assert not any(shops for _, _, shops in open_shops(locked, know))
-    assert not any(shops for _, _, shops in open_shops(on_ir, know))
+    def shopped(league) -> bool:                    # him: another slumping player of the league may be shopped
+        return any(shop.player_id == star.player_id for _, _, shops in open_shops(league, know) for shop in shops)
+
+    assert shopped(state)
+    assert not shopped(locked)
+    assert not shopped(on_ir)
 
 
 def test_a_shop_leaves_the_state_when_his_player_leaves_the_active_roster():
@@ -502,5 +505,7 @@ def test_nobody_is_worried_about_a_player_he_got_this_week():
     know = with_values(know, star)
     traded = replace(state, traded={star.player_id: state.week})
 
-    assert "Worried about" in (rm.mood_line(know, team, "panicky") or "")
-    assert "Worried about" not in (rm.mood_line(know, team, "panicky", rm.acquired(traded)) or "")
+    def worried(fresh=()) -> set[int]:             # others on his roster may be worried too: about him?
+        return {f.player_id for f in rm.feelings(know, team, "panicky", fresh) if f.kind == "worried"}
+
+    assert star.player_id in worried() and star.player_id not in worried(rm.acquired(traded))

@@ -189,11 +189,15 @@ def _base(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
 def previous(data: SeasonData, league: LeagueSettings, week: int, end_week: int, drafted: int) -> Mapping[int, float]:
     """A dynasty league's running means of log live through the week before `week` (replay_dynasty_anchor: that
     week's `_base`, built on data.as_of(week - 1)); empty before week 2 and for any other league. `data` is as of
-    `week`."""
+    `week`. The chain is filled forward (each week's build then finds the week before it cached), so a cold build
+    at week 17 is 17 builds one deep, not a recursion 17 deep; a dynasty league at week 17 holds 17 `_base` entries
+    of the 128."""
     if not data.dynasty or week <= 1 or replay_dynasty_anchor.smoothing() >= 1:      # no running mean to read
         return {}
-    before = week - 1
-    return _base(data.as_of(before), league, before, end_week, min(drafted, before)).means
+    found = None
+    for before in range(1, week):
+        found = _base(data.as_of(before), league, before, end_week, min(drafted, before))
+    return found.means
 
 
 @lru_cache(maxsize=32)

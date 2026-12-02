@@ -23,12 +23,13 @@ moves as fast as this week's position rank: Kyle Pitts 548 -> 303 -> 862 -> 190 
   (replay_dynasty_anchor_fit, fitted on next August's dynasty list, the market's own verdict on a season).
 
 Fitted 2018-2024 against the next year's list (756 player-seasons on both lists, ppr; aged a year through the age
-curve): smoothing 0.4, power 0.25, start -> full QB 0.53 -> 0.62, RB 0.67 -> 0.66, WR 0.60 -> 0.66, TE 0.53 ->
-0.59. The week-1 model (preseason ranks and projections, made after the August list) already earns half the
-weight: the list and the model err differently, and later weeks add little on top. Leave-one-season-out RMSE of
-the log value (40 picks per unit), at the season's end: 0.761 against 0.986 for today's live chart and 1.005 for
-the anchor alone (QB 0.713 / 0.949 / 0.948, RB 0.787 / 0.988 / 1.029, WR 0.762 / 0.981 / 1.007, TE 0.747 / 1.046 /
-1.003); mid-season 0.823 / 0.910 / 1.005; over every week 0.826 / 0.928 / 1.002.
+curve; refitted December 2026 on the workload form; the list stand-ins reach neither fit nor anchor): smoothing
+0.4, power 0.25, start -> full QB 0.54 -> 0.61, RB 0.68 -> 0.65, WR 0.62 -> 0.67, TE 0.51 -> 0.59. The week-1 model
+(preseason ranks and projections, made after the August list) already earns half the weight: the list and the
+model err differently, and later weeks add little on top. Leave-one-season-out RMSE of the log value (40 picks per
+unit), at the season's end: 0.765 against 0.967 for today's live chart and 1.005 for the anchor alone (QB 0.733 /
+0.979 / 0.948, RB 0.789 / 0.973 / 1.029, WR 0.760 / 0.954 / 1.007, TE 0.751 / 0.980 / 1.003); mid-season 0.834 /
+0.918 / 1.005; over every week 0.833 / 0.924 / 1.002 (first fit: 0.761 / 0.986 at the end).
 
 Applied in replay_chart.base_charts before the injury freeze, so a hurt player's frozen value (and the dynasty
 injury rule's healthy value, replay_dynasty_value.injured) is the anchored one; one hurt before any game is frozen

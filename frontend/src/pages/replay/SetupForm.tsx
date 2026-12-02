@@ -299,7 +299,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
               <TaxiField mode={leagueType.mode} value={taxi} onChange={setTaxi} />
-              <LeagueFormatFields key={`format-${presetVersion}`} presets={isDynasty ? [dynastyFormatPreset(dynastyLineup(starters, rules))] : undefined}
+              <LeagueFormatFields key={`format-${presetVersion}-${isDynasty}`} presets={isDynasty ? [dynastyFormatPreset(dynastyLineup(starters, rules))] : undefined}
                 starters={starters} bench={chosenBench} onChange={setStarters}
                 onBench={(next) => setBench(next === defaultBench ? null : next)}
                 maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} defaultBench={defaultBench} />

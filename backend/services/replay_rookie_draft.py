@@ -123,4 +123,5 @@ def cpu_pick(state: State, settings: Settings, known: SeasonData, seed: int, tea
 
 
 replay_pool.EVICT_HOOKS.append(_list_adps.cache_clear)
+superflex_places = _superflex_places         # read by replay_dynasty_value.floors (the same places)
 replay_pool.EVICT_HOOKS.append(_superflex_places.cache_clear)
