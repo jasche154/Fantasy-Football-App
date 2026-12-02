@@ -83,7 +83,7 @@ describe('SetupForm league type', () => {
     expect(screen.getByText(/9 starters \+ 6 bench = 15 roster spots/)).toBeInTheDocument();
     await user.click(leagueType('Dynasty'));
     expect(screen.getByText(/9 starters \+ 15 bench = 24 roster spots/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Standard' })).toHaveAttribute('aria-pressed', 'true');   // not Custom
+    expect(screen.getByRole('button', { name: 'Dynasty lineup' })).toHaveAttribute('aria-pressed', 'true');   // not Custom
     await user.click(leagueType('Keeper'));
     expect(screen.getByText(/9 starters \+ 6 bench/)).toBeInTheDocument();
     await user.click(leagueType('Dynasty'));
@@ -101,7 +101,8 @@ describe('SetupForm league type', () => {
     expect(benchCount()).toBe('10');
     await user.click(leagueType('Dynasty'));
     expect(benchCount()).toBe('14');
-    await user.click(screen.getByRole('button', { name: 'Superflex' }));
+    await user.click(screen.getByRole('radio', { name: /^Superflex(?! \+ TE)/ }));
+    await user.click(screen.getByRole('button', { name: 'Dynasty lineup' }));
     expect(screen.getByText(/10 starters \+ 15 bench = 25 roster spots/)).toBeInTheDocument();
     expect(await submit()).toMatchObject({ bench: 15 });
   });
@@ -140,10 +141,37 @@ describe('SetupForm league type', () => {
     expect(screen.getByRole('radio', { name: /^1-QB/ })).toBeChecked();
     await user.click(screen.getByRole('radio', { name: /^Superflex \+ TE premium/ }));
     expect(screen.getByRole('radio', { name: /^Superflex \+ TE premium/ })).toBeChecked();
-    expect(screen.getByRole('button', { name: 'Superflex' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Dynasty lineup' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/chosen above \(Superflex \+ TE premium\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Superflex' })).not.toBeInTheDocument();     // one superflex control
     expect(screen.getByLabelText('TE premium')).toHaveValue('0.5');
     const body = await submit();
     expect(body.starters).toEqual({ QB: 1, RB: 2, WR: 2, TE: 1, FLEX: 1, SUPERFLEX: 1, K: 1, DST: 1 });
     expect(body.scoring_rules).toEqual({ reception: 0.5, te_premium: 0.5, pass_td: 4, turnover: -2 });
+  });
+
+  it('starts a dynasty league with 4 taxi spots, sent without a change, and keeps None when the user picks it', async () => {
+    const { user, submit } = renderForm();
+    await screen.findByLabelText('Season');
+    await user.click(leagueType('Dynasty'));
+    expect(screen.getByLabelText('Taxi squad')).toHaveValue('4');
+    await user.selectOptions(screen.getByLabelText('Taxi squad'), '0');
+    await user.click(leagueType('Redraft'));
+    await user.click(leagueType('Dynasty'));
+    expect(screen.getByLabelText('Taxi squad')).toHaveValue('0');
+    expect(await submit()).not.toHaveProperty('taxi');
+  });
+
+  it('sends the dynasty taxi default', async () => {
+    const { user, submit } = renderForm();
+    await screen.findByLabelText('Season');
+    await user.click(leagueType('Dynasty'));
+    expect(await submit()).toMatchObject({ mode: 'dynasty', taxi: 4 });
+  });
+
+  it('says which order Wednesday waivers settle in', async () => {
+    renderForm();
+    await screen.findByLabelText('Season');
+    expect(screen.getByText(/the reverse of the draft order at first, and a team that wins a claim moves to the back/)).toBeInTheDocument();
   });
 });

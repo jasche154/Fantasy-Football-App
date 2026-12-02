@@ -213,7 +213,11 @@ def fetch_mfl(http: HistoryClient, season: int) -> list[AdpEntry]:
 # Other sites' names -> the nflverse name stored in players.full_name (both normalized).
 ALIASES = {"hollywood brown": "marquise brown", "joshua palmer": "josh palmer", "gabriel davis": "gabe davis",
            "kenneth gainwell": "kenny gainwell", "chigoziem okonkwo": "chig okonkwo",
-           "michael badgley": "mike badgley"}
+           "michael badgley": "mike badgley", "dwayne eskridge": "dee eskridge"}
+# Bumped whenever a change to the matching (ALIASES, SeasonMatcher) names players it used to miss: a stored dynasty list
+# matched by an older version is fetched once more (replay_dynasty_data.load_dynasty_adp, replay_data.MATCHER_KEY).
+# 2: Dee Eskridge (FFC "D'Wayne Eskridge"), the only FFC name 2018-2025 that was in the players table and unmatched.
+MATCHER_VERSION = 2
 FANTASY_POSITIONS = ("QB", "RB", "WR", "TE", "K", "DST")
 # Two-way players nflverse files under their defensive position: gsis id -> the position fantasy sites draft
 # and project them at. Everyone else stored under another position (real defenders) stays unmatched.

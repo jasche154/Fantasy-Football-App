@@ -167,11 +167,13 @@ def _board(known: SeasonData) -> tuple[PoolPlayer, ...]:
 replay_pool.EVICT_HOOKS.append(_board.cache_clear)
 
 
-def available(state: State, data: SeasonData) -> list[PoolPlayer]:
+def available(state: State, data: SeasonData, settings: Settings | None = None) -> list[PoolPlayer]:
     """Undrafted players, best ADP first; those without an ADP last, by projection (as known at the draft). In a
-    rookie draft the rookies left, by rookie ADP (replay_rookie_draft.rookie_pool)."""
+    rookie draft the rookies left, by rookie ADP (replay_rookie_draft.rookie_pool; `settings` says whether the league
+    starts two QBs, as its CPUs draft)."""
     if state.draft_kind == "rookie":
-        return replay_rookie_draft.rookie_pool(state, data.as_of(state.week))
+        superflex = settings is not None and replay_slots.two_qb(settings.starters)
+        return replay_rookie_draft.rookie_pool(state, data.as_of(state.week), superflex)
     taken = rs.rostered(state)
     return [player for player in _board(data.as_of(state.week)) if player.player_id not in taken]
 

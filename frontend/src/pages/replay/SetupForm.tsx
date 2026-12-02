@@ -11,8 +11,11 @@ import { Skeleton } from '../../components/StatusViews';
 import { useAction } from '../../hooks/useAction';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { DEFAULT_BENCH, LeagueFormatFields, presetRules, sameStarters, ScoringFields, STANDARD_STARTERS, startersBody } from './LeagueRulesFields';
-import { TaxiField, taxiBody } from './TaxiField';
-import { BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_DEFAULT_BENCH, DYNASTY_LINEUPS, dynastyLineup, LeagueTypeFields, leagueTypeBody, type DynastyLineup } from './LeagueTypeFields';
+import { DYNASTY_DEFAULT_TAXI, TaxiField, taxiBody } from './TaxiField';
+import {
+  BENCH_MAX, DEFAULT_LEAGUE_TYPE, DYNASTY_BENCH_MAX, DYNASTY_DEFAULT_BENCH, DYNASTY_LINEUPS, dynastyFormatPreset, dynastyLineup, LeagueTypeFields,
+  leagueTypeBody, type DynastyLineup,
+} from './LeagueTypeFields';
 import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoice } from './SeasonChoice';
 import { adpSource, STEP_LABELS } from './shared';
 
@@ -29,7 +32,7 @@ const MAX_PLAYOFF_TEAMS = 8;
 const MAX_NAME_LENGTH = 60;
 
 const WAIVER_MODES: readonly { value: ReplayWaiverMode; title: string; text: string }[] = [
-  { value: 'wednesday', title: 'Wednesday waivers', text: 'After each week, unrostered players sit on waivers until Wednesday, when claims settle in priority order.' },
+  { value: 'wednesday', title: 'Wednesday waivers', text: 'After each week, unrostered players sit on waivers until Wednesday, when claims settle in priority order: the reverse of the draft order at first, and a team that wins a claim moves to the back.' },
   { value: 'faab', title: 'FAAB bidding', text: 'Every team gets $100 for the season. Bids are blind; the highest bid wins (ties: waiver priority). Claims settle on Wednesday.' },
   { value: 'none', title: 'Free agency only', text: 'No weekly waiver run: unrostered players are free agents you can add right away (a dropped player frees up the next week).' },
 ];
@@ -151,7 +154,7 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [bench, setBench] = useState<number | null>(null);   // null: untouched, the league type's default
   const [rules, setRules] = useState<ReplayScoringRules>(presetRules('half'));
   const [leagueType, setLeagueType] = useState(DEFAULT_LEAGUE_TYPE);
-  const [taxi, setTaxi] = useState(0);
+  const [taxi, setTaxi] = useState(DYNASTY_DEFAULT_TAXI);   // read for a dynasty league only (taxiBody)
   // Bumped when a dynasty lineup preset sets the lineup and scoring: the format and scoring fields start over from them.
   const [presetVersion, setPresetVersion] = useState(0);
   const isDynasty = leagueType.mode === 'dynasty';
@@ -296,7 +299,8 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
               <TaxiField mode={leagueType.mode} value={taxi} onChange={setTaxi} />
-              <LeagueFormatFields key={`format-${presetVersion}`} starters={starters} bench={chosenBench} onChange={setStarters}
+              <LeagueFormatFields key={`format-${presetVersion}`} presets={isDynasty ? [dynastyFormatPreset(dynastyLineup(starters, rules))] : undefined}
+                starters={starters} bench={chosenBench} onChange={setStarters}
                 onBench={(next) => setBench(next === defaultBench ? null : next)}
                 maxBench={isDynasty ? DYNASTY_BENCH_MAX : BENCH_MAX} defaultBench={defaultBench} />
               <ScoringFields key={`scoring-${presetVersion}`} scoring={scoring} rules={rules} onScoring={setScoring} onRules={setRules} />

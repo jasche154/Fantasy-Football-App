@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from database.models import Base, PlayerStatsWeekly, ReplayAdp
-from services import replay_birth_dates, replay_blob, replay_pool, replay_readiness, sim_draft_picks, sim_setup
+from services import (replay_birth_dates, replay_blob, replay_pool, replay_readiness, replay_rookie_order, sim_draft_picks,
+                      sim_setup)
 from services.replay_dynasty_lists import ROOKIE_AGE
 from services.sim_next_year import ROOKIE_ID_BASE
 from services.sim_offseason import Rookie
@@ -43,7 +44,7 @@ def _write_births(births: dict[int, str], downloaded: date = date(SEASON, 10, 1)
 
 def test_the_step_downloads_once_per_season_and_a_build_never_downloads(caches, monkeypatch):
     calls = []
-    monkeypatch.setattr(replay_birth_dates, "_download", lambda: calls.append(1) or {"00-A": "2000-09-02"})
+    monkeypatch.setattr(replay_birth_dates, "_download", lambda: calls.append(1) or {"births": {"00-A": "2000-09-02"}})
 
     assert replay_birth_dates.cached_birth_dates() == {}                         # no cache: no ages, no error
     assert replay_birth_dates.load_birth_dates(SEASON) == {"players": 1}
@@ -163,3 +164,52 @@ def test_a_class_with_no_rookie_list_is_placed_by_nfl_draft_pick_among_backs_rec
     assert data.rookie_pick[UNKNOWN] == (1.0, 0) and data.rookie_pick[ROOKIE] == (2.0, 0)
     assert data.rookie_pick[SOPHOMORE] == (1.0, 3)                  # last season's list still places him
     assert data.experience[quarterback] == 0 and quarterback not in data.rookie_pick   # QBs: no stand-in
+
+
+def test_a_drafted_rookie_a_listed_class_leaves_out_takes_the_place_his_pick_usually_gets(db):
+    left_out = fakes.player_id("WR", 41)                            # a top-10 NFL pick FFC's list does not name
+    sim_draft_picks.PICKS_CACHE.write_text(json.dumps({"downloaded": date(SEASON, 10, 1).isoformat(), "rows": [
+        {"season": SEASON, "pick": pick, "team": "KC", "gsis_id": f"00-RPL{pid}", "position": "WR",
+         "pfr_player_name": "x", "age": 21} for pid, pick in ((ROOKIE, 40), (left_out, 10))]}), encoding="utf-8")
+
+    data = replay_pool.load_season_data(db, SEASON, "half")
+
+    assert data.rookie_pick[left_out] == (round(replay_rookie_order.place("WR", 10), 2), 0)
+    assert data.rookie_pick[ROOKIE] == (2.0, 0) and data.rookie_pick[UNKNOWN] == (1.0, 0)   # the list's own places
+
+
+def test_an_undrafted_player_counts_his_seasons_from_his_nflverse_rookie_season(db):
+    undrafted = fakes.player_id("RB", 5)                            # no draft pick, on no rookie list
+    replay_birth_dates.BIRTHS_CACHE.write_text(json.dumps({"downloaded": date(SEASON, 10, 1).isoformat(), "births": {},
+        "rookie_seasons": {f"00-RPL{undrafted}": SEASON - 4, f"00-RPL{ROOKIE}": SEASON + 1}}), encoding="utf-8")
+
+    data = replay_pool.load_season_data(db, SEASON, "half")
+
+    assert data.experience[undrafted] == 4
+    assert data.experience[ROOKIE] == 0                             # a later rookie season never counts: his list's
+
+
+def test_a_cache_without_rookie_seasons_is_downloaded_once_more(caches, monkeypatch):
+    _write_births({BORN: "1999-09-02"})                              # saved before rookie seasons were kept
+    calls = []
+    monkeypatch.setattr(replay_birth_dates, "_download", lambda: calls.append(1) or {
+        "births": {"00-A": "2000-09-02"}, "rookie_seasons": {"00-A": 2022}})
+
+    assert replay_birth_dates.load_birth_dates(SEASON) == {"players": 1}
+    assert replay_birth_dates.load_birth_dates(SEASON)["skipped"] and len(calls) == 1
+    assert replay_birth_dates.cached_rookie_seasons() == {"00-A": 2022}
+
+
+def test_a_player_outside_the_pool_keeps_his_age_and_experience_for_a_league_that_carries_him(db):
+    from database.models import Player
+
+    retired = Player(full_name="Gone Retired", position="TE", gsis_id="00-GONE")
+    db.add(retired)
+    db.commit()
+    replay_birth_dates.BIRTHS_CACHE.write_text(json.dumps({"downloaded": date(SEASON, 10, 1).isoformat(),
+        "births": {"00-GONE": "1990-01-01"}, "rookie_seasons": {"00-GONE": 2011}}), encoding="utf-8")
+
+    data = replay_pool.load_season_data(db, SEASON, "half")
+
+    assert retired.id not in data.players and retired.id not in data.rookie_pick
+    assert data.age[retired.id] == SEASON - 1990 and data.experience[retired.id] == SEASON - 2011

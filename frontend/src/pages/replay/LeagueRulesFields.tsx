@@ -8,6 +8,8 @@ import { slotLabel, STARTING_SLOTS } from './teamLineup';
 
 type StartingSlot = Exclude<ReplaySlot, 'BN'>;
 type FormatPreset = 'standard' | 'superflex' | 'double_flex';
+/** A lineup preset button: its starters and the note shown while it is chosen. */
+export interface LineupPreset { value: string; title: string; starters: Readonly<Record<StartingSlot, number>>; note: string }
 const CUSTOM = 'custom';
 
 const MAX_PER_SLOT = 3;
@@ -59,6 +61,9 @@ function isLegal(starters: Readonly<Record<StartingSlot, number>>): boolean {
 }
 
 interface FormatProps {
+  /** The preset buttons before Custom (default: Standard, Superflex, Double flex). A dynasty league passes the one
+   * its Dynasty lineup control sets, so Superflex is chosen in one place. */
+  presets?: readonly LineupPreset[];
   starters: Readonly<Record<StartingSlot, number>>;
   bench: number;
   onChange: (starters: Record<StartingSlot, number>) => void;
@@ -112,8 +117,10 @@ function PresetButton({ isActive, onClick, children }: { isActive: boolean; onCl
 }
 
 /** Preset buttons and a note on the chosen one; Custom shows a stepper per slot (a step out of bounds does nothing). */
-export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBench = MAX_BENCH, defaultBench = DEFAULT_BENCH }: FormatProps) {
-  const matched = PRESETS.find((preset) => sameStarters(preset.starters, starters))?.value;
+const FORMAT_PRESETS: readonly LineupPreset[] = PRESETS.map((preset) => ({ ...preset, note: FORMAT_NOTES[preset.value] }));
+
+export function LeagueFormatFields({ presets = FORMAT_PRESETS, starters, bench, onChange, onBench, maxBench = MAX_BENCH, defaultBench = DEFAULT_BENCH }: FormatProps) {
+  const matched = presets.find((preset) => sameStarters(preset.starters, starters))?.value;
   const [isCustom, setIsCustom] = useState(matched === undefined || bench !== defaultBench);
   const active = isCustom || matched === undefined ? CUSTOM : matched;
   const total = STARTING_SLOTS.reduce((sum, slot) => sum + starters[slot], 0);
@@ -122,13 +129,13 @@ export function LeagueFormatFields({ starters, bench, onChange, onBench, maxBenc
     <fieldset className="fieldset">
       <legend className="field__label">League format</legend>
       <div className="segmented replay-segmented" role="group" aria-label="Lineup preset">
-        {PRESETS.map((preset) => (
+        {presets.map((preset) => (
           <PresetButton key={preset.value} isActive={active === preset.value}
             onClick={() => { setIsCustom(false); onChange({ ...preset.starters }); onBench(defaultBench); }}>{preset.title}</PresetButton>
         ))}
         <PresetButton isActive={active === CUSTOM} onClick={() => setIsCustom(true)}>Custom</PresetButton>
       </div>
-      <p className="hint">{FORMAT_NOTES[active]}</p>
+      <p className="hint">{active === CUSTOM ? FORMAT_NOTES.custom : presets.find((preset) => preset.value === active)?.note}</p>
       {active === CUSTOM && <div className="replay-slots" role="group" aria-label="Starters per slot">
         {STARTING_SLOTS.map((slot) => (
           <Stepper key={slot} label={slotLabel(slot)} name={`${SLOT_NAMES[slot] ?? slot} starters`} value={starters[slot]}

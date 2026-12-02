@@ -8,17 +8,19 @@ const POSITIONS: readonly ReplayPosition[] = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'
 
 interface DraftRosterProps {
   roster: ReplayDraft['roster'];
+  /** A rookie or keeper draft: the roster is the whole team, not this draft's picks. */
+  isOffseason?: boolean;
   settings: ReplaySettings;
   openPlayer: (playerId: number) => void;
 }
 
 /** The user's picks by position, each against how many of that position start. */
-export function DraftRoster({ roster, settings, openPlayer }: DraftRosterProps) {
+export function DraftRoster({ roster, settings, isOffseason = false, openPlayer }: DraftRosterProps) {
   const drafted = POSITIONS.reduce((count, position) => count + roster[position].length, 0);
   const lineup = STARTING_SLOTS.filter((slot) => (settings.starters[slot] ?? 0) > 0)
     .map((slot) => `${settings.starters[slot]} ${slotLabel(slot)}`).join(', ');
   return (
-    <Card title="My roster" eyebrow={`${drafted} of ${settings.roster_size} picks made`}>
+    <Card title="My roster" eyebrow={isOffseason ? `${drafted} player${drafted === 1 ? '' : 's'} on your team` : `${drafted} of ${settings.roster_size} picks made`}>
       <dl className="replay-draft__roster">
         {POSITIONS.map((position) => (
           <div key={position}>

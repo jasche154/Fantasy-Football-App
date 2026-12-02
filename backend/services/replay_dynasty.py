@@ -4,10 +4,15 @@ A dynasty league keeps its players for good. `view(data)` marks the season `dyna
 and draft capital: replay_dynasty_value) and, when the season has a dynasty startup list (SeasonData.dynasty_adp,
 FantasyFootballCalculator's), moves its ADP onto that board, which the CPU draft and the ADP column read:
 
-- every player that list names takes its pick; the players it lacks follow, in their order on the league-scoring
-  1-QB list (replay_superflex.one_qb), one pick apart after its last pick; kickers and defenses keep their redraft
-  pick (replay_chart.slot_curve floors them at KDST_FIRST_PICK as on any board). A moved player's ADP spread is
-  dropped (the draft's own spread by pick stands in: replay_draft).
+- every player that list names takes its pick. FFC's lists are thin (a player its mock drafts took too rarely is
+  left out: 2021's names 142 players and lacks Kyle Pitts, 2025's names 85 and lacks Puka Nacua), so a player it lacks
+  is placed where the dynasty market puts a player of his one-season pick and age (`stand_in`): his pick on the
+  league-scoring 1-QB list (replay_superflex.one_qb) as chart points (replay_chart.pick_value), times the fitted
+  dynasty age multiple the same way the chart lifts it (replay_dynasty_age.saturated / multiplier), read back as a
+  pick (replay_chart.chart_pick); an unknown age keeps his one-season pick. That ratio is fitted on the same lists
+  against the same one-season lists, so the stand-in is the list's own rule, not a correction of it. Kickers and
+  defenses keep their redraft pick (replay_chart.slot_curve floors them at KDST_FIRST_PICK as on any board). A moved
+  player's ADP spread is dropped (the draft's own spread by pick stands in: replay_draft).
 - superflex: a season on the 2-QB list keeps it in `players` and gets the dynasty board as its league-scoring
   list (`scoring_adp`), so replay_superflex.view places each QB at the dynasty pick of the non-QB slot the 2-QB
   list puts him in.
@@ -32,7 +37,7 @@ from functools import lru_cache
 from types import MappingProxyType
 from weakref import WeakKeyDictionary
 
-from services import replay_pool, replay_superflex
+from services import replay_chart, replay_dynasty_age, replay_pool, replay_superflex
 from services.replay_adp_format import TWO_QB
 from services.replay_pool import PoolPlayer, SeasonData
 from services.replay_state import Settings
@@ -40,13 +45,20 @@ from services.replay_state import Settings
 KDST = ("K", "DST")
 
 
-def board(dynasty: Mapping[int, float], players: Mapping[int, PoolPlayer]) -> dict[int, float]:
-    """{player: dynasty pick} for `players` on their redraft list (module docstring)."""
+def stand_in(player: PoolPlayer, age: int | None) -> float:
+    """The dynasty pick of a player the list lacks (module docstring); his one-season pick for an unknown age."""
+    share = replay_chart.pick_value(player.adp) / replay_chart.CHART_MAX
+    lifted = replay_dynasty_age.saturated(share, replay_dynasty_age.multiplier(player.position, age))
+    return round(replay_chart.chart_pick(lifted * replay_chart.CHART_MAX), 1) if lifted > 0 else player.adp
+
+
+def board(dynasty: Mapping[int, float], players: Mapping[int, PoolPlayer],
+          ages: Mapping[int, int] | None = None) -> dict[int, float]:
+    """{player: dynasty pick} for `players` on their redraft list, `ages` their ages (module docstring)."""
+    ages = ages or {}
     listed = {pid: adp for pid, adp in dynasty.items() if pid in players and players[pid].position not in KDST}
-    last = max(listed.values(), default=0.0)
-    tail = sorted((p.adp, pid) for pid, p in players.items()
-                  if pid not in listed and p.adp is not None and p.position not in KDST)
-    return {**listed, **{pid: last + n for n, (_, pid) in enumerate(tail, start=1)},
+    return {**listed, **{pid: stand_in(p, ages.get(pid)) for pid, p in players.items()
+                         if pid not in listed and p.adp is not None and p.position not in KDST},
             **{pid: p.adp for pid, p in players.items() if p.position in KDST and p.adp is not None}}
 
 
@@ -71,7 +83,7 @@ def view(data: SeasonData) -> SeasonData:
     marked = replace(data, dynasty=True)
     if not data.dynasty_adp:
         return marked
-    moved = priced(marked, board(data.dynasty_adp, replay_superflex.one_qb(data).players))
+    moved = priced(marked, board(data.dynasty_adp, replay_superflex.one_qb(data).players, data.age))
     _REDRAFT[moved] = marked
     return moved
 

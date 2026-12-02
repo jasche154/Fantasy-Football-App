@@ -5,7 +5,7 @@ from types import MappingProxyType
 
 import pytest
 
-from services import replay_chart, replay_dynasty, replay_offseason, replay_superflex, replay_values as rv, sim_setup
+from services import replay_chart, replay_dynasty, replay_dynasty_age, replay_offseason, replay_superflex, replay_values as rv, sim_setup
 from services.replay_pool import SKILL, PoolPlayer, SeasonData
 from services.sim_next_year import ROOKIE_ID_BASE
 from tests import replay_fakes as fakes
@@ -19,14 +19,19 @@ DATA = replace(BASE, dynasty_adp=MappingProxyType(DYNASTY), players=MappingProxy
     {**BASE.players, UNPRICED: PoolPlayer(UNPRICED, "Stash Rookie", "WR")}))
 
 
-def test_listed_players_take_their_pick_and_the_rest_follow_in_redraft_order():
-    view = replay_dynasty.view(DATA)
-    players = view.players
+def test_listed_players_take_their_pick_and_the_rest_stand_in_where_the_market_puts_their_age():
+    young, old = (pid for _, pid in BY_ADP[:2])                     # two the list leaves out: 21 and 33
+    aged = replace(DATA, age=MappingProxyType({young: 21, old: 33}))
+    players = replay_dynasty.view(aged).players
 
     assert [players[pid].adp for pid in LISTED] == [float(n) for n in range(1, 11)]
     assert players[UNPRICED].adp == 11.0 and all(players[pid].adp_stdev is None for pid in DYNASTY)
-    rest = [pid for _, pid in BY_ADP if pid not in DYNASTY]
-    assert [players[pid].adp for pid in rest] == [11.0 + n for n in range(1, len(rest) + 1)]
+    rest = [pid for _, pid in BY_ADP if pid not in DYNASTY and pid not in (young, old)]
+    assert [players[pid].adp for pid in rest] == [round(BASE.players[pid].adp, 1) for pid in rest]   # no age: as is
+    for pid, age in ((young, 21), (old, 33)):
+        multiple = replay_dynasty_age.multiplier(BASE.players[pid].position, age)
+        assert (players[pid].adp < BASE.players[pid].adp) == (multiple > 1)        # a young one earlier, an old later
+        assert players[pid].adp == replay_dynasty.stand_in(BASE.players[pid], age)
     for pid, p in BASE.players.items():
         if p.position in ("K", "DST") or (p.adp is None and pid not in DYNASTY):
             assert players[pid] == p                        # kickers and defenses keep their (floored) redraft pick
@@ -137,3 +142,34 @@ def test_a_simulated_future_season_ages_everyone_and_ranks_its_rookies_by_the_ma
     assert dict(found.experience) == {1: 1, 2: 7, rookie_a: 0, rookie_b: 0, rookie_c: 0}
     assert dict(found.rookie_adp) == {rookie_b: 1.0, rookie_a: 2.0} and found.dynasty_adp == {}
     assert replay_dynasty.view(found).players is found.players     # no list: the redraft board
+
+
+@pytest.mark.parametrize("starters", [None, {"SUPERFLEX": 1}])
+def test_a_dynasty_startup_room_ranks_by_the_order_the_cpus_draft_by(starters):
+    from services import replay_draft, replay_views as views
+
+    settings = fakes.fake_settings(mode="dynasty")
+    if starters:
+        settings = replace(settings, starters={**settings.starters, **starters})
+    data = replay_dynasty.for_league(DATA, settings)
+    state = replay_draft.new_game(settings, 3)
+    room = views.draft(views.Game(1, "Dynasty", settings, state, data, "2026-01-01T00:00:00"), limit=60)["results"]
+
+    cpu_view = replay_chart.superflex_view(data.as_of(0)) if starters else data.as_of(0)
+    assert [row["player"]["id"] for row in room] == [p.player_id for p in replay_draft.available(state, cpu_view)][:60]
+    assert [row["pre_rank"] for row in room] == list(range(1, 61))
+    assert [row["adp"] for row in room] == sorted(row["adp"] for row in room)       # the ADP column is that order
+    assert all(row["round"] == -(-int(row["adp"]) // settings.teams) for row in room if row["round"])
+
+
+def test_the_draft_rooms_pos_rank_follows_its_rank_column():
+    from services import replay_draft, replay_views as views
+
+    for mode in ("redraft", "dynasty"):
+        settings = fakes.fake_settings(mode=mode)
+        state = replay_draft.new_game(settings, 3)
+        room = views.draft(views.Game(1, "League", settings, state, replay_dynasty.for_league(DATA, settings),
+                                      "2026-01-01T00:00:00"), limit=200)["results"]
+        for position in ("QB", "RB", "WR", "TE"):
+            shown = [row["pos_rank"] for row in room if row["player"]["position"] == position]
+            assert shown == [f"{position}{n}" for n in range(1, len(shown) + 1)], mode

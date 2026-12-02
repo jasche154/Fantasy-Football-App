@@ -163,3 +163,29 @@ def test_the_pool_and_a_cpu_pick_ignore_the_future():
     assert rrd.rookie_pool(drafting, data.as_of(0)) == rrd.rookie_pool(drafting, changed.as_of(0))
     assert (rrd.cpu_pick(drafting, new, data.as_of(0), 5, team, 1)
             == rrd.cpu_pick(drafting, new, changed.as_of(0), 5, team, 1))
+
+
+def test_a_superflex_rookie_draft_moves_a_drafted_qb_up_by_his_nfl_pick_and_the_room_shows_that_order():
+    """No superflex rookie list exists: a drafted rookie QB goes at sqrt(1-QB place x his rank by NFL pick)."""
+    new, drafting = rolled(DYNASTY)
+    rookies = sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get)
+    taken = rs.rostered(drafting)
+    qb = [pid for pid in rookies if pid not in taken][8]                 # deep on the 1-QB board
+    picks = {pid: (1.0, 10 + n) for n, pid in enumerate(rookies)} | {qb: (1.0, 1)}    # ... the NFL's first pick
+    data = replace(SECOND, players=MappingProxyType({**SECOND.players, qb: replace(SECOND.players[qb], position="QB")}),
+                   rookie_stand_in=MappingProxyType(picks))
+    known = data.as_of(0)
+
+    one_qb = [p.player_id for p in rrd.rookie_pool(drafting, known)]
+    superflex = [p.player_id for p in rrd.rookie_pool(drafting, known, superflex=True)]
+
+    whole = [p.player_id for p in sorted((p for p in known.players.values() if known.experience.get(p.player_id) == 0),
+                                         key=lambda p: rrd._key(known, p, False))]       # the class, taken or not
+    place = whole.index(qb) + 1
+    assert rrd.board_adp(known, qb, True) == round(rrd._as_adp(rrd._list_adps(known), place ** 0.5), 2)
+    assert superflex.index(qb) < one_qb.index(qb)
+    assert [pid for pid in superflex if pid != qb] == [pid for pid in one_qb if pid != qb]   # nobody else moves
+    league = replace(new, starters={**new.starters, "SUPERFLEX": 1})
+    board = views.draft(game(league, drafting, data), limit=200)["results"]
+    assert [row["player"]["id"] for row in board] == superflex
+    assert [row["adp"] for row in board] == sorted(row["adp"] for row in board)              # the column is the order
