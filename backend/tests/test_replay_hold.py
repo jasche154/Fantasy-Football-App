@@ -9,6 +9,7 @@ import pytest
 
 from services import (replay_dynasty, replay_game as rg, replay_hold as hold, replay_offseason as off,
                       replay_state as rs, replay_values as rv, replay_waiver_ai as ai)
+from services.replay_news import Report
 from services.replay_pool import SKILL, Injury
 from tests import replay_fakes as fakes
 from tests.test_replay_offseason import play_season
@@ -137,3 +138,109 @@ def test_one_season_leagues_move_exactly_as_before(mode):
     text = "\n".join(f"{e.week}|{e.kind}|{e.team_id}|{e.text}|{e.player_ids}" for e in state.events)
     rosters = "|".join(f"{t.id}:{sorted(rs.held(t))}" for t in state.teams)
     assert hashlib.sha256((text + rosters).encode()).hexdigest()[:16] == "3097da924167213f"
+
+
+# ---------------- the dynasty branches of replay_waiver_ai, one by one ----------------
+
+def _setup():
+    """(dynasty Knowledge at WEEK, a CPU team, its roster values) on the drafted fake league."""
+    know = _know(replay_dynasty.view(fakes.fake_season()), DYNASTY, WEEK)
+    team = next(t for t in fakes.drafted_state(DYNASTY).teams if not t.is_user)
+    return know, team
+
+
+def _with(know, *changed):
+    """`know` with these values in place of the ones of the same ids (a dynasty flag of `dynasty` when given)."""
+    by_id = {**know.by_id, **{v.player_id: v for v in changed}}
+    return replace(know, by_id=MappingProxyType(by_id), values=tuple(by_id[v.player_id] for v in know.values))
+
+
+def _ctx(know):
+    return replace(ai._context(know, DYNASTY), protected=frozenset())         # nobody protected: the rule alone
+
+
+def _bench(know, team, position=None) -> list:
+    starting = rv.starters(know, team.roster, DYNASTY)
+    return [know.by_id[p] for p in team.roster if p not in starting and know.by_id[p].position in SKILL
+            and (position is None or know.by_id[p].position == position)]
+
+
+def _out(value, back, healthy, chart):
+    tag = Injury("IR")
+    news = Report(since=HURT, back=back, text="out")
+    return replace(value, out=True, injury=tag, news=news, projection=0.0, last_projection=0.0,
+                   healthy_chart=healthy, chart=chart, healthy_value=0.0)
+
+
+def test_cover_fills_an_empty_slot_with_a_free_agent_worth_less_to_hold():
+    know, team = _setup()
+    ends = [replace(know.by_id[p], out=True, projection=0.0, injury=Injury("O"))
+            for p in team.roster if know.by_id[p].position == "TE"]
+    taken = {p for t in fakes.drafted_state(DYNASTY).teams for p in t.roster}
+    free = replace(next(v for v in know.values if v.position == "TE" and v.player_id not in taken and v.projection > 0),
+                   healthy_chart=0.1, chart=0.1)
+    know = _with(know, *ends, free)
+    roster = [know.by_id[p] for p in team.roster]
+    assert "TE" in rv.idle_slots(know, team.roster, DYNASTY)
+
+    move = ai._cover(roster, [free], _ctx(know))
+
+    assert move is not None and move[0] == free.player_id and move[1] is not None
+    assert not hold.holds_up(know, free, know.by_id[move[1]])        # the lineup comes first: not worth it to hold
+
+
+def test_the_ir_slot_goes_to_the_out_player_worth_most_to_hold_in_dynasty_only():
+    know, team = _setup()
+    first, second = _bench(know, team)[:2]
+    back_soon = _out(first, WEEK + 2, healthy=80.0, chart=70.0)          # the one-season pick: he is back this year
+    lost = _out(second, None, healthy=150.0, chart=60.0)                 # out for the season, worth more next year
+    know = _with(know, back_soon, lost)
+    group = [know.by_id[p] for p in team.roster]
+
+    assert ai._stash_pick(group, _ctx(know)).player_id == lost.player_id
+    assert ai._stash_pick(group, _ctx(replace(know, dynasty=False))).player_id == back_soon.player_id
+
+    state = fakes.drafted_state(DYNASTY)
+    holding = replace(team, roster=tuple(p for p in team.roster if p != back_soon.player_id), ir=(back_soon.player_id,))
+    state = replace(rs.with_team(state, holding), week=WEEK)
+    swapped = rs.team(ai._restash(state, _ctx(know), holding), team.id)
+    kept = rs.team(ai._restash(state, _ctx(replace(know, dynasty=False)), holding), team.id)
+    assert swapped.ir == (lost.player_id,) and kept.ir == (back_soon.player_id,)
+
+
+def test_a_dynasty_cpu_keeps_an_out_player_worth_holding_who_is_not_back_this_season():
+    know, team = _setup()
+    gone = _out(_bench(know, team)[0], None, healthy=ai.KEEP_OUT_CHART + 10, chart=1.0)
+    know = _with(know, gone)
+    roster = [know.by_id[p] for p in team.roster]
+
+    assert gone.player_id not in {v.player_id for v in ai._spare(roster, know, frozenset())}
+    assert ai._spare(roster, replace(know, dynasty=False), frozenset())[0].player_id == gone.player_id
+
+
+def test_close_by_chart_keeps_a_dynasty_order():
+    know, team = _setup()
+    low, high = (replace(v, healthy_value=10.0) for v in _bench(know, team)[:2])
+    low, high = replace(low, healthy_chart=100.0), replace(high, healthy_value=12.0, healthy_chart=10.0)
+
+    assert ai._close_by_chart([low, high], know) == [low, high]
+    assert ai._close_by_chart([low, high], replace(know, dynasty=False)) == [high, low]
+
+
+def test_an_upgrade_weighs_what_a_dynasty_drop_is_worth_to_hold():
+    know, team = _setup()
+    position = next(p for p in ("WR", "RB") if len(_bench(know, team, p)) >= 1)
+    held = replace(_bench(know, team, position)[0], chart=0.0, healthy_value=0.0, healthy_chart=300.0)
+    taken = {p for t in fakes.drafted_state(DYNASTY).teams for p in t.roster}
+    free = replace(next(v for v in know.values if v.position == position and v.player_id not in taken
+                        and not v.out), chart=200.0, healthy_chart=200.0)
+    know = _with(know, held, free)
+    roster = [know.by_id[p] for p in team.roster]
+
+    others = frozenset(p for p in team.roster if p != held.player_id)       # he is the only one it can spare
+
+    one_season = ai._upgrade(roster, [free], replace(_ctx(replace(know, dynasty=False)), protected=others))
+    dynasty = ai._upgrade(roster, [free], replace(_ctx(know), protected=others))
+
+    assert one_season == (free.player_id, held.player_id)                 # 200 clears 1.5 x his chart of 0
+    assert dynasty is None                                                 # not 1.5 x the 300 he is worth to hold

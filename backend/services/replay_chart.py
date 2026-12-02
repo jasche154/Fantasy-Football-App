@@ -257,8 +257,9 @@ def _dynasty(data: SeasonData, row: dict, healthy: float, value: float, end_week
     before the injury, the season left his team's games from this week on (unchanged outside a dynasty league)."""
     if not data.dynasty:
         return value
-    total = len(_game_weeks(data, row["team"], 1, end_week))
-    left = row["games_left"] / total if total else 1.0
+    # no team (a free agent): games_left counts every week left (replay_values._base), so the season is every week
+    total = len(_game_weeks(data, row["team"], 1, end_week)) or end_week
+    left = row["games_left"] / total
     return replay_dynasty_value.injured(data, row["player_id"], row["position"], healthy, value, left)
 
 

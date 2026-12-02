@@ -189,3 +189,20 @@ def test_an_injured_players_value_outside_a_dynasty_league_never_reads_the_dynas
     from services import replay_values
     replay_values.clear_cache()
     assert {pid: (v.chart, v.healthy_chart) for pid, v in _charts(data, HURT_FROM + 3).items()} == plain
+
+
+def test_a_player_with_no_team_late_in_the_season_risks_only_what_is_left_of_it():
+    from services import replay_chart
+    view = replay_dynasty.view(_aged())
+    week = END - 2
+    team = view.team_at(OLD, week)
+    with_team = {"player_id": OLD, "position": "WR", "team": team,
+                 "games_left": len(replay_chart._game_weeks(view, team, week, END))}
+    free_agent = {**with_team, "team": None, "games_left": END - week + 1}     # replay_values._base: every week left
+
+    hurt = replay_chart._dynasty(view, with_team, 500.0, 0.0, END)
+    unattached = replay_chart._dynasty(view, free_agent, 500.0, 0.0, END)
+    week_one = replay_dynasty_value.injured(view, OLD, "WR", 500.0, 0.0, 1.0)
+
+    assert unattached == pytest.approx(hurt, rel=0.03)                          # about a sixth of the season's share
+    assert 500.0 - unattached < 0.3 * (500.0 - week_one)
