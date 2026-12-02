@@ -78,6 +78,8 @@ const TAG_WARNINGS: Record<ReplayInjuryTag, string> = {
   EXE: "is on the commissioner's exempt list",
 };
 
+const FLEX_SLOTS: ReadonlySet<ReplaySlot> = new Set<ReplaySlot>(['FLEX', 'SUPERFLEX']);
+
 /** One starter's problem, or null: bye, then out (worded by a hard tag), then a Q or D tag. */
 function starterWarning(row: ReplayRosterRow, slot: ReplaySlot): string | null {
   const who = `${row.player.name} (${slotLabel(slot)})`;
@@ -92,13 +94,21 @@ function starterWarning(row: ReplayRosterRow, slot: ReplaySlot): string | null {
  * cannot play (bye or out) with nobody on the bench who can take his slot leaves it empty in practice: said so,
  * since the best lineup still lists him (the auto lineup never leaves a slot blank). */
 export function lineupWarnings(spots: readonly LineupSpot[]): string[] {
-  const playable = spots.filter((spot) => spot.slot === 'BN' && spot.row && !spot.row.out && !spot.row.bye);
-  return spots.filter((spot) => spot.slot !== 'BN').flatMap((spot) => {
+  const starters = spots.filter((spot) => spot.slot !== 'BN');
+  const bench = spots.filter((spot) => spot.slot === 'BN' && spot.row && !spot.row.out && !spot.row.bye);
+  // Each bench player covers one idle starter: two idle RBs and one playable bench RB leave one slot empty.
+  // Own-position slots choose first, so a FLEX never takes the only player an RB slot could use.
+  const idle = starters.filter((spot) => spot.row && (spot.row.out || spot.row.bye));
+  const uncovered = new Set<LineupSpot>();
+  [...idle.filter((spot) => !FLEX_SLOTS.has(spot.slot)), ...idle.filter((spot) => FLEX_SLOTS.has(spot.slot))].forEach((spot) => {
+    const cover = bench.findIndex((free) => free.row && slotAccepts(spot.slot, free.row.player.position));
+    if (cover < 0) uncovered.add(spot);
+    else bench.splice(cover, 1);
+  });
+  return starters.flatMap((spot) => {
     if (!spot.row) return [`The ${slotLabel(spot.slot)} slot is empty.`];
     const warning = starterWarning(spot.row, spot.slot);
     if (!warning) return [];
-    const idle = spot.row.out || spot.row.bye;
-    const covered = playable.some((bench) => bench.row && slotAccepts(spot.slot, bench.row.player.position));
-    return [idle && !covered ? `${warning} Nobody on the bench can play ${slotLabel(spot.slot)}: the slot scores nothing.` : warning];
+    return [uncovered.has(spot) ? `${warning} Nobody on the bench can play ${slotLabel(spot.slot)}: the slot scores nothing.` : warning];
   });
 }
