@@ -52,7 +52,8 @@ def floors(data: SeasonData, preseason: bool = False, superflex: bool = False) -
 
     played = Counter(pid for pid, _ in data.actual if pid in data.rookie_pick) if not preseason else Counter()
     curve = replay_picks.curve()
-    places = superflex_places(data) if superflex else {}
+    # the draft-time cut: the class the rookie draft ranked, so a rookie who joins the pool later moves no place
+    places = superflex_places(data.as_of(0)) if superflex else {}
     return {pid: replay_picks_fit.at(curve, min(place, places.get(pid, place)))
             * max(0.0, 1 - (before + played[pid]) / FLOOR_GAMES)
             for pid, (place, before) in data.rookie_pick.items()}
