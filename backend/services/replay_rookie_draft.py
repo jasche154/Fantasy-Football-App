@@ -1,8 +1,10 @@
 """Replay League: a dynasty league's yearly rookie draft (its order and the cut-down after it: replay_offseason).
 
 The pool is every unrostered player in his first NFL season, `SeasonData.experience` 0: a preseason fact, so the
-draft knows nothing a real one would not. It is ranked by the season's rookie-draft ADP, then the redraft ADP,
-then the week-1 projection. A CPU takes the best rookie by that rank, as it drafts a startup: the rank plus
+draft knows nothing a real one would not. It is held as if a few weeks after the NFL draft: ranked by the season's
+rookie-draft ADP; a rookie without one (a class FFC has no list for, or one the list leaves out: after everyone on
+it) by the rookie-list place his NFL pick and position usually get (`SeasonData.rookie_stand_in`,
+services/replay_rookie_order.py); an undrafted one last, by the redraft ADP, then the week-1 projection. A CPU takes the best rookie by that rank, as it drafts a startup: the rank plus
 Normal(0, sigma x its chaos) noise, times its lean for the position; no roster-construction rules (rosters may run
 over the limit until the cut-down). Imports only the state and the pool: replay_draft dispatches to it.
 """
@@ -16,15 +18,26 @@ WINDOW = 3                              # rounds of the best rookies left a CPU 
 
 
 def rookie_pool(state: State, known: SeasonData) -> list[PoolPlayer]:
-    """Unrostered rookies (`known.experience` 0), best first: by rookie ADP, then ADP, then week-1 projection."""
+    """Unrostered rookies (`known.experience` 0), best first (module docstring)."""
     taken = rs.rostered(state)
 
     def key(player: PoolPlayer) -> tuple:
-        rookie = known.rookie_adp.get(player.player_id)
-        return (rookie is None, rookie or 0.0, player.adp is None, player.adp or 0.0,
-                -known.projection(player.player_id, 1), player.player_id)
+        pid = player.player_id
+        if pid in known.rookie_adp:
+            return (0, known.rookie_adp[pid], 0.0, pid)
+        if pid in known.rookie_stand_in:
+            return (1, *known.rookie_stand_in[pid], pid)
+        return (2, player.adp is None, player.adp or 0.0, -known.projection(pid, 1), pid)
     return sorted((p for p in known.players.values()
                    if known.experience.get(p.player_id) == 0 and p.player_id not in taken), key=key)
+
+
+def board_adp(known: SeasonData, player_id: int) -> float | None:
+    """The rookie-draft ADP the pool ranks him by: his rookie-list ADP, else his stand-in place, else None."""
+    if player_id in known.rookie_adp:
+        return known.rookie_adp[player_id]
+    stand_in = known.rookie_stand_in.get(player_id)
+    return stand_in[0] if stand_in else None
 
 
 def is_rookie(known: SeasonData, player_id: int) -> bool:

@@ -223,7 +223,8 @@ from functools import cached_property
 
 from services import (
     replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_outlook, replay_personas,
-    replay_refresh, replay_season, replay_state as rs, replay_styles, replay_trades, replay_values as rv,
+    replay_refresh, replay_rookie_draft, replay_season, replay_state as rs, replay_styles, replay_trades,
+    replay_values as rv,
 )
 from services import replay_taxi
 from services.replay_pool import ALL_POSITIONS, SeasonData
@@ -622,12 +623,13 @@ def _board_row(value: ReplayValue, teams: int, rounds: int, buzz_line: str | Non
             "projection": round(value.projection, 2), "buzz": buzz_line}
 
 
-def sorted_board(board: Sequence[ReplayValue], sort: str, direction: str | None) -> list[ReplayValue]:
+def sorted_board(board: Sequence[ReplayValue], sort: str, direction: str | None,
+                 sorts: Mapping[str, Callable[[ReplayValue], float | None]] = DRAFT_SORTS) -> list[ReplayValue]:
     """The board by `sort` (rank | adp | projection), unknowns last whatever the direction; ties keep draft order.
-    direction None: asc for rank and adp, desc for projection."""
+    direction None: asc for rank and adp, desc for projection. `sorts`: each sort's key (a rookie draft's own)."""
     if sort not in DRAFT_SORTS:
         raise ValueError(f"Unknown sort '{sort}'. Valid: {list(DRAFT_SORTS)}")
-    key = DRAFT_SORTS[sort]
+    key = sorts[sort]
     descending = (direction or ("desc" if sort == "projection" else "asc")) == "desc"
     known = [v for v in board if key(v) is not None]
     return [*sorted(known, key=key, reverse=descending), *(v for v in board if key(v) is None)]
@@ -645,8 +647,12 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
     left = replay_draft.available(state, known) if drafting else []
     found = [know.by_id[p.player_id] for p in left if p.position in wanted and name_matches(search, p.name)]
     rookie = state.draft_kind == "rookie" and state.phase == "draft"
-    # a rookie draft's board is the rookie pool, ranked by rookie ADP (the order `available` gives) unless re-sorted
-    board = found if rookie and sort == "rank" and direction != "desc" else sorted_board(found, sort, direction)
+    # A rookie draft shows what the CPUs draft by: Rank is the place in the rookie pool (`available`'s order: rookie
+    # ADP, else the stand-in, replay_rookie_draft), ADP that rookie-draft ADP and Rd the round it implies.
+    place = {p.player_id: n for n, p in enumerate(left, start=1)} if rookie else {}
+    sorts = {**DRAFT_SORTS, "rank": lambda v: place.get(v.player_id),
+             "adp": lambda v: replay_rookie_draft.board_adp(known, v.player_id)} if rookie else DRAFT_SORTS
+    board = sorted_board(found, sort, direction, sorts)
     overall = len(state.picks) + 1 if drafting else None
     mine = list(rs.held(game.user)) if state.draft_kind != "startup" else [
         pick.player_id for pick in state.picks if pick.team_id == game.user.id]
@@ -654,10 +660,10 @@ def draft(game: Game, position: str | None = None, search: str | None = None, li
 
     def row(value: ReplayValue) -> dict:
         shown = _board_row(value, settings.teams, rounds, buzz(game, value.player_id, drafted))
-        if rookie:                                     # the round his rookie ADP implies
-            pick = known.rookie_adp.get(value.player_id)
-            round_ = -(-int(pick) // settings.teams) if pick else None
-            shown["round"] = round_ if round_ and round_ <= rounds else None
+        if rookie:
+            adp = replay_rookie_draft.board_adp(known, value.player_id)
+            round_ = -(-int(adp) // settings.teams) if adp else None
+            shown.update(pre_rank=place[value.player_id], adp=adp, round=round_ if round_ and round_ <= rounds else None)
         return shown
     return {
         **page(board, limit, offset, row), "phase": state.phase,

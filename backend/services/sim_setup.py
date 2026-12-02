@@ -398,7 +398,7 @@ def dynasty_fields(base: SeasonData, last: SeasonData, rookies: Mapping[int, obj
                   if pid in base.players and last.experience.get(pid) == 0},
                **{pid: (place, 0) for pid, place in places.items()}}
     return replace(base, experience=MappingProxyType(experience), dynasty_adp=MappingProxyType({}),
-                   rookie_adp=MappingProxyType(places),
+                   rookie_adp=MappingProxyType(places), rookie_stand_in=MappingProxyType({}),   # all ranked by the market
                    age=MappingProxyType({pid: a for pid, a in age.items() if a is not None}),
                    rookie_pick=MappingProxyType(capital))
 
