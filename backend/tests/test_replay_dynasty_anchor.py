@@ -209,8 +209,22 @@ def test_a_preseason_injury_is_priced_once_for_a_player_the_list_lacks():
     hurt = _by_id(_listed(_out_preseason(BASE, pid, 9)), 0)[pid]
 
     assert pid not in _listed().dynasty_adp and healthy.pre_chart > 0
-    assert hurt.chart == pytest.approx(healthy.healthy_chart, rel=0.02)    # the preseason price already holds it
-    assert hurt.healthy_chart > hurt.chart
+    # his anchor here is the list's last pick, a bound no injury lowered: it is not made "healthy", the rule takes
+    # the injury once
+    assert hurt.healthy_chart == pytest.approx(healthy.healthy_chart, rel=0.02)
+    assert hurt.chart < hurt.healthy_chart
+
+
+def test_only_a_preseason_price_that_held_the_injury_is_made_a_healthy_price():
+    from services import replay_chart
+
+    pid = fakes.player_id("RB", 20)
+    hurt = _listed(_out_preseason(BASE, pid, 9))
+    row = {"player_id": pid, "team": hurt.team_at(pid, 1), "position": "RB"}
+
+    assert replay_chart._healthy_stand_in(hurt, row, 100.0, END) > 100.0       # his preseason ranks priced the PUP
+    assert replay_chart._healthy_stand_in(_listed(), row, 100.0, END) == 100.0  # no preseason tag: as it is
+    assert replay_chart._healthy_stand_in(hurt, row, 0.0, END) == 0.0           # no preseason price
 
 
 def test_a_rookie_the_list_lacks_is_anchored_on_his_floor_and_does_not_fall_while_his_live_value_rises():

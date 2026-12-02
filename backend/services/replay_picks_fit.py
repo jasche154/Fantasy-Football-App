@@ -12,7 +12,8 @@ never worth more). `leave_one_out` refits without each season and scores it on t
 Measured leave-one-season-out on listed rookies (RMSE, chart points): skipping 119.0, past-the-end pricing 119.3,
 skipping and also dropping the seasons whose list covers under half / two thirds / three quarters of the first 24
 rookies 119.3 / 121.1 / 122.8; so every season is kept.
-The drop from the 1.01 (708) to the 1.02 (307) is signal, not noise: five of the seven classes paid 750-970 for their
+The drop from the 1.01 (708) to the 1.02 (355; 307 before the missing rookies were skipped, the curve the numbers
+below were measured on) is signal, not noise: five of the seven classes paid 750-970 for their
 1.01 (a blue-chip back taken in round 1 of startups), 2019 and 2020 about 330. A smooth power curve, A x pick^-b
 (fitted b = 1.00, A = 703: 703, 352, 234, 117 at 1, 2, 3, 6), predicted held-out classes a little better
 (leave-one-class-out RMSE 83.2 against 87.3 points, 144 against 153 over round 1) but was not adopted: it took the

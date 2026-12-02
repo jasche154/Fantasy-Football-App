@@ -17,7 +17,8 @@ level: no package the test tries crossed an accept line. The pick chain is the f
 its picks a little cheap, a rebuilder pays its veterans for them at half the lineup loss, REBUILD_LOSS_WEIGHT), and
 no single cap brings it under 2%: only all three outlook terms off does. So the allowance is the measured level
 with a little room, a guard against the next change making it worse. 0.06 on the age cap already added +9.6% to a
-contender-to-contender veteran chain, so the caps sit at 0.02.
+contender-to-contender veteran chain, so the caps sit at 0.02. (The levels in this paragraph are the earlier
+curve's; the next one has today's.)
 
 Re-measured in December 2026 on the rookie pick curve refitted without the rookies a thin startup list leaves out
 (replay_picks_fit: 1.02 from 307 to 355, an even first worth more): the gains move in steps, by which package crosses

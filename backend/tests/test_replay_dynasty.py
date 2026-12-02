@@ -222,6 +222,25 @@ def test_the_draft_rooms_pos_rank_follows_its_rank_column():
             assert shown == [f"{position}{n}" for n in range(1, len(shown) + 1)], mode
 
 
+def test_a_keeper_drafts_pos_ranks_leave_out_the_players_kept_before_it():
+    from services import replay_game as rg, replay_state as rs, replay_views as views
+    from tests.test_replay_keepers import ROUND, SECOND, SEED, _in_keepers
+
+    new, state = _in_keepers(ROUND)
+    user = rs.user_team(state)
+    drafting = rg.choose_keepers(state, new, SECOND, list(user.roster[:3]), seed=rs.season_seed(SEED, new, state))
+    game = views.Game(1, "Keepers", new, drafting, SECOND, "2026-01-01T00:00:00")
+    know = game.know_at(0)
+
+    assert drafting.phase == "draft" and len(rs.rostered(drafting)) > len(drafting.picks)     # players are kept
+    for position in ("QB", "RB", "WR", "TE"):
+        left = views.draft(game, position=position, limit=200)
+        picked = sum(know.by_id[pick.player_id].position == position for pick in drafting.picks)
+        assert left["total"] == len(left["results"])
+        # numbered on the players left and this draft's picks: a kept player takes no number (no "RB6" for the best)
+        assert sorted(int(row["pos_rank"][2:]) for row in left["results"])[-1] == left["total"] + picked
+
+
 @pytest.mark.parametrize("mode", ["redraft", "dynasty"])
 def test_a_pick_renumbers_nobody_in_the_draft_room(mode):
     from services import replay_draft, replay_views as views

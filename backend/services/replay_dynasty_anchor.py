@@ -24,8 +24,11 @@ moves as fast as this week's position rank: Kyle Pitts 548 -> 303 -> 862 -> 190 
   rules were compared leave one season out on the players next August's list has
   (replay_dynasty_anchor_fit.stand_in_report, 157 of them; RMSE of the log value over every week): mixed 1.141, last
   season's list aged a year 1.220 (SeasonData does not carry it), the same anchor blended geometrically 1.254, no
-  anchor 1.406, the first rule 1.464; pooled with the listed players 0.887 / 0.905 / 0.913 / 0.950 / 0.965. A
-  season without a list (a simulated future) anchors everyone on his preseason value, as before.
+  anchor 1.406, the first rule 1.464; pooled with the listed players 0.887 / 0.905 / 0.913 / 0.950 / 0.965. Two
+  limits of that score: the sample is the players who made next August's list (the ones who faded off it have no
+  target, and `mix` holds them a little higher than the geometric blend would), and mixed ranks them no better (mean
+  Spearman 0.452 against 0.456). A season without a list (a simulated future) anchors everyone on his preseason value
+  and blends geometrically, as before: no rule was scored there.
 - mean (`smoothed`): the running mean of log live, moved SMOOTHING of the way to each week's value (a single week's
   live chart is noisy: the fit weighs a smoothed one higher and it predicts the market better). A frozen
   (injured) player's mean waits for his return.
@@ -138,6 +141,9 @@ def mix(anchor: float, log_live: float, w: float) -> float:
 def sensitivity(position: str, week: int, last_week: int) -> float:
     """d log(value) / d log(this week's live) for an anchored player: the weight x the smoothing (from week 2, when
     there is a running mean to move)."""
+    # shortcut: exact for the geometric blend only; a stand-in under `mix` moves by this x live / value (twice as far
+    # as it should when faded, 0.6 of it on a breakout, about 7% of his value at most, for that week's news only).
+    # Carry his anchor and mean in the row and shock through `mix` if a stand-in's news shock ever has to be exact.
     return weight(position, week, last_week) * (smoothing() if week > 1 else 1.0)
 
 
