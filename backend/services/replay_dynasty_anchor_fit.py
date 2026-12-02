@@ -24,9 +24,11 @@ The players the season's list lacks (on S + 1's) are rows too (`listed` false, w
 rule, `_stand_ins`); they do not shape the weights. `stand_in_report` scores each rule of
 replay_dynasty_anchor.STAND_IN_RULES on them, leave one season out, on the listed players' weights (their own fitted
 path lost to the shared one on every rule): 2018-2024, 157 player-seasons, RMSE of the log value over every week /
-at the end and mean Spearman: previous (last season's list aged a year) 1.299 / 1.023, 0.401 / 0.553; floored (the
-preseason value, at least the list's last pick) 1.332 / 1.041, 0.414 / 0.562; none (the live value) 1.462 / 1.198,
-0.438 / 0.570; present (the preseason value) 1.545 / 1.134, 0.446 / 0.587 (without the rookie floor 1.685 / 1.233).
+at the end and mean Spearman: mixed (the floored anchor blended in chart points, replay_dynasty_anchor.mix) 1.141 /
+0.897, 0.452 / 0.587; previous (last season's list aged a year) 1.220 / 0.974, 0.445 / 0.586; floored (the preseason
+value, at least the list's last pick, blended geometrically) 1.254 / 0.993, 0.456 / 0.590; none (the live value)
+1.406 / 1.174, 0.462 / 0.595; present (the preseason value) 1.464 / 1.087, 0.482 / 0.619. Mixed wins on the 17 who
+reached 300 by week 9 (1.058 against floored's 1.224) and on the other 140 (1.151 against 1.258) alike.
 """
 import logging
 import math
@@ -287,7 +289,7 @@ def stand_in_report(found: Sequence[Mapping], last_weeks: Mapping[int, int], pow
     """{rule: {"unlisted" | "all": {RMSE and mean Spearman of the log value at the season's end and over every
     week}}}, leave one season out: each replay_dynasty_anchor.STAND_IN_RULES rule anchors the players the season's
     list lacks (on the weights fitted on the listed players without the season); "all" pools both groups."""
-    from services.replay_dynasty_anchor import STAND_IN_RULES, stand_in
+    from services.replay_dynasty_anchor import STAND_IN_RULES, mix, stand_in
 
     listed_cells = cells([row for row in found if row["listed"]])
     held = {season: _shaped(listed_cells, last_weeks, power, season) for season in last_weeks}
@@ -298,7 +300,12 @@ def stand_in_report(found: Sequence[Mapping], last_weeks: Mapping[int, int], pow
             anchor = row["anchor"] if row["listed"] else _log_or_none(stand_in(**row["stand_in"], rule=rule))
             for week, live in row["live"].items():
                 w = weight_of(held[row["season"]], power, row["position"], int(week), row["last_week"])
-                guess = live if anchor is None else anchor + w * (live - anchor)
+                if anchor is None:
+                    guess = live
+                elif rule == "mixed" and not row["listed"]:
+                    guess = math.log(mix(math.exp(anchor), live, w))
+                else:
+                    guess = anchor + w * (live - anchor)
                 end = int(week) == row["last_week"] + 1
                 for group in (("all",) if row["listed"] else ("unlisted", "all")):
                     by_group[group][(row["season"], int(week), end)].append((guess, row["target"]))

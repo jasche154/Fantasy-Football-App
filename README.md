@@ -1024,22 +1024,24 @@ that week's games on; only scoring a week reads its real points.
   anchor^(1 - w) x exp(mean)^w: the anchor is the value of his pick on that August's dynasty startup list (else
   a stand-in: his preseason dynasty value or preseason rookie floor, at least the value of the list's last pick, as
   a healthy price when a preseason injury already lowered his preseason ranks), the mean is a running mean of the
-  log live value (each week moves it 0.4 of the way; an injured player's waits for his return) and w = full x
-  (week / (last week + 1))^0.25: 0 at the startup draft, so a listed player is drafted at the market's price (Breece
-  Hall 2023 912, before 588), about a third by week 1 and two thirds to three quarters by the end (weeks 0 / 1 / 2 /
-  4 / 8 / end: QB 0 / 0.33 / 0.39 / 0.46 / 0.55 / 0.68, RB 0 / 0.35 / 0.42 / 0.50 / 0.60 / 0.74, WR 0 / 0.36 / 0.43
-  / 0.51 / 0.60 / 0.75, TE 0 / 0.32 / 0.38 / 0.45 / 0.53 / 0.66). The evidence alone would jump from 0 to about
-  0.55 at week 1 (the week-1 model already earns half the weight); the power is the smoothest whose held-out error is
-  within 0.5% of the best. All of it is fitted by `python -m
+  log live value (each week moves it 0.5 of the way; an injured player's waits for his return) and w = full x
+  (week / (last week + 1))^0.2: 0 at the startup draft, so a listed player is drafted at the market's price (Breece
+  Hall 2023 912, before 588), about 0.4 by week 1 and two thirds to three quarters by the end (weeks 0 / 1 / 2 /
+  4 / 8 / end: QB 0 / 0.37 / 0.43 / 0.49 / 0.57 / 0.67, RB 0 / 0.40 / 0.46 / 0.53 / 0.61 / 0.72, WR 0 / 0.41 / 0.47
+  / 0.54 / 0.62 / 0.73, TE 0 / 0.37 / 0.42 / 0.48 / 0.55 / 0.66). The evidence alone would jump from 0 to more than
+  half at week 1 (the week-1 model already earns that weight); the power is the smoothest whose held-out error is
+  within 0.5% of the best, and what is left of the jump shows as a step after the draft (Hall 912 -> 751 in week 1). All of it is fitted by `python -m
   services.replay_dynasty_anchor --fit` (`replay_dynasty_anchor.json`, about 15 minutes) on the market's own
   verdict: next August's dynasty list, 2018-2024, 756 player-seasons, aged a year through the age curve.
-  Leave-season-out RMSE of the log value at the season's end 0.777 (0.765 with the jump at week 1), against 0.967
-  for the live value alone and 1.005 for the anchor alone (QB 0.741, RB 0.803, WR 0.774, TE 0.761). The stand-in
-  was chosen the same way, on the 157 player-seasons a list lacked and next August's had (RMSE over every week / at
-  the end): last season's list aged a year 1.299 / 1.023 (best, but a season does not carry last season's list),
-  the stand-in above 1.332 / 1.041, the live value alone 1.462 / 1.198, the old rule 1.685 / 1.233. Puka Nacua 2023
-  reads 162 at week 9 (before 123; next August's list says about 712), Cordarrelle Patterson 2021 107 (before 416;
-  next August's, aged back, 80), C.J. Stroud 2023 superflex no longer fades with his floor (228 -> 225 -> 388 by week
+  Leave-season-out RMSE of the log value at the season's end 0.782, against 0.956
+  for the live value alone and 1.005 for the anchor alone (QB 0.750, RB 0.810, WR 0.780, TE 0.750). A stand-in is
+  a bound, not a market price (the list ended before him), so it is blended in chart points, (1 - w) x anchor + w x
+  live, and a tiny one never holds a real breakout down. That was chosen the same way, on the 157 player-seasons a
+  list lacked and next August's had (RMSE over every week / at the end): the chart-point blend 1.141 / 0.897, last
+  season's list aged a year 1.220 / 0.974 (a season does not carry last season's list), the same stand-in blended
+  like a listed price 1.254 / 0.993, the live value alone 1.406 / 1.174, the old rule 1.464 / 1.087. Puka Nacua 2023
+  reads 544 at week 9 (before 123; next August's list, aged back, 1132), Cordarrelle Patterson 2021 69 (before 416;
+  next August's, aged back, 80), C.J. Stroud 2023 superflex no longer fades with his floor (244 -> 461 by week
   9). In
   superflex the listed QBs are re-slotted as the one-season superflex chart re-slots QBs, in the dynasty list's QB
   order (Spearman with three seasons of superflex points over replacement 2018-2023: all 0.636, QB 0.559; the

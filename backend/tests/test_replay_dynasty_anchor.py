@@ -85,8 +85,7 @@ def test_a_player_the_list_lacks_is_anchored_on_his_preseason_value_at_least_the
     w = anchor.weight("WR", 1, data.last_week)
 
     assert value.pre_chart >= last
-    assert value.healthy_chart == pytest.approx(math.exp((1 - w) * math.log(value.pre_chart) + w * math.log(live)),
-                                                rel=0.01)
+    assert value.healthy_chart == pytest.approx((1 - w) * value.pre_chart + w * live, rel=0.01)   # `mix`: a stand-in
     unlisted = [v for v in _by_id(data, 9).values() if v.position in ("QB", "RB", "WR", "TE")
                 and v.player_id not in data.dynasty_adp]
     assert all(v.pre_chart >= last - 0.1 for v in unlisted)                 # an unpriced one too: no live value alone
@@ -100,6 +99,23 @@ def test_the_stand_in_rules():
     assert anchor.stand_in(3.0, 0.0, 10.0, rule="none") == 0.0
     assert anchor.stand_in(3.0, 0.0, 10.0, previous=200.0, rule="previous") == 200.0
     assert anchor.stand_in(3.0, 0.0, 10.0, previous=0.0, rule="previous") == 10.0
+    assert anchor.stand_in(3.0, 0.0, 10.0, rule="mixed") == anchor.stand_in(3.0, 0.0, 10.0, rule="floored")
+
+
+def test_a_stand_in_anchor_is_blended_in_chart_points_so_a_breakout_is_not_pinned():
+    # Arrange: a player the list lacks, anchored at 12, whose live value has reached 850 by week 9
+    low, live = 12.0, math.log(850.0)
+
+    # Act
+    w = anchor.weight("WR", 9, END)
+    unlisted = sum(anchor.anchored(BASE, "WR", 9, low, 850.0, 0.0, live, listed=False)[:2])
+    listed = sum(anchor.anchored(BASE, "WR", 9, low, 850.0, 0.0, live)[:2])
+
+    # Assert: (1 - w) x 12 + w x 850 against the market blend 12^(1 - w) x 850^w, which a real price deserves
+    assert 0 < w < 1 and anchor.STAND_IN == "mixed"
+    assert unlisted == pytest.approx((1 - w) * low + w * 850.0) and unlisted >= w * 850.0
+    assert listed == pytest.approx(low ** (1 - w) * 850.0 ** w) and listed < unlisted / 2
+    assert anchor.mix(low, live, 0.0) == low                                # the draft: his anchor either way
 
 
 def test_the_value_moves_less_from_week_to_week_than_the_live_value():

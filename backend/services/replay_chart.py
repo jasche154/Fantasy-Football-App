@@ -423,8 +423,8 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
                                                      max(pre, pre_floors.get(pid, 0.0)))
             if pid not in anchors:                      # a stand-in read off preseason prices: a healthy price
                 anchor = _healthy_stand_in(data, row, anchor, end_week)
-            expert, model_part, pull, mean = replay_dynasty_anchor.anchored(data, position, week, anchor, expert,
-                                                                            model_part, previous.get(pid))
+            expert, model_part, pull, mean = replay_dynasty_anchor.anchored(
+                data, position, week, anchor, expert, model_part, previous.get(pid), listed=pid in anchors)
             if means is not None and mean is not None:
                 means[pid] = previous.get(pid, mean) if pid in frozen else mean
             expert, model_part = _floored(expert, model_part, floors.get(pid, 0.0))    # an anchor below his floor
