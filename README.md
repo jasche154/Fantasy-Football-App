@@ -977,10 +977,10 @@ that week's games on; only scoring a week reads its real points.
   seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a
   dynasty list (the live and simulated seasons). `python -m services.replay_chart_eval --dynasty` scores the
   preseason chart against real points over replacement summed over that season and the next two, each season on
-  an age curve fitted without it: 2018-2023 mean Spearman 0.621, against 0.602 for the old dynasty-board chart and
-  0.578 for the one-season chart; QB 0.582 (one-season 0.576), RB 0.658 (0.620), WR 0.652 (0.585), TE 0.562
-  (0.545); first- and second-year players 0.488 (0.464). Over all eight seasons 0.617 (0.585), with QB 0.538 below
-  the one-season 0.549 (2024, two seasons to sum, is the one that loses). Redraft and keeper leagues are untouched.
+  an age curve fitted without it: 2018-2023 mean Spearman 0.622, against 0.602 for the old dynasty-board chart and
+  0.578 for the one-season chart; QB 0.597 (one-season 0.576), RB 0.657 (0.620), WR 0.651 (0.585), TE 0.561
+  (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons 0.617 (0.585), with QB 0.548 level
+  with the one-season 0.549 (2024, two seasons to sum, is the one that loses). Redraft and keeper leagues are untouched.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the

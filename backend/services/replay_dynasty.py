@@ -17,10 +17,10 @@ The trade chart does not read the board: `redraft(view)` hands replay_freeze.cha
 (still marked), so a dynasty value is the one-season chart x what the dynasty market pays for his age
 (replay_dynasty_age) with the rookie floor, the same formula with or without a list. Measured
 (`python -m services.replay_chart_eval --dynasty`, the age curve fitted without the season scored): Spearman with
-real points over replacement summed over seasons S..S+2, mean of 2018-2023 (the six with three to sum): 0.621 against
-0.602 for the old board-priced chart and 0.578 for the one-season chart; QB 0.582 (one-season 0.576, board 0.564),
-RB 0.658, WR 0.652, TE 0.562 (0.545, 0.505), first- and second-year players 0.488 (0.464). Over all eight seasons
-0.617 (0.603, 0.585), but QB 0.538 against 0.549: 2024 (two seasons to sum) is the one that loses.
+real points over replacement summed over seasons S..S+2, mean of 2018-2023 (the six with three to sum): 0.622 against
+0.602 for the old board-priced chart and 0.578 for the one-season chart; QB 0.597 (one-season 0.576, board 0.564),
+RB 0.657, WR 0.651, TE 0.561 (0.545, 0.505), first- and second-year players 0.486 (0.464). Over all eight seasons
+0.617 (0.603, 0.585), QB 0.548 against 0.549: 2024 (two seasons to sum) is the one that loses.
 
 Cached per season object; `view(data.as_of(w))` is `view(data).as_of(w)`, so a view's as_of copies are the
 season's own. `for_league` is the one place a league's season passes through on its way to the engine and the
