@@ -15,7 +15,9 @@ FantasyFootballCalculator's), moves its ADP onto that board, which the CPU draft
   player's ADP spread is dropped (the draft's own spread by pick stands in: replay_draft).
 - superflex: a season on the 2-QB list keeps it in `players` and gets the dynasty board as its league-scoring
   list (`scoring_adp`), so replay_superflex.view places each QB at the dynasty pick of the non-QB slot the 2-QB
-  list puts him in.
+  list puts its QB of the same rank in: the QBs' 2-QB ADPs are first handed out again in dynasty board order
+  (`_qbs_reordered`), so the board's QB order is the dynasty market's, as the anchor's
+  (replay_dynasty_anchor.superflex_picks), not the 2-QB redraft list's.
 - no dynasty list (a season FFC has none for, the live season, a simulated future): the season itself, marked.
 
 The trade chart does not read the board: `redraft(view)` hands replay_freeze.chart_view the season before the move
@@ -85,9 +87,24 @@ def view(data: SeasonData) -> SeasonData:
     marked = replace(data, dynasty=True)
     if not data.dynasty_adp:
         return marked
-    moved = priced(marked, board(data.dynasty_adp, replay_superflex.one_qb(data).players, data.age))
+    picks = board(data.dynasty_adp, replay_superflex.one_qb(data).players, data.age)
+    moved = priced(_qbs_reordered(marked, picks) if data.adp_format == TWO_QB else marked, picks)
     _REDRAFT[moved] = marked
     return moved
+
+
+def _qbs_reordered(data: SeasonData, picks: Mapping[int, float]) -> SeasonData:
+    """A 2-QB season with its QBs' 2-QB ADPs handed out again in dynasty board order (`picks`, stand-ins included;
+    a QB the board lacks after those, in his 2-QB order): the same QB slots, so replay_superflex.view puts QB n of
+    the dynasty board where replay_dynasty_anchor.superflex_picks prices him. A moved QB's spread is dropped."""
+    qbs = [p for p in data.players.values() if p.position == "QB" and p.adp is not None]
+    order = sorted(qbs, key=lambda p: (picks.get(p.player_id, float("inf")), p.adp, p.player_id))
+    new = dict(zip((p.player_id for p in order), sorted(p.adp for p in qbs)))
+
+    def moved(p: PoolPlayer) -> PoolPlayer:
+        adp = new.get(p.player_id, p.adp)
+        return p if adp == p.adp else replace(p, adp=adp, adp_stdev=None)
+    return replace(data, players=MappingProxyType({pid: moved(p) for pid, p in data.players.items()}))
 
 
 def redraft(data: SeasonData) -> SeasonData:
