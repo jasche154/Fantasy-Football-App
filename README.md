@@ -960,6 +960,13 @@ that week's games on; only scoring a week reads its real points.
   cache) plus the seasons since; anyone found by neither has no age. `SeasonData.rookie_pick` holds a player's draft
   capital in his first two seasons: his place on his rookie season's rookie list (a class with no list, 2024 and
   the live season, by NFL draft pick among its backs, receivers and tight ends: QBs placed that way scored worse) and his games before this season.
+  **A dynasty league always has them**: a season prepared before these steps existed still reads as ready, so
+  `replay_dynasty_data.ensure` runs the three steps (each skipping what it has: a few seconds the first time, nothing
+  after) when a dynasty league is created, when it rolls to its next season, and in the background update
+  (`services/auto_update.py`) for every dynasty league's real season, so a league already under way gets its lists.
+  It skips a turn while a Prepare or a stats load runs, and a download that fails is retried next time; a dynasty
+  league whose season still knows no player's experience is refused (503) rather than started without rookies.
+  Keeper leagues read none of it.
   A season simulated whole ages every real player a year; a simulated rookie takes the offseason file's optional
   `age`, else the median age of his position in the 2018-2025 NFL drafts (QB 23, RB/WR/TE 22, K 23).
   **Dynasty prices** (`services/replay_dynasty.py`, `replay_dynasty_value.py`, `replay_dynasty_age.py`; a dynasty
@@ -1564,11 +1571,17 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
 - **Dynasty**: a startup draft in any season, then every player is kept for good. Benches go up to 18 spots
   (27-man rosters; other leagues stop at 10), and each team has 1-3 IR spots (a setting of every league,
   default 1). Each year a **rookie draft** follows: linear (the same order every round), 3-5 rounds (default 4),
-  rookies only (`SeasonData.experience` 0: a player in his first NFL season, a preseason fact), the board ranked
-  by that year's rookie-draft ADP. Its order comes from last season's final places: the teams that missed the
+  rookies only (`SeasonData.experience` 0: a player in his first NFL season, a preseason fact), held as if a few
+  weeks after the NFL draft: the board ranked by that year's rookie-draft ADP; a rookie without one (no 2024 or live
+  season list, or one the list leaves out: after everyone on it) by where a rookie taken at his NFL pick at his
+  position usually goes (`python -m services.replay_rookie_order --fit` -> `replay_rookie_order.json`: per position,
+  rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
+  NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far
+  too low); an undrafted rookie last, by redraft ADP. The draft room's Rank, ADP and Rd columns are that order and
+  that rookie-draft ADP (or the stand-in place), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
   playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
-  season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by rookie ADP
+  season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by that order
   with its usual draft noise and position taste, and no roster-building rules. Rosters may run over the limit
   during it; afterwards every CPU **cuts down** at once (lowest healthy dynasty chart first, so a star on
   preseason PUP is held, never a player it needs to field a lineup), and if you are over the limit the league waits in a **cut** step (Drop on your roster) until
@@ -2402,7 +2415,7 @@ League parameters accepted by every valuation endpoint: `scoring=ppr|half|std`,
 | GET | `/api/replay/seasons` | Which past seasons can be replayed (readiness per season, with its `last_week`), the simulated ones (`simulated`: the live and future season, `through`, `ready`, `can_start_now`, `reason`) and the running data import |
 | POST | `/api/replay/seasons/{season}/prepare?force=` | Import that season's results, ADP, pre-game projections and injury tags in the background |
 | GET | `/api/replay/games` | Saved replay leagues, most recently played first |
-| POST | `/api/replay/games` | Body `{"season": 2019, "teams": 12, "scoring": "half", "draft_slot": 6, "waiver_mode": "wednesday", "difficulty": "normal", "playoff_end_week": 17, "playoff_teams": 6, "name": "...", "seed": 1}` (only `season` is required; it may be `"random"`; teams 4/6/8/10/12/14/16; `playoff_end_week` 16/17/18 (default 17; 422 when the season is shorter; a random season is drawn from the ready seasons that long), `playoff_teams` 4-8 (default by league size), the regular season is what the playoff rounds leave before the final; `waiver_mode` `"wednesday"`, `"faab"` (blind bids from $100) or `"none"` (free agency only); `difficulty` `"hard"`; `start` `"full"` (default) or `"now"`, the live season only: draft today and play from the next week; `mode` `"redraft"` (default), `"dynasty"` or `"keeper"` with `rookie_rounds` 3-5, `rookie_order` `"standings"`/`"lottery"`, `keepers` 1-6, `keeper_cost` `"free"`/`"round"`; `ir_slots` 1-3; `bench` 1-10, up to 18 in a dynasty league); `season` may also be the live or future season, whose simulated season is built and saved with the league; a new league, drafted up to your first pick |
+| POST | `/api/replay/games` | Body `{"season": 2019, "teams": 12, "scoring": "half", "draft_slot": 6, "waiver_mode": "wednesday", "difficulty": "normal", "playoff_end_week": 17, "playoff_teams": 6, "name": "...", "seed": 1}` (only `season` is required; it may be `"random"`; teams 4/6/8/10/12/14/16; `playoff_end_week` 16/17/18 (default 17; 422 when the season is shorter; a random season is drawn from the ready seasons that long), `playoff_teams` 4-8 (default by league size), the regular season is what the playoff rounds leave before the final; `waiver_mode` `"wednesday"`, `"faab"` (blind bids from $100) or `"none"` (free agency only); `difficulty` `"hard"`; `start` `"full"` (default) or `"now"`, the live season only: draft today and play from the next week; `mode` `"redraft"` (default), `"dynasty"` or `"keeper"` with `rookie_rounds` 3-5, `rookie_order` `"standings"`/`"lottery"`, `keepers` 1-6, `keeper_cost` `"free"`/`"round"`; `ir_slots` 1-3; `bench` 1-10, up to 18 in a dynasty league); `season` may also be the live or future season, whose simulated season is built and saved with the league; a new league, drafted up to your first pick; a dynasty league first loads its season's dynasty lists and caches if missing, 503 when no player's experience is known |
 | GET | `/api/replay/games/{id}` | Game summary: phase, week, your record and matchup, what to do next, champion |
 | POST | `/api/replay/games/{id}/next-season` | A finished dynasty or keeper league moves on to its next season (the rookie draft up to your first pick, or the keepers step); 422 for a redraft league, a season not over, or a season not played or simulated yet; 503 until a past season is prepared |
 | GET | `/api/replay/games/{id}/keepers` | A keeper league between seasons: your players with what each costs to keep and the league's limit |
