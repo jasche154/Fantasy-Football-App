@@ -953,14 +953,34 @@ that week's games on; only scoring a week reads its real points.
   rookie list naming him; anyone else (an undrafted veteran from before 2018) is unknown. Never from the season's
   own games. A season simulated whole ages every real player one season and makes its simulated rookies rookies,
   ranked for the rookie draft by the market's ADP; it has no dynasty list.
-  **Dynasty prices** (`services/replay_dynasty.py`, a dynasty league's season via `for_league`): each player's
-  ADP is his dynasty pick; the players the list lacks follow in their redraft order after its last pick; kickers
-  and defenses keep their redraft pick; a superflex league gets the board as its 1-QB list, so its QBs are placed
-  as the 2-QB list places them. The chart reads it like any ADP (the value curve per position, the preseason
-  order, `star`). `python -m services.replay_chart_eval --dynasty` scores the preseason chart against real points
-  over replacement summed over that season and the next two: Spearman 0.602 on the dynasty view against 0.578 on
-  the redraft chart (2018-2023 mean; better at RB and WR, worse at QB and TE); taking the preseason expert ranks
-  from the dynasty board as well scored 0.595 and was left out. A season without a dynasty list prices as redraft.
+  **Ages** (step "birth_dates", `services/replay_birth_dates.py`): nflverse's birth dates (`load_players`) are
+  downloaded by Prepare into the git-ignored `backend/data/cache/birth_dates.json` (again only once a season's
+  September 1 has passed since the last download, or on a forced run); a season build reads the cache alone and
+  sets `SeasonData.age`, each player's whole years on September 1, else his age at the NFL draft (the draft-picks
+  cache) plus the seasons since; anyone found by neither has no age. `SeasonData.rookie_pick` holds a player's draft
+  capital in his first two seasons: his place on his rookie season's rookie list (a class with no list, 2024 and
+  the live season, by NFL draft pick among its backs, receivers and tight ends: QBs placed that way scored worse) and his games before this season.
+  A season simulated whole ages every real player a year; a simulated rookie takes the offseason file's optional
+  `age`, else the median age of his position in the 2018-2025 NFL drafts (QB 23, RB/WR/TE 22, K 23).
+  **Dynasty prices** (`services/replay_dynasty.py`, `replay_dynasty_value.py`, `replay_dynasty_age.py`; a dynasty
+  league's season via `for_league`): the CPU startup draft and the ADP column follow that year's dynasty list (each
+  listed player at his pick, the rest after its last pick in redraft order, kickers and defenses at their redraft
+  pick; a superflex league gets the board as its 1-QB list). The trade chart is the one-season chart times what the
+  dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
+  services.replay_dynasty_age --fit` on every stored season with a dynasty list (each player on both lists: the
+  chart value of his dynasty pick over that of his one-season pick, the mean log ratio by position and age, made
+  non-increasing in age). The curve at 21 / 25 / 29 / 33: QB 2.01 / 1.39 / 1.12 / 0.84, RB 1.22 / 0.90 / 0.73 /
+  0.52, WR 2.10 / 1.23 / 0.82 / 0.63, TE 3.25 / 1.39 / 0.87 / 0.53 (an unknown age: 1.0; the youngest and oldest
+  ages with fewer than 10 players are pooled with the next age, so four 21-year-old tight ends set no price). On top, a rookie or
+  second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list,
+  fading to nothing over his first 34 NFL games (two seasons: the one hand-set number, the user's "first two
+  seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a
+  dynasty list (the live and simulated seasons). `python -m services.replay_chart_eval --dynasty` scores the
+  preseason chart against real points over replacement summed over that season and the next two, each season on
+  an age curve fitted without it: 2018-2023 mean Spearman 0.622, against 0.602 for the old dynasty-board chart and
+  0.578 for the one-season chart; QB 0.597 (one-season 0.576), RB 0.657 (0.620), WR 0.651 (0.585), TE 0.561
+  (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons 0.617 (0.585), with QB 0.548 level
+  with the one-season 0.549 (2024, two seasons to sum, is the one that loses). Redraft and keeper leagues are untouched.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
@@ -1548,7 +1568,9 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   A league that jumped in mid-season plays full seasons afterwards; a live-only league stays one only on a live
   season. **History** (`GET .../history`) lists your place and record in every finished season; the keepers
   screen is `GET/POST .../keepers`. Everything between seasons reads the new season as of before week 1, so it
-  shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`).
+  shows nothing of its games. Dynasty prices follow that year's dynasty market (`services/replay_dynasty.py`):
+  young players and fresh high rookie picks are worth more (the age curve and the rookie floor above). In a dynasty
+  league every player row and the player card show his age ("Age 24") and "Rookie" / "2nd year" beside his team.
 - **Trading rookie draft picks** (dynasty, `services/replay_picks.py`): every team owns one pick per round of
   each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
   players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
@@ -1573,13 +1595,49 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   (`replay_trade_ai.PICK_WEEKS`, set by hand), and only as the race says once it has formed (league week 4):
   a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when it is out of one. Measured on
   the test league: about one CPU offer in six carries a pick (three in four before these rules).
+- **Rebuilding and contending** (dynasty, `services/replay_outlook.py`, `services/replay_rebuild.py`): each CPU
+  reads its season as **contend**, **rebuild** or **hold**, from what anyone can see. From league week 4 it works
+  out its odds of ending on the right side of the playoff line: its wins against the last team in (or the first
+  team out), half a game for holding the tiebreak, over two coin-flip records for the weeks left (one game out in
+  week 5 is about 25%; three out in week 10 about 1%). It contends at 50% or better and keeps contending down to
+  35%; it rebuilds below 15% (20% when its value sits in old players: the league's oldest third of rosters by the
+  chart-weighted dynasty age multiple, `replay_dynasty_age.multiplier`) and keeps rebuilding up to 15 points
+  above that; a young roster (the youngest third) never rebuilds, it holds. The bands are replayed from the
+  results each time, so one game never flips a team, and nothing is stored. During the offseason and the rookie
+  draft, and until the new race forms, the read is last season's finish: playoff teams contend, the bottom half
+  of the rest rebuild (or any old non-playoff roster), a young non-playoff roster holds. With no ages on record
+  the record alone decides. These odds thresholds are hand-set (when a manager gives up is about people, not
+  football). Keeper and redraft leagues keep the plain read (in a playoff spot or out of one).
+  - **Prices**: a rebuilder marks his players by a quarter of the market's age multiple past 1, at most 2% either
+    way (an old player down, a young one up) and rookie picks 2% up; a contender the reverse (a contender persona
+    keeps its own pick terms instead). A rebuilder feels losing a starter at half weight. The 2% caps are what the
+    two-CPU chain allows (`tests/test_replay_rebuild_chains.py`): buying a veteran from a rebuilder and selling him
+    to a contender, or a pick the other way, may gain nothing past one CPU's round-trip ceiling over what two
+    different CPUs already allowed before outlooks. Measured over all 121 persona pairs: no veteran chain gained
+    anything; the best pick chain ends 0.4% ahead (inside the 2% ceiling). At 6% a contender-to-contender veteran
+    chain gained 9.6 points, so the caps stay at 2%.
+  - **Selling veterans**: a rebuilder shops a veteran (a skill player the market marks down 10% or more for age)
+    to the contenders for one or two of their picks, with or without one of their young players, in a seeded half
+    of its weeks, and makes at most one such sale a week; a player named in an offer from or to his team in the
+    last three weeks is not offered again. It also offers the user a veteran for his picks (a seeded 15% of weeks,
+    when the user is not rebuilding and has no offer that week; with a full roster, accepting asks who to drop), and when the user is rebuilding a contender
+    offers its picks for the user's veteran. The search adds at most 12 full evaluations per rebuilder a week. The
+    chat says it: a rebuild offer names the veteran in the manager's voice, and a CPU that turns to rebuilding
+    posts that it is open for business, naming his best veteran. The standings and the trade builder show a
+    **Rebuilding** or **Contending** chip (public: it follows the standings and roster ages).
+  - **Measured** on the 12-team test league over six seeds through the deadline, with a stand-in age curve (the
+    real one comes from birth dates): 13 CPU-CPU rebuild sales (one or two veterans per rebuilder a season); CPU-CPU
+    deals moving a pick 14 of 52 (1 of 38 without rebuild sales); offers to the user carrying a pick 10 of 35, of
+    which 4 rebuild offers (6 of 31, 19%, without them); a week's CPU moves 0.37 s on average (0.29 s without).
 - **Taxi squad** (dynasty, 0-5 spots, `services/replay_taxi.py`): a rookie or second-year player can sit on it,
   freeing his roster spot; he never starts and counts against no limit, and can be traded (he lands on the
   receiver's taxi squad when it has room). He stays there over a rollover, except one who is now past his second season: he
   comes up to the active roster then (yours too: nothing can be activated or dropped during the rookie draft).
   In season, a taxi player who can no longer sit there blocks his team's adds, claims and trades until it
   activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
-  your cut-down you can do the same (only the active roster counts), and an activation there needs no drop.
+  your cut-down you can do the same (only the active roster counts), and an activation there needs no drop. When the
+  taxi squad is full, "Swap to taxi" sends an eligible player down and brings a taxi player up in one move (no drop),
+  as a CPU does when a taxi player is worth more than its least valuable eligible bench player.
 
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be

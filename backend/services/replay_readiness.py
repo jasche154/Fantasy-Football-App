@@ -11,7 +11,7 @@ from database.models import (
     DataLoad, KickerGame, NflGame, Player, PlayerSnapCountsWeekly, PlayerStatsWeekly, ReplayAdp, ReplayExpertRank,
     ReplayInjury, ReplayProjection, TeamGameStats,
 )
-from services import replay_live, sim_draft_picks
+from services import replay_birth_dates, replay_live, sim_draft_picks
 from services.replay_adp_format import DYNASTY, DYNASTY_LISTS, ROOKIE
 from services.kdst_rankings import DST_PREFIX
 from services.projections import REGULAR_SEASON
@@ -41,13 +41,14 @@ def data_version(session: Session, season: int) -> tuple:
     # experience (replay_dynasty_lists): the earlier seasons' rookie lists and the cached draft picks
     parts.append(select(count).select_from(ReplayAdp).where(ReplayAdp.season < season, ReplayAdp.format == ROOKIE))
     found = tuple(session.execute(select(*(part.scalar_subquery() for part in parts))).one())
-    return (*found, _picks_stamp())
+    return (*found, _stamp(sim_draft_picks.PICKS_CACHE), _stamp(replay_birth_dates.BIRTHS_CACHE))
 
 
-def _picks_stamp() -> int | None:
-    """The cached draft picks' modification time (ns), None without a cache."""
+def _stamp(path) -> int | None:
+    """A cache file's modification time (ns), None without one: the draft picks (experience, draft ages) and the
+    birth dates (ages) a build reads."""
     try:
-        return sim_draft_picks.PICKS_CACHE.stat().st_mtime_ns
+        return path.stat().st_mtime_ns
     except OSError:
         return None
 

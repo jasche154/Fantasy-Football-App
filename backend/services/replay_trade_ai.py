@@ -121,13 +121,13 @@ def _menu(state: State, settings: Settings, team: Team) -> list[tuple[float, int
                   replay_picks.values(state, settings, replay_picks.owned(state, settings, team.id)).items())
 
 
-def _pays_in_picks(state: State, settings: Settings, team: Team, other: Team) -> bool:
+def _pays_in_picks(state: State, settings: Settings, know: Knowledge, team: Team, other: Team) -> bool:
     """May one of `team`'s picks go into a CPU-built deal with `other`? Only once the race has formed, and only the
     way real leagues trade them: a CPU in a playoff spot pays with its picks, and a pick goes to a CPU only when
     that CPU is out of one (a rebuilder asks for picks, the user's included). Without this a pick sweetened three
     CPU offers in four."""
-    gives = team.is_user or replay_styles.in_spot(state, settings, team.id)
-    takes = other.is_user or replay_styles.rebuilding(state, settings, other.id)
+    gives = team.is_user or replay_styles.in_spot(state, settings, team.id, know)       # `know`: the outlook he prices with
+    takes = other.is_user or replay_styles.rebuilding(state, settings, other.id, know)
     return gives and takes and not (team.is_user and other.is_user)
 
 
@@ -179,8 +179,8 @@ def _candidates(state: State, settings: Settings, know: Knowledge, sender: Team,
     theirs = [get for get in theirs if not _hated(know, sender, get[1])]
     guard, to_user, room = tv.MARKET_GUARD, sender.is_user, settings.roster_size - len(sender.roster)
     dealing = _dealing_picks(state, receiver)
-    my_picks = _menu(state, settings, sender) if dealing and _pays_in_picks(state, settings, sender, receiver) else []
-    their_picks = _menu(state, settings, receiver) if dealing and _pays_in_picks(state, settings, receiver, sender) else []
+    my_picks = _menu(state, settings, sender) if dealing and _pays_in_picks(state, settings, know, sender, receiver) else []
+    their_picks = _menu(state, settings, receiver) if dealing and _pays_in_picks(state, settings, know, receiver, sender) else []
     found = []
 
     def consider(give: Package, get: Package) -> bool:

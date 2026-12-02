@@ -204,16 +204,18 @@ def test_a_keeper_league_never_trades_in_its_draft():
 
 
 def test_the_race_during_the_draft_is_last_seasons_finish():
+    """A playoff team contends, the bottom half of the rest rebuilds (replay_outlook, no ages here), and last season's
+    read carries into the new season until its race forms."""
     settings = small()
     new, state = rolled(settings)
     places = {row.team_id: row.place for row in state.history[-1].standings}
-    out = next(team for team, place in places.items() if place > new.playoff_teams)
+    out = max(places, key=places.get)
     made = next(team for team, place in places.items() if place <= new.playoff_teams)
 
     assert st.rebuilding(state, new, out) and not st.contending(state, new, out)
     assert st.contending(state, new, made) and not st.rebuilding(state, new, made)
     started = replace(state, phase="open", week=1)
-    assert not st.rebuilding(started, new, out) and not st.contending(started, new, made)   # neutral before CONTEND_FROM
+    assert st.rebuilding(started, new, out) and st.contending(started, new, made)
 
 
 def test_trades_during_the_draft_have_no_hindsight():

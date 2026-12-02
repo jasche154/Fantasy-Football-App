@@ -140,18 +140,21 @@ def verdict(game: Game, found: Verdict) -> dict:
             "suggestion": found.suggestion, "premium": round(found.premium, 1)}
 
 
-def pick_ref(game: Game, pick_id: int) -> dict:
-    """PickRef: a rookie draft pick (dynasty), its value on the trade chart now (replay_picks.value)."""
+def pick_ref(game: Game, pick_id: int, value: float | None = None) -> dict:
+    """PickRef: a rookie draft pick (dynasty), its value on the trade chart now (`value`, else replay_picks.value)."""
     state, pick = game.state, replay_picks.parse(pick_id)
     return {"id": pick_id, "season": pick.season, "round": pick.round,
             "original_team": team_ref(game, rs.team(state, pick.team)),
             "owner": team_ref(game, rs.team(state, replay_picks.owner(state, pick_id))),
             "label": replay_picks.label(state, pick_id),
-            "value": replay_picks.value(state, game.settings, game.know, pick_id)}
+            "value": replay_picks.value(state, game.settings, game.know, pick_id) if value is None else value}
 
 
 def pick_refs(game: Game, ids: tuple[int, ...]) -> list[dict]:
-    return [pick_ref(game, pid) for pid in replay_picks.split(ids)[1]]
+    """The picks among `ids`, priced together (the standings read once)."""
+    picks = replay_picks.split(ids)[1]
+    values = replay_picks.values(game.state, game.settings, picks, game.know)
+    return [pick_ref(game, pid, values[pid]) for pid in picks]
 
 
 def offer_row(game: Game, offer: Offer) -> dict:
@@ -183,7 +186,7 @@ def trades(game: Game) -> dict:
             "offers": [{**offer_row(game, offer), **_preview(game, offer)} for offer in pending],
             "results": [offer_row(game, offer) for offer in reversed(state.offers) if offer.id not in waiting],
             "shops": _shops(game),
-            "picks": [pick_ref(game, pid) for team in state.teams for pid in replay_picks.owned(state, settings, team.id)]}
+            "picks": pick_refs(game, tuple(pid for team in state.teams for pid in replay_picks.owned(state, settings, team.id)))}
 
 
 def _shops(game: Game) -> list[dict]:

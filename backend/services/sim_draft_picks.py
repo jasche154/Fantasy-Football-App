@@ -16,7 +16,7 @@ from integrations.weekly_sources import TEAM_ALIASES
 log = logging.getLogger(__name__)
 
 PICKS_CACHE = Path(__file__).resolve().parent.parent / "data" / "cache" / "draft_picks.json"
-PICK_FIELDS = ("season", "pick", "team", "gsis_id", "position", "pfr_player_name", "college")
+PICK_FIELDS = ("season", "pick", "team", "gsis_id", "position", "pfr_player_name", "college", "age")
 SETTLED_MONTH = 9           # a draft's download is final from September 1 of its year (gsis ids fill in by then)
 
 
@@ -43,6 +43,20 @@ def cached_draft_seasons() -> dict[str, int]:
     """{gsis id: the season he was drafted in} from PICKS_CACHE alone, never a download (a Replay season build reads
     it: replay_dynasty_lists; replay_data's prepare fills the cache). Empty without a readable cache."""
     return {r["gsis_id"]: int(r["season"]) for r in _cached_picks().get("rows", []) if r.get("gsis_id")}
+
+
+def cached_draft_order(season: int) -> dict[str, int]:
+    """{gsis id: overall pick} of `season`'s draft class from PICKS_CACHE alone (a Replay season with no rookie list
+    orders its rookies' draft capital by it: replay_dynasty_lists.rookie_picks)."""
+    return {r["gsis_id"]: int(r["pick"]) for r in _cached_picks().get("rows", [])
+            if r.get("gsis_id") and r["season"] == season and isinstance(r.get("pick"), int)}
+
+
+def cached_draft_ages() -> dict[str, tuple[int, int]]:
+    """{gsis id: (draft season, his age at the draft)} from PICKS_CACHE alone: Replay ages' fallback for a player
+    without a birth date (replay_dynasty_lists.ages). A cache saved before `age` was kept has none (empty)."""
+    return {r["gsis_id"]: (int(r["season"]), int(r["age"])) for r in _cached_picks().get("rows", [])
+            if r.get("gsis_id") and isinstance(r.get("age"), int)}
 
 
 def _settled(cached: dict) -> set[int]:

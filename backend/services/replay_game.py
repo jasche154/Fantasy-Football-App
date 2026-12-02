@@ -51,7 +51,7 @@ from services import (
     replay_state as rs,
     replay_trade_ai, replay_trades, replay_values as rv, replay_waiver_ai, replay_waivers,
 )
-from services import replay_taxi
+from services import replay_rebuild, replay_taxi
 from services.replay_pool import SeasonData
 from services.replay_state import Offer, Settings, State
 from services.replay_trades import OfferExpired, Verdict       # re-exported for the routes
@@ -150,7 +150,9 @@ def start_week(state: State, settings: Settings, data: SeasonData, seed: int) ->
     state, opened = replay_mood.refresh_shops(state, settings, know, seed, played)
     state = replay_chat.shop_lines(state, opened, know, seed)
     before = len(state.offers)
+    state = replay_rebuild.cpu_sales(state, settings, know, seed)          # dynasty: rebuilders sell veterans first
     state = replay_trade_ai.cpu_trades(state, settings, know, seed)
+    state = replay_rebuild.user_offer(state, settings, know, seed)         # when the week brought the user no offer
     made = [offer.id for offer in state.offers[before:]]
     state = replay_chat.label_offers(replay_chat.trade_reactions(state, made, know, seed), know, seed, played, settings)
     state = replace(state, locked=(), phase="open")
@@ -173,7 +175,7 @@ def _after_games(state: State, settings: Settings, data: SeasonData, seed: int) 
     """The chat about the week just scored (this week's shops open at start_week, after the CPUs' moves)."""
     know = knowledge(state, settings, data, seed=seed)
     played = data.as_of(state.results[-1].week + 1)     # the games just scored are known now (snap counts, tags)
-    return replay_chat.after_week(state, settings, know, seed, played)
+    return replay_chat.rebuild_lines(replay_chat.after_week(state, settings, know, seed, played), settings, know, seed)
 
 
 def _play(state: State, settings: Settings, data: SeasonData, seed: int) -> State:
@@ -296,11 +298,13 @@ def ir_activate(state: State, settings: Settings, data: SeasonData, player_id: i
     return replay_ir.activate(state, settings, know, rs.user_team(state).id, player_id, drop, swap)
 
 
-def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, *, seed: int) -> State:
+def taxi_place(state: State, settings: Settings, data: SeasonData, player_id: int, swap: int | None = None, *,
+               seed: int) -> State:
     """The user moves a rookie or second-year player from the active roster to the taxi squad (in the cut-down it
-    counts as a cut: the season starts once the active roster fits)."""
+    counts as a cut: the season starts once the active roster fits); `swap`, a taxi player, comes up in his place."""
     know = knowledge(state, settings, data, seed=seed)
-    return _cut_down(replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id), settings, data, seed)
+    return _cut_down(replay_taxi.place(state, settings, know, rs.user_team(state).id, player_id, swap),
+                     settings, data, seed)
 
 
 def taxi_activate(state: State, settings: Settings, data: SeasonData, player_id: int, drop: int | None = None, *,

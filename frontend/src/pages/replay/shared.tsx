@@ -17,7 +17,7 @@
  *   openPlayer  opens the hub's player drawer for a player id
  * POSTs that answer something else (evaluateReplayTrade) are called directly, not through `act`.
  *
- * Pieces: ReplayPlayerCell, ReplayHypeStar (+ hypeLabel), ReplayBuzzChip (+ buzzLabel), ReplayInjuryBadge (+ isHardTag, canGoOnIr, injuryLabel), ReplayIrBlockedNotice, ReplayPositionChip, PositionTabs (+ positionParam), TeamSelect, ConfirmButton,
+ * Pieces: ReplayPlayerCell, ReplayAgeNote (+ ageNote), ReplayHypeStar (+ hypeLabel), ReplayBuzzChip (+ buzzLabel), ReplayInjuryBadge (+ isHardTag, canGoOnIr, injuryLabel), ReplayIrBlockedNotice, ReplayPositionChip, PositionTabs (+ positionParam), TeamSelect, ConfirmButton,
  * useKeyedAct (act with a pending state and a refusal per button), ReplayDrawer (the dialog frame, in ReplayDrawer.tsx),
  * EventList (+ groupEvents), formatPoints, formatRecord, ordinal, viewHash, REPLAY_VIEWS.
  */
@@ -32,6 +32,7 @@ import type {
   ReplayInjuryTag,
   ReplayPlayerRef,
   ReplayPlayerRow,
+  ReplayTeamRef,
   ReplayPosition,
   ReplayPositionFilter,
   ReplayPractice,
@@ -193,6 +194,22 @@ export function ReplayBuzzChip({ text, onOpen }: { text: string | null | undefin
   );
 }
 
+/** A dynasty league's age line, "Age 24 · Rookie" / "Age 23 · 2nd year" / "Age 30"; null when the league sends
+ * neither (any other league, or nothing known). */
+export function ageNote(player: Pick<ReplayPlayerRef, 'age' | 'experience'>): string | null {
+  const parts = [
+    player.age != null ? `Age ${player.age}` : null,
+    player.experience === 0 ? 'Rookie' : player.experience === 1 ? '2nd year' : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** The age line beside a player's team (dynasty leagues only: see ageNote). */
+export function ReplayAgeNote({ player }: { player: ReplayPlayerRef }) {
+  const note = ageNote(player);
+  return note ? <span className="player-cell__team replay-age">{note}</span> : null;
+}
+
 /** The plain Out badge, unless a hard tag already says so. */
 export function showsOut(out: boolean | undefined, injury: ReplayInjury | null | undefined): boolean {
   return !!out && !isHardTag(injury);
@@ -235,6 +252,7 @@ export function ReplayPlayerCell({ player, info = {}, onOpen }: ReplayPlayerCell
       <span className="player-cell__meta">
         <ReplayPositionChip position={player.position} />
         {player.team && <span className="player-cell__team">{player.team}</span>}
+        <ReplayAgeNote player={player} />
         {info.opponent && !info.bye && <span className="player-cell__team">vs {info.opponent}</span>}
         {info.bye && <span className="status-badge status-badge--missing">Bye</span>}
         {player.injury && <ReplayInjuryBadge injury={player.injury} />}
@@ -398,5 +416,22 @@ export function EventList({ events, showWeek = false }: EventListProps) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const OUTLOOKS: Record<NonNullable<ReplayTeamRef['outlook']>, { label: string; tone: string; hint: string }> = {
+  rebuild: { label: 'Rebuilding', tone: 'missing', hint: 'selling veterans for draft picks' },
+  contend: { label: 'Contending', tone: 'ok', hint: 'buying players who help now' },
+};
+
+/** A dynasty CPU's public outlook (from the standings and its roster's ages): who is selling and who is buying.
+ * Nothing for a team that holds, for the user and outside dynasty leagues. */
+export function ReplayOutlookChip({ outlook }: { outlook: ReplayTeamRef['outlook'] }) {
+  if (!outlook) return null;
+  const { label, tone, hint } = OUTLOOKS[outlook];
+  return (
+    <span className={`status-badge status-badge--${tone} replay-league__badge`} title={`${label}: ${hint}`}>
+      {label}<span className="sr-only">: {hint}</span>
+    </span>
   );
 }

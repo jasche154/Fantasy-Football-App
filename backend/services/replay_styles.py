@@ -5,11 +5,18 @@ player is worth in it (replay_trade_value.tally uses it for both sides):
 
 - pricing persona: a tilted manager on a skid prices like panicky (`replay_personas.pricing_persona`).
 - fan: his favourite team's players FAN_BONUS more (his own and the ones he trades for).
-- contender: while he holds a playoff spot from league week CONTEND_FROM (`contending`), a player who would
+- outlook (`outlook`, replay_outlook): "contend", "rebuild" or "hold". Outside dynasty leagues it is the plain read,
+  in a playoff spot or out of one from league week CONTEND_FROM; a dynasty league reads the race's odds, last
+  season's finish and the roster's age with hysteresis. `contending`, `rebuilding` and `in_spot` read it.
+- contender: while he contends (`contending`), a player who would
   start for him this week (his best lineup before the deal for what he sends, after it for what he gets)
   counts CONTEND_START more, anyone else (bench depth, out players) CONTEND_BENCH less. A rookie draft pick
   (dynasty, `pick_price`) is no help this season: it counts CONTEND_BENCH less to him then, and CONTEND_START more
-  once he is out of a playoff spot from that week on (`rebuilding`): contenders give picks, rebuilders ask for them.
+  once he rebuilds (`rebuilding`): contenders give picks, rebuilders ask for them.
+- a dynasty CPU's outlook on its prices (`Mind.outlook`, every persona): a rebuilder marks a player by AGE_LEAN of the
+  market's age multiple past 1 (`age_factor`: an old one down, a young one up, at most AGE_CAP) and picks PICK_LEAN up,
+  a contender the reverse (a contender persona keeps its own pick terms instead); a rebuilder also feels a lineup
+  loss at replay_trade_value.REBUILD_LOSS_WEIGHT.
 - feelings (replay_mood.feeling, on his own players): worried caps his price at the chart, and "high on"
   (`markup`) asks ATTACH_LOW over max(price, chart) at the threshold, rising to ATTACH_HIGH at ATTACH_STRONG,
   whoever buys. So a feeling and his price always point the same way, whatever the style adds.
@@ -31,13 +38,14 @@ from functools import lru_cache
 
 from types import MappingProxyType
 
-from services import replay_fans, replay_mood, replay_personas, replay_pool, replay_slots, replay_state as rs
+from services import (replay_dynasty_age, replay_fans, replay_mood, replay_outlook, replay_personas, replay_pool,
+                      replay_slots)
 from services import replay_values as rv
 from services.replay_state import Settings, State, Team
 from services.replay_values import Knowledge
 
 FAN_BONUS = 0.10                # "about 10% higher"
-CONTEND_FROM = 4                # league week: three regular-season weeks played
+CONTEND_FROM = replay_outlook.CONTEND_FROM
 CONTEND_START = 0.09            # "about 8-10% more"
 CONTEND_BENCH = 0.10            # "about 10% less"
 ATTACH_LOW, ATTACH_HIGH = 0.08, 0.15
@@ -45,6 +53,13 @@ ATTACH_STRONG = 3 * replay_mood.HIGH    # a feeling this strong (0.24) asks the 
 NEED_SHARE = 0.5                # a weakest starter below half the league's median one is a weak spot
 NEED_BONUS, NEED_DEEP_BONUS, NEED_CAP = 0.05, 0.10, 0.10
 NEED_POSITIONS = ("QB", "RB", "WR", "TE")
+# A dynasty CPU's outlook (replay_outlook) on its prices: a rebuilder marks a player by AGE_LEAN of the dynasty
+# market's own age multiple past it (an old one down, a young one up), a contender the other way, at most AGE_CAP
+# either way; picks PICK_LEAN up for a rebuilder and down for a contender. Hand-set, bounded by the two-CPU chains
+# (tests/test_replay_rebuild_chains.py): a veteran bought from a rebuilder and sold to a contender, or a pick the
+# other way, must leave the user no more ahead than one CPU's round-trip ceiling.
+AGE_LEAN, AGE_CAP = 0.25, 0.02
+PICK_LEAN = 0.02
 
 
 @dataclass(frozen=True)
@@ -60,6 +75,7 @@ class Mind:
     deep: frozenset[str] = frozenset()
     filling: frozenset[int] = frozenset()       # what it gets that would start at a position it needs
     rebuilding: bool = False                    # a contender out of a playoff spot (`pick_price`)
+    outlook: str = replay_outlook.HOLD          # dynasty leagues only: its outlook, on its prices (`age_factor`)
 
 
 def plain(persona: str, hype: float = 1.0) -> Mind:
@@ -67,33 +83,25 @@ def plain(persona: str, hype: float = 1.0) -> Mind:
     return Mind(persona, persona, hype)
 
 
-def contending(state: State, settings: Settings, team_id: int) -> bool:
-    """Does he hold a playoff spot, from league week CONTEND_FROM on?"""
-    return _in_race(state) and _in_spot(state, settings, team_id)
+def outlook(state: State, settings: Settings, know: Knowledge | None, team_id: int) -> str:
+    """"rebuild" | "contend" | "hold": what the team thinks of its season now (replay_outlook)."""
+    return replay_outlook.outlooks(state, settings, know)[team_id]
 
 
-def rebuilding(state: State, settings: Settings, team_id: int) -> bool:
-    """Is he out of a playoff spot, from league week CONTEND_FROM on?"""
-    return _in_race(state) and not _in_spot(state, settings, team_id)
+def contending(state: State, settings: Settings, team_id: int, know: Knowledge | None = None) -> bool:
+    """Is he contending? Outside dynasty leagues: in a playoff spot, from league week CONTEND_FROM on."""
+    return outlook(state, settings, know, team_id) == replay_outlook.CONTEND
 
 
-def in_spot(state: State, settings: Settings, team_id: int) -> bool:
-    """Is he in a playoff spot, from league week CONTEND_FROM on? (Before it nobody is in or out.)"""
-    return _in_race(state) and _in_spot(state, settings, team_id)
+def rebuilding(state: State, settings: Settings, team_id: int, know: Knowledge | None = None) -> bool:
+    """Is he rebuilding? Outside dynasty leagues: out of a playoff spot, from league week CONTEND_FROM on."""
+    return outlook(state, settings, know, team_id) == replay_outlook.REBUILD
 
 
-def _in_race(state: State) -> bool:
-    """During a rookie draft (week 0, no games yet) the race is last season's: on when there was one."""
-    if rs.rookie_draft(state):
-        return bool(state.history)
-    return sum(not result.playoff for result in state.results) >= CONTEND_FROM - 1
-
-
-def _in_spot(state: State, settings: Settings, team_id: int) -> bool:
-    """Holds a playoff spot now; during a rookie draft, finished last season in one."""
-    if rs.rookie_draft(state):
-        return any(row.team_id == team_id and row.place <= settings.playoff_teams for row in state.history[-1].standings)
-    return any(row["team_id"] == team_id and row["rank"] <= settings.playoff_teams for row in rs.standings(state))
+def in_spot(state: State, settings: Settings, team_id: int, know: Knowledge | None = None) -> bool:
+    """Is he in a playoff spot (contending, in a dynasty league), from league week CONTEND_FROM on? Before it nobody
+    is in or out; during a rookie draft the race is last season's."""
+    return contending(state, settings, team_id, know)
 
 
 def _healthy(know: Knowledge, roster: Sequence[int], position: str) -> list[float]:
@@ -140,9 +148,11 @@ def mind_for(state: State, settings: Settings, know: Knowledge, team: Team, send
              kept: Sequence[int] = (), needs: Needs | None = None) -> Mind:
     """The CPU's Mind for sending `sends` and keeping `kept` of what it gets (`needs`: position_needs, if known)."""
     needed, deep = (needs if needs is not None else position_needs(state, settings, know))[team.id]
-    mind = Mind(team.persona, replay_personas.now(state, team), team.hype, team.fan_of, needs=needed, deep=deep)
-    contends = team.persona == "contender" and contending(state, settings, team.id)
-    if team.persona == "contender" and not contends and rebuilding(state, settings, team.id):
+    look = outlook(state, settings, know, team.id) if settings.mode == "dynasty" else replay_outlook.HOLD
+    mind = Mind(team.persona, replay_personas.now(state, team), team.hype, team.fan_of, needs=needed, deep=deep,
+                outlook=look)
+    contends = team.persona == "contender" and contending(state, settings, team.id, know)
+    if team.persona == "contender" and not contends and rebuilding(state, settings, team.id, know):
         mind = replace(mind, rebuilding=True)
     wanted = [pid for pid in kept if know.by_id[pid].position in needed]
     if not contends and not wanted:
@@ -174,6 +184,8 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
         worth *= 1 + FAN_BONUS
     if mind.contending:
         worth *= 1 + CONTEND_START if player_id in mind.starting else 1 - CONTEND_BENCH
+    if mind.outlook != replay_outlook.HOLD:             # the hot loop: most minds hold
+        worth *= age_factor(know, mind, player_id)
     if not own:
         return worth
     felt = replay_mood.feeling(value, mind.pricing, mind.hype)
@@ -184,11 +196,24 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
     return worth
 
 
+def age_factor(know: Knowledge, mind: Mind, player_id: int) -> float:
+    """His outlook's multiple on a player (1 when he holds or the age is unknown): see AGE_LEAN."""
+    if mind.outlook == replay_outlook.HOLD or player_id not in know.age:
+        return 1.0
+    value = know.by_id[player_id]
+    tilt = min(AGE_CAP, max(-AGE_CAP, AGE_LEAN * (replay_dynasty_age.multiplier(value.position, know.age[player_id]) - 1)))
+    return 1 + tilt if mind.outlook == replay_outlook.REBUILD else 1 - tilt
+
+
 def pick_price(mind: Mind, chart: float) -> float:
-    """What he thinks a rookie draft pick worth `chart` on the trade chart is worth (module docstring)."""
+    """What he thinks a rookie draft pick worth `chart` on the trade chart is worth (module docstring): a contender's
+    own terms, else his outlook's PICK_LEAN (never both: stacked, a rebuilding contender's +12% let the user pay him
+    in picks and resell the veteran at a profit)."""
     if mind.contending:
         return chart * (1 - CONTEND_BENCH)
-    return chart * (1 + CONTEND_START) if mind.rebuilding else chart
+    if mind.rebuilding:
+        return chart * (1 + CONTEND_START)
+    return chart * {replay_outlook.REBUILD: 1 + PICK_LEAN, replay_outlook.CONTEND: 1 - PICK_LEAN}.get(mind.outlook, 1.0)
 
 
 def need_bonus(know: Knowledge, mind: Mind, sends: Sequence[int], kept_worth: Mapping[int, float],

@@ -312,6 +312,7 @@
 
 .player-cell__meta {
   display: inline-flex;
+  flex-wrap: wrap;                 /* team, age, matchup and tags: a second line on a phone, not a wider table */
   align-items: center;
   gap: var(--space-1);
 }

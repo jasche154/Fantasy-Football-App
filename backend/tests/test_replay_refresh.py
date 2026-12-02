@@ -411,9 +411,9 @@ def test_a_prepare_asked_for_during_a_rebuild_is_told_to_wait_not_that_it_is_don
     with Session(engine) as session:
         stored = system_status.read(session, replay_data.STATUS_KEY)
     assert free and (answer["season"], answer["status"], answer["step"]) == (LIVE, "running", None)
-    assert polled["status"] == "running"                        # not the old "done": the page keeps polling
-    assert (stored["season"], stored["status"]) == (2019, "done")           # the record itself is untouched
-    assert get(app[0], "/seasons")["prepare"]["status"] == "done"           # and reads as itself once the lock is free
+    assert answer["busy"] is True                               # nothing was started: the page asks again
+    assert (polled["season"], polled["status"]) == (2019, "done")           # the record is what it was, for its season
+    assert (stored["season"], stored["status"]) == (2019, "done")
     assert not replay_data._prepare_lock.locked()               # and nothing was started
 
 

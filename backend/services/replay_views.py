@@ -14,7 +14,8 @@ standings, matchup, team and playoffs only know weeks from K (asking for an earl
 player's page, the wire's stats and PlayerRow points show the real NFL weeks before K.
 
 Shared pieces
-  TeamRef    {team_id, name, is_user, tendency: string | null, mood: string | null, needs: string[], deep: string[]}
+  TeamRef    {team_id, name, is_user, tendency: string | null, mood: string | null, needs: string[], deep: string[],
+             outlook: "rebuild" | "contend" | null}   outlook: a dynasty CPU's public read of its season (team_ref)
       tendency      a one-line hint at how a CPU trades, from its hidden persona; null for the user and
                     before 3 league weeks are played (the persona's name is never shown; a fan's names his team
                     and its rival: "Bears fan. Wants no Packers.")
@@ -27,7 +28,11 @@ Shared pieces
                     week 4 or later), once the season is over, or with no
                     feelings
   Injury     {tag: Q | D | O | IR | PUP | SUS | EXE, practice: DNP | LP | FP | null, injury: string | null}
-  PlayerRef  {id, name, position, team, injury: Injury | null, hype: {reason} | null}
+  PlayerRef  {id, name, position, team, injury: Injury | null, hype: {reason} | null, age: int | null,
+              experience: int | null}
+      age, experience  a dynasty league only (null in any other league, or when unknown): his age on September 1
+                    of the season and his NFL seasons before this one (0 = a rookie, 1 = his second year); the UI
+                    shows "Age 24" and "Rookie" / "2nd year" on his row and card. Preseason facts.
       team          his NFL team as known before the week shown, or null
       hype          the trade market is hyping him: an opportunity shock (services/replay_shocks.py) lifted his
                     value this week (same week as `injury`). reason: public words for why, e.g. "Puka Nacua went
@@ -90,7 +95,8 @@ GET  /seasons                     {results: Readiness[], simulated: Simulated[],
                     live: the season in progress, real through week `through`, simulated after it (prepare it like a
                     past season); future: the next season, simulated whole (through 0). can_start_now: a league may
                     use start "now" (draft today, play from week through + 1); reason: why it is not ready, else null
-      PrepareStatus {season, status: running | done | failed, step, error, updated_at?}
+      PrepareStatus {season, status: running | done | failed, step, error, updated_at?, busy?}
+                    busy (POST answers only): nothing was started, a refresh or stats load holds the lock: ask again
                     step may be "results" (a refresh's download) | "game_results" | "snaps" | "adp" | "projections" | "injuries" | "experts"
 POST /seasons/{season}/prepare?force=    PrepareStatus of the import now running (maybe another season's)
 GET  /games                       {results: [{id, name, season, phase, week, teams, scoring, champion: name | null,
@@ -128,6 +134,7 @@ caused, oldest first (the CPUs' picks, the waiver run, the week's results). Extr
        draft/auto?whole_draft=&overall=, claims {add, drop?, bid?}, claims/{id}/bid {bid},
        claims/{id}/cancel, claims/reorder, add-drop {add, drop?}, drop, ir/place {player_id},
        ir/activate {player_id, drop?, swap?}          none
+       taxi/place {player_id, swap?} (swap: a taxi player who comes up in his place), taxi/activate {player_id, drop?}
        claims bid: whole dollars 0..100 and at most the budget left; required in FAAB leagues, refused
        otherwise. claims/{id}/bid changes a pending claim's bid (FAAB, before the waiver run). A FAAB
        claim's event text names the winning bid ("... claimed X for $12").
@@ -215,7 +222,7 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 
 from services import (
-    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_personas,
+    replay_chat, replay_defense, replay_draft, replay_ir, replay_mood, replay_offseason, replay_outlook, replay_personas,
     replay_refresh, replay_season, replay_state as rs, replay_styles, replay_trades, replay_values as rv,
 )
 from services import replay_taxi
@@ -300,6 +307,13 @@ class Game:
         return replay_styles.position_needs(self.state, self.settings, self.know)
 
     @cached_property
+    def outlooks(self) -> Mapping[int, str]:
+        """replay_outlook.outlooks now, once per request (dynasty leagues only: team_ref shows them)."""
+        if self.settings.mode != "dynasty":
+            return {}
+        return replay_outlook.outlooks(self.state, self.settings, self.know)
+
+    @cached_property
     def table(self) -> list[dict]:
         """replay_season.final_standings: the regular-season rows in final (or seed) order, with "place"."""
         return replay_season.final_standings(self.state, self.settings)
@@ -308,21 +322,25 @@ class Game:
 # ---------------- shared pieces ----------------
 
 def team_ref(game: Game, team: Team) -> dict:
-    """tendency and mood: hints at a CPU's (hidden) persona and feelings, once it has played enough league weeks."""
+    """tendency and mood: hints at a CPU's (hidden) persona and feelings, once it has played enough league weeks;
+    outlook: a dynasty CPU's public read of its season (replay_outlook: it follows the standings and roster ages),
+    "rebuild" or "contend", null when it holds (and before the race forms), for the user and outside dynasty leagues."""
     tendency = None if team.is_user else replay_personas.tendency(team.persona, game.weeks_played, team.fan_of)
     # A mood is about his players' form: it needs played NFL weeks, not league weeks (a jump-in league has them).
     feels = not team.is_user and game.state.phase not in QUIET_PHASES and replay_mood.moods_known(game.state.week)
     mood = game.moods.get(team.id) if feels else None
     needs, deep = game.needs.get(team.id, ((), ())) if not team.is_user else ((), ())
+    look = None if team.is_user else game.outlooks.get(team.id)
     return {"team_id": team.id, "name": team.name, "is_user": team.is_user, "tendency": tendency, "mood": mood,
-            "needs": sorted(needs), "deep": sorted(deep)}
+            "needs": sorted(needs), "deep": sorted(deep), "outlook": None if look == replay_outlook.HOLD else look}
 
 
 def player_ref(value: ReplayValue) -> dict:
     tag = value.injury
     return {"id": value.player_id, "name": value.name, "position": value.position, "team": value.team,
             "injury": {"tag": tag.tag, "practice": tag.practice, "injury": tag.injury} if tag else None,
-            "hype": {"reason": value.hype_reason} if value.hype_reason else None}
+            "hype": {"reason": value.hype_reason} if value.hype_reason else None,
+            "age": value.age, "experience": value.experience}
 
 
 def refs(game: Game, player_ids: Sequence[int]) -> list[dict]:

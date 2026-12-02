@@ -52,6 +52,9 @@ export interface ReplayTeamRef {
   needs: string[];
   /** Positions where a CPU has a starter to spare; empty for the user. */
   deep: string[];
+  /** A dynasty CPU's public read of its season (standings and roster ages): selling veterans or buying for now. Null
+   * when it holds, for the user and outside dynasty leagues. */
+  outlook?: 'rebuild' | 'contend' | null;
 }
 
 export interface ReplayPlayerRef {
@@ -64,6 +67,10 @@ export interface ReplayPlayerRef {
   injury: ReplayInjury | null;
   /** The trade market is hyping him (an opportunity shock lifted his value that week); null otherwise. */
   hype: ReplayHype | null;
+  /** A dynasty league only (null elsewhere, or unknown): his age on September 1 of the season. */
+  age?: number | null;
+  /** A dynasty league only: NFL seasons before this one (0 = a rookie, 1 = his second year), else null. */
+  experience?: number | null;
 }
 
 /** reason: public words for why his role jumped, e.g. "Puka Nacua went out for the season", "he won the backfield". */
@@ -306,6 +313,8 @@ export interface ReplayReadiness {
 }
 
 export interface ReplayPrepareStatus {
+  /** A POST answer only: nothing was started (the server is briefly busy); ask again. */
+  busy?: boolean;
   season: number;
   status: 'running' | 'done' | 'failed';
   /** The step running or failed, e.g. 'snaps' or 'experts'. */

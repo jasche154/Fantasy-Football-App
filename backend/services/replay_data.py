@@ -10,7 +10,8 @@ prepare_season makes one season playable, skipping whatever is already stored (u
    one list per draft format (ppr, half, std, 2qb; the league's settings pick one, services/replay_adp_format),
    then ("experts") FantasyPros position ranks into replay_expert_ranks (services/replay_experts.py; 2020 on;
    optional: a failure never blocks), then ("dynasty_adp") FFC's dynasty startup and rookie-draft lists and
-   ("draft_picks") nflverse's draft picks into their cache (services/replay_dynasty_data.py; both optional);
+   ("draft_picks") nflverse's draft picks into their cache (services/replay_dynasty_data.py; both optional), and
+   ("birth_dates") nflverse's birth dates into theirs (services/replay_birth_dates.py: dynasty ages; optional);
 4. ESPN's and Sleeper's pre-game projections for every regular-season week into replay_projections;
 5. each week's injury tags (official report and roster status, nflverse) into replay_injuries
    (services/replay_injuries.py), matched after the ADP step because it creates drafted players who never played.
@@ -40,7 +41,7 @@ from integrations import adp_history, espn_history, sleeper_projections
 from integrations.adp_history import PAUSE_SECONDS, AdpEntry, HistoryClient, HistoryError, SeasonMatcher, name_key
 from integrations.espn_history import WeekProjection
 from integrations.weekly_sources import normalize_team
-from services import replay_adp_format, replay_experts, replay_live, replay_pool, replay_superflex, system_status
+from services import replay_adp_format, replay_birth_dates, replay_experts, replay_live, replay_pool, replay_superflex, system_status
 from services.replay_experts import load_expert_ranks
 from services.replay_injuries import load_injuries
 
@@ -466,7 +467,7 @@ def _prepare_steps(session: Session, season: int, client: HistoryClient, force: 
     summary["defenses"] = ensure_defenses(session)
     if "crosswalk" in summary["errors"]:              # nothing is stored without ids; the next run retries
         skipped = {"skipped": "player ids not synced"}       # snap counts match players by their PFR id
-        for step in ("snaps", "adp", "dynasty_adp", "draft_picks", "experts", "projections", "injuries"):
+        for step in ("snaps", "adp", "dynasty_adp", "draft_picks", "birth_dates", "experts", "projections", "injuries"):
             summary[step] = skipped
         return
     run("snaps", lambda: load_snaps(session, season, force))
@@ -478,6 +479,7 @@ def _prepare_steps(session: Session, season: int, client: HistoryClient, force: 
     from services import replay_dynasty_data        # it imports this module
     run("dynasty_adp", lambda: replay_dynasty_data.load_dynasty_adp(session, season, client, force))
     run("draft_picks", lambda: replay_dynasty_data.load_draft_picks(season))
+    run("birth_dates", lambda: replay_birth_dates.load_birth_dates(season, force))
     run("experts", lambda: load_expert_ranks(session, season, force or grown))
     run("projections", lambda: load_projections(session, season, client, force, through))
     # Reloaded whenever ADP was: that step may have created players the tags must be matched to.
@@ -489,16 +491,10 @@ def _state(season: int, state: str, step: str | None, error: str | None = None) 
 
 
 def status(session: Session) -> dict | None:
-    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}.
-    While the import lock is held without a running record (a refresh's rebuild, `exclusive`, writes none) it reads
-    as running, so a page that asked for an import in that window keeps polling: the old "done" would tell it a
-    season was prepared that never started."""
+    """The last prepare: {"season", "status": "running" | "done" | "failed", "step", "error", "updated_at"}."""
     value = system_status.read(session, STATUS_KEY)
-    running = bool(value) and value.get("status") == "running"
-    if running and not _prepare_lock.locked():
+    if value and value.get("status") == "running" and not _prepare_lock.locked():
         return {**value, "status": "failed", "error": "Interrupted"}      # the app stopped mid-import
-    if not running and _prepare_lock.locked():
-        return _state(value["season"] if value else 0, "running", None)
     return value
 
 
@@ -532,8 +528,12 @@ def exclusive() -> Iterator[bool]:
 def busy_status(session: Session, season: int) -> dict:
     """The status to poll while `exclusive` is refused: the running import's, else a stats load's (no record of
     its own: the 6-hourly update)."""
-    value = system_status.read(session, STATUS_KEY)                 # the record itself: `status` reads the lock too
-    return value if value and value.get("status") == "running" else _state(season, "running", None)
+    value = system_status.read(session, STATUS_KEY)
+    if value and value.get("status") == "running":
+        return value
+    # Nothing on record is running: a refresh's rebuild or a stats load holds the lock for a moment. `busy` tells the
+    # caller that nothing was started for it, so it asks again (the record still shows the last import's "done").
+    return {**_state(season, "running", None), "busy": True}
 
 
 def _run_prepare(bind: Engine, season: int, force: bool, results: bool = False) -> None:

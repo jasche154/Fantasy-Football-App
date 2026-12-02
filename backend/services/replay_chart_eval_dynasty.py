@@ -9,16 +9,20 @@ replacement level per game (league.replacement_levels on everyone's rate from MI
 (a manager starts someone else rather than lose points); a season he did not play counts 0.
 
 Charts compared on one population (skill players the redraft chart puts at MIN_CHART or more, or the dynasty
-list names): "redraft" (the season as a redraft league prices it), "dynasty" (replay_dynasty.view), and the two
-raw lists for reference ("redraft_list": the league-scoring 1-QB ADP, "dynasty_list": replay_dynasty's board). Report: Spearman overall and
-by position, per season and the mean over seasons.
+list names): "redraft" (the season as a redraft league prices it), "dynasty" (replay_dynasty.view: the one-season
+chart x the age multiple, with the rookie floor; replay_dynasty_value), and the two raw lists for reference
+("redraft_list": the league-scoring 1-QB ADP, "dynasty_list": replay_dynasty's board). The age curve is the one
+fitted without the season scored (replay_dynasty_age.held_out), so no season's own lists shape its values. Report:
+Spearman overall, by position and for "young" players (in their first two seasons, SeasonData.experience 0 or 1),
+per season and the mean over seasons. A season's list is needed for the "dynasty_list" reference only: every
+season is scored.
 """
 from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
-from services import replay_dynasty, replay_superflex, replay_values as rv
+from services import replay_dynasty, replay_dynasty_age, replay_superflex, replay_values as rv
 from services.league import replacement_levels
 from services.replay_chart_eval_stats import MIN_CHART, spearman
 from services.replay_pool import SKILL, SeasonData
@@ -51,7 +55,9 @@ def charts(data: SeasonData, league, end_week: int) -> dict[str, dict[int, float
     def chart(season: SeasonData) -> dict[int, float]:
         return {v.player_id: v.chart for v in rv.knowledge(season, league, 1, end_week, SEED).values}
     dynasty = replay_dynasty.view(data)
-    return {"redraft": chart(data), "dynasty": chart(dynasty),
+    with replay_dynasty_age.held_out(data.season):
+        priced = chart(dynasty)
+    return {"redraft": chart(data), "dynasty": priced,
             "redraft_list": _adp_chart(data), "dynasty_list": _adp_chart(dynasty)}
 
 
@@ -72,7 +78,8 @@ def score(season: SeasonData, later: Sequence[SeasonData], league, end_week: int
             found_rho = spearman([values.get(pid, 0.0) for pid in pids], [target[pid] for pid in pids])
             return None if found_rho is None else round(float(found_rho), 3)
         report[name] = {"all": rho(lambda pid: True),
-                        **{pos: rho(lambda pid, pos=pos: season.players[pid].position == pos) for pos in SKILL}}
+                        **{pos: rho(lambda pid, pos=pos: season.players[pid].position == pos) for pos in SKILL},
+                        "young": rho(lambda pid: season.experience.get(pid) in (0, 1))}
     return report
 
 
@@ -81,11 +88,11 @@ def summarize(reports: Sequence[Mapping]) -> dict:
     names = [k for k in reports[0] if isinstance(reports[0][k], dict)] if reports else []
     return {name: {key: round(float(np.mean(vals)), 3) if (vals := [r[name][key] for r in reports
                                                                       if r[name][key] is not None]) else None
-                   for key in ("all", *SKILL)} for name in names}
+                   for key in ("all", *SKILL, "young")} for name in names}
 
 
 def run(session, seasons: Sequence[int], scoring: str, settings_for: Callable) -> dict:
-    """Every season of `seasons` with a dynasty list, against itself and the next YEARS - 1 seasons stored."""
+    """Every season of `seasons`, against itself and the next YEARS - 1 seasons stored."""
     from services import replay_pool
 
     ready = set(replay_pool.ready_seasons(session))
@@ -94,8 +101,6 @@ def run(session, seasons: Sequence[int], scoring: str, settings_for: Callable) -
         settings = settings_for(season, "regular", scoring, 12)
         league, end_week = rv.league_settings(settings), settings.end_week
         data = replay_pool.load_season_data(session, season, scoring, None, settings.adp_format)
-        if not data.dynasty_adp:
-            continue
         later = [replay_pool.load_season_data(session, s, scoring, None, settings.adp_format)
                  for s in range(season + 1, season + YEARS) if s in ready]
         reports.append(score(data, later, league, end_week))

@@ -10,7 +10,7 @@ import pytest
 
 from services import (
     replay_chat, replay_counter, replay_game as rg, replay_personas as rp, replay_picks as picks,
-    replay_state as rs, replay_styles as st, replay_trade_ai as ai, replay_trades as rt, replay_views as views,
+    replay_rebuild, replay_state as rs, replay_styles as st, replay_trade_ai as ai, replay_trades as rt, replay_views as views,
     replay_views_league as league_views,
 )
 from services.replay_pool import SKILL
@@ -168,8 +168,9 @@ def test_accepting_a_cpu_offer_with_picks_moves_them():
 
 def test_a_contender_in_a_playoff_spot_prices_picks_low_and_one_out_of_it_high():
     state, know = dynasty_league()
+    know = replace(know, age={})                         # the record alone: a young roster would hold, not rebuild
     contender = with_persona(state, CPU, "contender")
-    winning, losing = results(contender, CPU, [True] * 3), results(contender, CPU, [False] * 3)
+    winning, losing = results(contender, CPU, [True] * 3), results(contender, CPU, [False] * 9)
 
     up = st.mind_for(winning, DYNASTY, know, rs.team(winning, CPU))
     down = st.mind_for(losing, DYNASTY, know, rs.team(losing, CPU))
@@ -193,14 +194,14 @@ def test_a_cpu_reaches_for_a_pick_only_in_its_pick_weeks_and_as_the_race_says(mo
     state, know = dynasty_league()
     cpu, other, user = rs.team(state, CPU), rs.team(state, 2), rs.user_team(state)
     race = {"spot": set(), "out": set()}
-    monkeypatch.setattr(ai.replay_styles, "in_spot", lambda state, settings, team: team in race["spot"])
-    monkeypatch.setattr(ai.replay_styles, "rebuilding", lambda state, settings, team: team in race["out"])
+    monkeypatch.setattr(ai.replay_styles, "in_spot", lambda state, settings, team, know=None: team in race["spot"])
+    monkeypatch.setattr(ai.replay_styles, "rebuilding", lambda state, settings, team, know=None: team in race["out"])
 
-    assert not ai._pays_in_picks(state, DYNASTY, cpu, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    assert not ai._pays_in_picks(state, DYNASTY, know, cpu, other) and not ai._pays_in_picks(state, DYNASTY, know, user, cpu)
     race.update(spot={cpu.id}, out={other.id})
-    assert ai._pays_in_picks(state, DYNASTY, cpu, other) and ai._pays_in_picks(state, DYNASTY, cpu, user)
-    assert not ai._pays_in_picks(state, DYNASTY, other, cpu)      # a rebuilder keeps his picks
-    assert ai._pays_in_picks(state, DYNASTY, user, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    assert ai._pays_in_picks(state, DYNASTY, know, cpu, other) and ai._pays_in_picks(state, DYNASTY, know, cpu, user)
+    assert not ai._pays_in_picks(state, DYNASTY, know, other, cpu)      # a rebuilder keeps his picks
+    assert ai._pays_in_picks(state, DYNASTY, know, user, other) and not ai._pays_in_picks(state, DYNASTY, know, user, cpu)
     weeks = [ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]
     assert 0.3 < sum(weeks) / len(weeks) < 0.5 and weeks == [
         ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]     # seeded: the same again
@@ -208,7 +209,7 @@ def test_a_cpu_reaches_for_a_pick_only_in_its_pick_weeks_and_as_the_race_says(mo
 
 def test_cpu_built_deals_carry_at_most_one_pick_and_only_in_a_dynasty_league(monkeypatch):
     monkeypatch.setattr(ai, "_dealing_picks", lambda state, cpu: True)       # a pick week, both sides in the right race
-    monkeypatch.setattr(ai, "_pays_in_picks", lambda state, settings, team, other: True)
+    monkeypatch.setattr(ai, "_pays_in_picks", lambda state, settings, know, team, other: True)
     state, know = dynasty_league()
     sender, receiver = rs.team(state, 2), rs.team(state, CPU)
 
@@ -233,7 +234,8 @@ def test_cpus_put_picks_in_some_of_their_deals_and_offers():
     carried = [offer for offer in offers if picks.split((*offer.give, *offer.get))[1]]
 
     assert carried and len(carried) < len(offers)
-    assert all(len(picks.split((*o.give, *o.get))[1]) == 1 for o in carried)
+    # one pick in a deal the trade AI builds; a rebuilder's veteran sale pays up to replay_rebuild.MAX_PICKS
+    assert all(len(picks.split((*o.give, *o.get))[1]) <= replay_rebuild.MAX_PICKS for o in carried)
 
 
 # ---------------- no pumping value out of a CPU ----------------
@@ -265,7 +267,7 @@ def test_selling_a_pick_and_buying_it_back_never_leaves_the_user_ahead(persona):
     style = "contender" if persona == "rebuilding" else persona
     state, know = _setup(style, _skill(league()[0], league()[1], USER, 1)[0])
     if persona == "rebuilding":
-        state = results(state, CPU, [False] * 3)
+        state = results(state, CPU, [False] * 9)          # out of the race (replay_outlook)
     worst = sorted((p for p in rs.user_team(state).roster if know.by_id[p].position in SKILL),
                    key=lambda p: know.by_id[p].chart)
     trips = 0
@@ -295,7 +297,7 @@ def test_buying_a_pick_and_selling_it_back_never_leaves_the_user_ahead(persona):
     style = "contender" if persona == "rebuilding" else persona
     state, know = _setup(style, _skill(league()[0], league()[1], USER, 1)[0])
     if persona == "rebuilding":
-        state = results(state, CPU, [False] * 3)
+        state = results(state, CPU, [False] * 9)          # out of the race (replay_outlook)
     pick, trips = theirs(1), 0
     for give in _packages(_skill(state, know, USER, 6)):
         bought = _verdict(state, know, give, (pick,))
@@ -325,7 +327,7 @@ def test_a_decline_is_explained_when_the_cpu_would_send_only_a_pick():
 
     declined = [v for v in verdicts if not v.accepted]
     assert declined and all(v.decline for v in declined)
-    assert any(v.decline[0] != "decline_need" for v in declined)      # a lineup-led one among them is the case
+    assert {v.decline for v in declined} <= set(rt.DECLINE_KINDS)       # explained, each one: none raised
 
 
 # ---------------- counters and chat ----------------

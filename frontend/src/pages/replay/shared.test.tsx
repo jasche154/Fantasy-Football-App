@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { event, MOSTERT, NINERS, OPPONENT_TEAM_ID, playerRow, RESULT_EVENTS, summary, tagged, TUCKER, USER_TEAM_ID } from './fixtures';
 import {
-  canGoOnIr, ConfirmButton, EventList, formatPoints, formatRecord, groupEvents, injuryLabel, isHardTag, ordinal, OUT_REASON, PositionTabs, positionParam,
-  ReplayDrawer, ReplayInjuryBadge, ReplayIrBlockedNotice, ReplayPlayerCell, TeamSelect, viewHash,
+  ageNote, canGoOnIr, ConfirmButton, EventList, formatPoints, formatRecord, groupEvents, injuryLabel, isHardTag, ordinal, OUT_REASON, PositionTabs, positionParam,
+  ReplayDrawer, ReplayInjuryBadge, ReplayIrBlockedNotice, ReplayOutlookChip, ReplayPlayerCell, TeamSelect, viewHash,
 } from './shared';
 
 describe('formatting', () => {
@@ -12,6 +12,18 @@ describe('formatting', () => {
     expect([formatPoints(104.5), formatPoints(null)]).toEqual(['104.50', '—']);
     expect([formatRecord({ wins: 3, losses: 1, ties: 0 }), formatRecord({ wins: 3, losses: 1, ties: 1 })]).toEqual(['3-1', '3-1-1']);
     expect([1, 2, 3, 4, 11, 12, 13, 21, 22].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd']);
+  });
+});
+
+describe('outlook chip', () => {
+  it('names a rebuilder and a contender in words and shows nothing for a team that holds', () => {
+    const { unmount } = render(<><ReplayOutlookChip outlook="rebuild" /><ReplayOutlookChip outlook="contend" /></>);
+    expect(screen.getByText('Rebuilding')).toHaveAttribute('title', 'Rebuilding: selling veterans for draft picks');
+    expect(screen.getByText('Contending')).toHaveClass('status-badge--ok');
+    expect(screen.getByText(': buying players who help now')).toHaveClass('sr-only');
+    unmount();
+    const { container } = render(<><ReplayOutlookChip outlook={null} /><ReplayOutlookChip outlook={undefined} /></>);
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -97,6 +109,25 @@ describe('ReplayPlayerCell', () => {
     expect(screen.queryByText(/vs/)).not.toBeInTheDocument();
     expect(screen.getByText('K')).toHaveClass('pos-chip--k');
     expect(screen.getByText('DST')).toHaveClass('pos-chip--dst');
+  });
+
+  it("shows a dynasty league's age and rookie year beside the team, and nothing when the league sends none", () => {
+    render(<>
+      <ReplayPlayerCell player={{ ...MOSTERT, age: 22, experience: 0 }} />
+      <ReplayPlayerCell player={{ ...TUCKER, age: 34, experience: null }} />
+      <ReplayPlayerCell player={NINERS} />
+    </>);
+    expect(screen.getByText('Age 22 · Rookie')).toBeInTheDocument();
+    expect(screen.getByText('Age 34')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Age /)).toHaveLength(2);
+  });
+
+  it('words the age line by experience', () => {
+    expect(ageNote({ age: 23, experience: 1 })).toBe('Age 23 · 2nd year');
+    expect(ageNote({ age: null, experience: 0 })).toBe('Rookie');
+    expect(ageNote({ age: 27, experience: 5 })).toBe('Age 27');
+    expect(ageNote({ age: null, experience: null })).toBeNull();
+    expect(ageNote({})).toBeNull();
   });
 });
 

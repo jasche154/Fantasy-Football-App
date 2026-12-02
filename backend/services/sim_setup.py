@@ -18,6 +18,7 @@ that reads the database; the engine (services/sim_season, sim_world, sim_market)
 The season is built once, when its league is created, and frozen into the save (services/replay_blob.py).
 """
 import logging
+from collections import Counter
 from datetime import datetime
 from dataclasses import replace
 from types import MappingProxyType
@@ -372,18 +373,34 @@ def _season_end(session: Session, season: int, settings: Settings):
     return sim_world.estimate(data, data.last_week + 1)
 
 
-def dynasty_fields(base: SeasonData, last: SeasonData) -> SeasonData:
+def dynasty_fields(base: SeasonData, last: SeasonData, rookies: Mapping[int, object] = MappingProxyType({}),
+                   ) -> SeasonData:
     """A season simulated whole, as dynasty and keeper leagues read it: each real player one season more experienced
-    than in `last` (the season it follows; unknown stays unknown), the simulated rookies (ids from
-    sim_next_year.ROOKIE_ID_BASE) rookies, ranked for the rookie draft in the market's order (their ADP on base's
-    list). No dynasty startup list: nobody has published one, so a dynasty league prices on the redraft list."""
+    and a year older than in `last` (the season it follows; unknown stays unknown), the simulated rookies (ids from
+    sim_next_year.ROOKIE_ID_BASE; `rookies` their offseason entries) rookies, ranked for the rookie draft in the
+    market's order (their ADP on base's list), aged by the file or replay_dynasty_lists.ROOKIE_AGE. Draft capital
+    (rookie_pick): the rookies at their place on that list; last season's rookies keep theirs with the games they
+    played in `last`. No dynasty startup list: nobody has published one, so a dynasty league prices on the redraft
+    list (x age, replay_dynasty_value)."""
+    from services.replay_dynasty_lists import ROOKIE_AGE
     from services.sim_next_year import ROOKIE_ID_BASE
 
-    rookies = sorted((p.adp, pid) for pid, p in base.players.items() if pid >= ROOKIE_ID_BASE and p.adp is not None)
+    ranked = sorted((p.adp, pid) for pid, p in base.players.items() if pid >= ROOKIE_ID_BASE and p.adp is not None)
+    new = [pid for pid in base.players if pid >= ROOKIE_ID_BASE]
     experience = {**{pid: last.experience[pid] + 1 for pid in base.players if pid in last.experience},
-                  **{pid: 0 for pid in base.players if pid >= ROOKIE_ID_BASE}}
+                  **dict.fromkeys(new, 0)}
+    age = {**{pid: last.age[pid] + 1 for pid in base.players if pid in last.age},
+           **{pid: (rookies[pid].age if pid in rookies and rookies[pid].age is not None
+                    else ROOKIE_AGE.get(base.players[pid].position)) for pid in new}}
+    places = {pid: float(n) for n, (_, pid) in enumerate(ranked, start=1)}
+    played = Counter(pid for pid, _ in last.actual if pid in last.rookie_pick)
+    capital = {**{pid: (place, played[pid]) for pid, (place, before) in last.rookie_pick.items()
+                  if pid in base.players and last.experience.get(pid) == 0},
+               **{pid: (place, 0) for pid, place in places.items()}}
     return replace(base, experience=MappingProxyType(experience), dynasty_adp=MappingProxyType({}),
-                   rookie_adp=MappingProxyType({pid: float(n) for n, (_, pid) in enumerate(rookies, start=1)}))
+                   rookie_adp=MappingProxyType(places),
+                   age=MappingProxyType({pid: a for pid, a in age.items() if a is not None}),
+                   rookie_pick=MappingProxyType(capital))
 
 
 class Future(NamedTuple):
@@ -452,7 +469,7 @@ def _future_base(session: Session, season: int, settings: Settings, seed: int = 
                                      settings.adp_format, record,
                                      sim_next_year.rookie_premium(drafted),
                                      sim_next_year.rookie_qb_share(belief, qbs.picks, protected))
-    base = dynasty_fields(base, data)
+    base = dynasty_fields(base, data, drafted)
     drawn = sim_carryover.draw(carries, seed)
     base = replace(base, notes=MappingProxyType({**{(pid, 0): sim_carryover.note(c) for pid, c in carries.items()},
                                                  **sim_carryover.cleared(carries, drawn)}))

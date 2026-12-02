@@ -17,6 +17,8 @@ import { NOW_PLAYOFF_TEAMS, nowSummary, PAST, RadioCards, SeasonKind, StartChoic
 import { adpSource, STEP_LABELS } from './shared';
 
 const POLL_MS = 3000;
+/** Times a prepare is asked for again while the server is busy with something short (about half a minute). */
+const BUSY_RETRIES = 10;
 const RANDOM = 'random';
 const TEAM_COUNTS = [4, 6, 8, 10, 12, 14, 16];
 /** Championship weeks on offer; week 18 needs a season with games in week 18 (a random season never gets it). */
@@ -130,6 +132,11 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const [kind, setKind] = useState(PAST);                  // PAST, or a simulated season's number
   const [start, setStart] = useState<ReplayStart>('full');
   const [liveOnly, setLiveOnly] = useState(false);         // the live season only: Play waits for each week's real games
+  const isMounted = useRef(true);
+  // Set on every mount: StrictMode mounts twice in dev, and a flag only ever cleared would stay false.
+  useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);
+  // The server was briefly busy when a prepare was asked for: 'waiting' between tries, 'gave-up' after the last.
+  const [busy, setBusy] = useState<'waiting' | 'gave-up' | null>(null);
   const isSubmitting = useRef(false);                      // a second press before the first re-render sends nothing
   const submitRef = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState('');
@@ -167,8 +174,22 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
   const isPollFailure = seasons.status === 'error' && loaded?.prepare?.status === 'running';
   const shown: AsyncResult<ReplaySeasons> = isPollFailure && loaded ? { status: 'success', data: loaded, reload } : seasons;
 
+  // "busy": a live league's refresh (or a stats load) held the import lock for a moment and nothing was started.
+  // Ask again, or the page would show the last import's "prepared" for a season that never began.
   const startPrepare = async (wanted: number) => {
-    if (await prepare.run(wanted)) reload();
+    for (let attempt = 0; attempt < BUSY_RETRIES; attempt += 1) {
+      const answer = await prepare.run(wanted);
+      if (!isMounted.current) return;
+      if (!answer || !answer.busy) {
+        setBusy(null);
+        if (answer) reload();
+        return;
+      }
+      setBusy('waiting');
+      await new Promise((resolve) => { window.setTimeout(resolve, POLL_MS); });
+      if (!isMounted.current) return;
+    }
+    setBusy('gave-up');                                     // nothing was started: say so, never the last import's "done"
   };
 
   return (
@@ -264,8 +285,12 @@ export function SetupForm({ onCreated }: { onCreated: (game: ReplaySummary) => v
                 <SelectField label="Playoff teams" value={chosenPlayoffTeams} onChange={(value) => setPlayoffTeams(Number(value))}
                   options={playoffCounts.map((count) => ({ value: count, label: playoffTeamsLabel(count) }))} />
               </div>
-              <UnpreparedSeasons seasons={data.results} live={liveWaiting} prepare={data.prepare} isStarting={prepare.status === 'pending'}
-                wasStartedHere={prepare.status === 'success'} onPrepare={startPrepare} />
+              <UnpreparedSeasons seasons={data.results} live={liveWaiting} prepare={data.prepare} isStarting={prepare.status === 'pending' || busy === 'waiting'}
+                wasStartedHere={prepare.status === 'success' && busy === null} onPrepare={startPrepare} />
+              <div role="status">
+                {busy === 'waiting' && <p className="hint">The server is busy for a moment. Trying again…</p>}
+              </div>
+              {busy === 'gave-up' && <p className="error-text" role="alert">The server is still busy. Try again in a minute.</p>}
               {isPollFailure && <p className="hint" role="status">Couldn't check the progress just now. Trying again…</p>}
               {prepare.status === 'error' && <p className="error-text" role="alert">{errorMessage(prepare.error)}</p>}
               <LeagueTypeFields value={leagueType} onChange={setLeagueType} lineup={dynastyLineup(starters, rules)} onLineup={applyLineup} />
