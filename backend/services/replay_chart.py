@@ -51,8 +51,8 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import (replay_chart_injury, replay_dynasty_value, replay_fillin, replay_league_size, replay_news,
-                      replay_pool, replay_role, replay_shocks, replay_superflex)
+from services import (replay_chart_injury, replay_dynasty_age, replay_dynasty_value, replay_fillin, replay_league_size,
+                      replay_news, replay_pool, replay_role, replay_shocks, replay_superflex)
 from services.replay_pool import SeasonData
 
 TAU = 40.0                     # pick_value decay: 1 -> 1000, 12 -> 760, 24 -> 563, 50 -> 294, 100 -> 84
@@ -232,6 +232,26 @@ def _game_weeks(data: SeasonData, team: str | None, week: int, end_week: int) ->
     return [w for w in range(max(1, week), end_week + 1) if data.schedule.opponent(team, w) is not None]
 
 
+def _age_scale(data: SeasonData, player_id: int, position: str, value: float) -> float:
+    """What a dynasty league multiplies his one-season `value` by for his age (replay_dynasty_value.lifted: saturating,
+    never past CHART_MAX); 1.0 outside one."""
+    if not data.dynasty or value <= 0:
+        return 1.0
+    return CHART_MAX * replay_dynasty_value.lifted(data, player_id, position, value / CHART_MAX) / value
+
+
+def _lifted(data: SeasonData, player_id: int, position: str, value: float) -> float:
+    return value * _age_scale(data, player_id, position, value)
+
+
+def _times(data: SeasonData, value: float, ratio: float) -> float:
+    """`value` x `ratio` within the scale: clipped at CHART_MAX in a one-season league, saturating in a dynasty season
+    (replay_dynasty_age.saturated) so a move near the top cannot tie a player with the one above him."""
+    if not data.dynasty:
+        return min(CHART_MAX, value * ratio)
+    return CHART_MAX * replay_dynasty_age.saturated(value / CHART_MAX, ratio) if value > 0 else 0.0
+
+
 def _dynasty(data: SeasonData, row: dict, healthy: float, value: float, end_week: int) -> float:
     """`value` (one season's rules) as a dynasty league holds him: replay_dynasty_value.injured, `healthy` his value
     before the injury, the season left his team's games from this week on (unchanged outside a dynasty league)."""
@@ -324,7 +344,7 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             expert = w * value_at(curve, position, consensus[pid]) * bump if w else 0.0
             model_value = value_at(curve, position, model[pid])
             model_part = (1 - w) * model_value * bump
-            scale = replay_dynasty_value.factor(data, pid, position)       # 1.0 outside a dynasty league
+            scale = _age_scale(data, pid, position, expert + model_part)   # 1.0 outside a dynasty league
             expert, model_part = expert * scale, model_part * scale
             if floors.get(pid, 0.0) > expert + model_part:          # a fresh rookie pick: his draft slot's price
                 lift = floors[pid] / (expert + model_part)
@@ -335,7 +355,7 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             if pid in frozen:                           # out: his value before the absence (replay_values._frozen)
                 if live is not None:
                     live[pid] = expert + model_part
-                expert, model_part = min(CHART_MAX, frozen[pid] * bump), 0.0
+                expert, model_part = _times(data, frozen[pid], bump), 0.0
                 missed = _games_missed(data, row["team"], since.get(pid, week), week)
             streak = replay_news.open_streak(data, pid, week)
             if streak is not None:
@@ -347,7 +367,8 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             fields[pid] = {
                 "chart": round(_dynasty(data, row, whole, chart, end_week), 1),
                 "healthy_chart": round(_dynasty(data, row, whole, expert + model_part, end_week), 1),
-                "pre_chart": round(min(CHART_MAX, max(pick_value(priced[pid]) * scale, pre_floors.get(pid, 0.0))), 1)
+                "pre_chart": round(min(CHART_MAX, max(_lifted(data, pid, position, pick_value(priced[pid])),
+                                                      pre_floors.get(pid, 0.0))), 1)
                 if pid in priced else 0.0,
                 "expert_rank": listed.get(pid), "pre_rank": overall.get(pid), "star": round(stars[pid], 3),
                 "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale, 1),
@@ -457,7 +478,8 @@ def _shocked(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, di
                                 lambda position, rank: value_at(curve, position, rank))
     for pid, (delta, shock) in found.items():
         now = news.get(pid, fields[pid])
-        moved = min(CHART_MAX, max(0.0, now["healthy_chart"] + delta))
+        moved = (_times(data, now["healthy_chart"], 1 + delta / now["healthy_chart"]) if data.dynasty
+                 else min(CHART_MAX, max(0.0, now["healthy_chart"] + delta)))
         chart = now["chart"] * moved / now["healthy_chart"]          # > 0: moves() scales delta by it
         other = data.players[shock.other].name if shock.other in data.players else None
         missed = 1.0 - availability.get(shock.other, 1.0)

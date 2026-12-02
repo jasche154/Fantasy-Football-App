@@ -4,8 +4,9 @@ Only a season marked `dynasty` (replay_dynasty.view, so only `Settings.mode == "
 replay_chart.base_charts reads both every week, before the injury freeze and news, so the healthy chart, the frozen
 value of a hurt player and the preseason `pre_chart` all carry them:
 
-- `factor`: replay_dynasty_age.multiplier(position, age), the market's price of his age. Preseason fact (the age
-  on September 1), so the same all season.
+- `lifted`: his one-season value as the dynasty market pays for his age: replay_dynasty_age.saturated by `factor`
+  (replay_dynasty_age.multiplier(position, age)), the multiple far below the top of the scale, less near it and never
+  past it, so no two players meet at CHART_MAX. Preseason fact (the age on September 1), so the same all season.
 - `floor`: a player in his first two seasons with a place on his rookie season's rookie-draft list
   (SeasonData.rookie_pick) is worth at least what the market pays for that rookie pick (replay_picks.curve, the
   curve draft picks are traded on), fading linearly to nothing over FLOOR_GAMES of his NFL games (his games
@@ -28,6 +29,12 @@ FLOOR_GAMES = 34
 def factor(data: SeasonData, player_id: int, position: str) -> float:
     """The age multiple on his one-season chart; 1.0 outside a dynasty league or for an unknown age."""
     return replay_dynasty_age.multiplier(position, data.age.get(player_id)) if data.dynasty else 1.0
+
+
+def lifted(data: SeasonData, player_id: int, position: str, share: float) -> float:
+    """`share` (his one-season value over the top of the scale) as a dynasty league pays for his age; `share` itself
+    outside one."""
+    return replay_dynasty_age.saturated(share, factor(data, player_id, position)) if data.dynasty else share
 
 
 def floors(data: SeasonData, preseason: bool = False) -> dict[int, float]:
