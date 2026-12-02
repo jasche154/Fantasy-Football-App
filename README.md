@@ -1059,9 +1059,17 @@ that week's games on; only scoring a week reads its real points.
   points: it ranks its drops by it, protects the league's top players by it as deep as its rosters (every skill
   spot but `CHURN_SPOTS` 5 a team: 204 in a 12-team league on a bench of 15, never fewer than the redraft 100),
   keeps an out player worth 50 or more whether he is back this season or next ("out for the season" is no reason
-  to drop), gives its IR slot to the out player worth most, and drops a player for a waiver claim, a free agent or
-  a trim only when the newcomer is worth as much to hold; only a team that cannot field a lineup may cut a cheaper
-  player for one who plays. Kickers and defenses stream as before. A 2018 superflex dynasty league (12 teams,
+  to drop; one worth less is droppable once he is out for the season, however good he was before), gives an empty
+  IR slot to the out player worth most and trades places on IR only for a player out at least `IR_SWAP_WEEKS` (2)
+  longer than the slot's (by the news; a short injury to a better player no longer evicts a season-long one, which
+  made two players swap back and forth all season: IR moves fell from 61-80 to 31-46 a 12-team season and players
+  moved to IR twice from 10-14 to 0-5, 3 seeds of 2019 superflex and 2021 1-QB leagues), and drops a player for a
+  waiver claim, a free agent or a trim only when the newcomer is worth as much to hold; only a team that cannot field
+  a lineup may cut a cheaper player for one who plays. A CPU pays nothing for an old player (age multiple below 1)
+  the news has out for the season (`replay_styles.spent`: his later seasons are his worst and a team trading for
+  this season gets nothing from him now; a contender gave Jakobi Meyers and two picks for an injured James White);
+  what makes a contender pay up never reached an out player anyway (none of it applies to a player who does not
+  start). Kickers and defenses stream as before. A 2018 superflex dynasty league (12 teams,
   bench 15, 3 seeds, the user making no moves) went from 5-10 drops a season of players such as Jimmy
   Garoppolo, Aaron Jones, O.J. Howard and Lamar Jackson to none above a healthy chart of 25 (backup QBs only),
   with more moves (146-155 adds and 16-17 claims a season instead of 82-94 and 2-4) and full rosters (25 of 25,
@@ -1684,7 +1692,9 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   activates or drops him. After the rookie draft the CPUs first move eligible players to open taxi spots, then cut down; in
   your cut-down you can do the same (only the active roster counts), and an activation there needs no drop. When the
   taxi squad is full, "Swap to taxi" sends an eligible player down and brings a taxi player up in one move (no drop),
-  as a CPU does when a taxi player is worth more than its least valuable eligible bench player.
+  as a CPU does when a taxi player is worth more than its least valuable eligible bench player. A CPU never sends
+  down a player in its best lineup, nor its last healthy backup QB (one beyond its QB and SUPERFLEX slots: testers
+  saw NFL starters Justin Fields and Mac Jones on CPU taxi squads in a 1-QB league).
 
 ### Simulated seasons (Replay League)
 Besides the finished seasons (2018 through the newest complete one: 2025 today), a Replay League can be

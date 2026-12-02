@@ -133,12 +133,22 @@ def _by_value(value: ReplayValue) -> tuple[float, float, float, int]:
     return value.healthy_chart, value.chart, value.healthy_value, -value.player_id
 
 
+def _bench(settings: Settings, know: Knowledge, team: rs.Team) -> list[ReplayValue]:
+    """The eligible players a CPU may send down: not in its best lineup, and never its last healthy backup QB (one
+    beyond its QB and SUPERFLEX slots: a bye or an injury needs him; testers saw NFL starters Justin Fields and Mac
+    Jones on CPU taxi squads in a 1-QB league)."""
+    starting = {pid for ids in rv.best_lineup(know, team.roster, settings).values() for pid in ids}
+    healthy_qbs = sum(know.by_id[pid].position == "QB" and not know.by_id[pid].out for pid in team.roster)
+    spare_qbs = healthy_qbs - settings.starters.get("QB", 0) - settings.starters.get("SUPERFLEX", 0)
+    return [know.by_id[pid] for pid in team.roster if pid not in starting and eligible(know, pid)
+            and (know.by_id[pid].position != "QB" or know.by_id[pid].out or spare_qbs > 1)]
+
+
 def _stash(state: State, settings: Settings, know: Knowledge, team: rs.Team) -> State:
     """Rule 1: with an open taxi spot and no open roster spot, its least valuable eligible bench player goes to
     the taxi squad (until a roster spot is open), which free agency then fills."""
     while len(team.taxi) < settings.taxi and len(team.roster) >= settings.roster_size:
-        starting = {pid for ids in rv.best_lineup(know, team.roster, settings).values() for pid in ids}
-        bench = [know.by_id[pid] for pid in team.roster if pid not in starting and eligible(know, pid)]
+        bench = _bench(settings, know, team)
         if not bench:
             return state
         state = place(state, settings, know, team.id, min(bench, key=_by_value).player_id)
@@ -152,8 +162,7 @@ def _upgrade(state: State, settings: Settings, know: Knowledge, team: rs.Team) -
     every swap puts a lower-valued player in place of a higher one on the taxi squad, so its total value only falls
     and the swaps run out (and the roster's size never changes, so rules 1 and 2 are not set off again)."""
     while team.taxi and len(team.taxi) >= settings.taxi:
-        starting = {pid for ids in rv.best_lineup(know, team.roster, settings).values() for pid in ids}
-        bench = [know.by_id[pid] for pid in team.roster if pid not in starting and eligible(know, pid)]
+        bench = _bench(settings, know, team)
         up = max((know.by_id[pid] for pid in team.taxi if pid in know.by_id), key=_by_value, default=None)
         if not bench or up is None:
             return state

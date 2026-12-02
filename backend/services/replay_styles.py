@@ -17,6 +17,11 @@ player is worth in it (replay_trade_value.tally uses it for both sides):
   market's age multiple past 1 (`age_factor`: an old one down, a young one up, at most AGE_CAP) and picks PICK_LEAN up,
   a contender the reverse (a contender persona keeps its own pick terms instead); a rebuilder also feels a lineup
   loss at replay_trade_value.REBUILD_LOSS_WEIGHT.
+- spent (`spent`, a dynasty league): an old player (age multiple below 1) the news has out for the season is worth
+  nothing to a CPU that would receive him: his dynasty chart keeps his later seasons, but those are his worst, and
+  nobody trading for this season gets anything from him now (2021 QA: a contender gave Jakobi Meyers and two picks for
+  James White, out for the season, and cut him in the offseason). A one-season league's chart already prices him near
+  0. What a contender pays up for (its starters, a need, its outlook) never reaches an out player: none of them starts.
 - feelings (replay_mood.feeling, on his own players): worried caps his price at the chart, and "high on"
   (`markup`) asks ATTACH_LOW over max(price, chart) at the threshold, rising to ATTACH_HIGH at ATTACH_STRONG,
   whoever buys. So a feeling and his price always point the same way, whatever the style adds.
@@ -38,8 +43,8 @@ from functools import lru_cache
 
 from types import MappingProxyType
 
-from services import (replay_dynasty_age, replay_fans, replay_mood, replay_outlook, replay_personas, replay_pool,
-                      replay_slots)
+from services import (replay_dynasty_age, replay_fans, replay_hold, replay_mood, replay_outlook, replay_personas,
+                      replay_pool, replay_slots)
 from services import replay_values as rv
 from services.replay_state import Settings, State, Team
 from services.replay_values import Knowledge
@@ -178,6 +183,8 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
     """What he thinks the player is worth in this deal. `own`: one of his, where his feelings apply (`attach`
     False leaves out the "high on" mark-up, to tell whether it alone sank a deal)."""
     value = know.by_id[player_id]
+    if not own and spent(know, player_id):
+        return 0.0
     worth = replay_personas.private_value(value, mind.pricing, mind.hype)
     ours = replay_fans.is_club(mind.fan_of, value.team)       # a fan's own team: the bonus, and never worried
     if ours:
@@ -194,6 +201,14 @@ def price(know: Knowledge, mind: Mind, player_id: int, own: bool = False, attach
     if felt is not None and felt.kind == "high":
         return max(worth, value.chart) * (1 + (markup(know, mind, player_id) if attach else 0.0))
     return worth
+
+
+def spent(know: Knowledge, player_id: int) -> bool:
+    """A dynasty league's old player (age multiple below 1) out for the season (module docstring; a duck-typed
+    knowledge without `dynasty` is a one-season league)."""
+    value = know.by_id[player_id]
+    return (getattr(know, "dynasty", False) and player_id in know.age and replay_hold.season_over(value)
+            and replay_dynasty_age.multiplier(value.position, know.age[player_id]) < 1)
 
 
 def age_factor(know: Knowledge, mind: Mind, player_id: int) -> float:

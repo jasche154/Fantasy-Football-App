@@ -86,6 +86,9 @@ STREAMED = ("K", "DST")
 LONG_TAGS = ("IR", "PUP")         # out for most of what is left (replay_values.IR_OUT_SHARE)
 IR_SWAP_GAP = 10.0                # chart points a roster player must be worth more than the IR slot's player to take
                                   # his place (hand-set: no trading places every week between two near-equal players)
+IR_SWAP_WEEKS = 2                 # a dynasty league: weeks longer a roster player must be out than the IR slot's player
+                                  # to take his place (hand-set: by value, a short injury to a better player evicted a
+                                  # season-long one and the two traded places back each time, 10-14 repeats a season)
 
 Move = tuple[int, int | None]     # (player id to add, player id to drop)
 
@@ -184,7 +187,9 @@ def _spare(roster: Sequence[ReplayValue], know: Knowledge, protected: frozenset[
         if value.player_id in protected:
             return False
         stash = value.healthy_chart >= KEEP_OUT_CHART and (know.dynasty or _coming_back(value))
-        return not (value.out and (value.last_projection > know.replacement[value.position] or stash))
+        # a starter's return this season (a dynasty league's out-for-the-season player is held for his worth alone)
+        starter = value.last_projection > know.replacement[value.position] and not _season_over(value)
+        return not (value.out and (starter or stash))
 
     return sorted((v for v in roster if safe(v)),
                   key=lambda v: (not hold.lost(know, v), v.player_id in keep, hold.worth(know, v), v.healthy_value,
@@ -572,7 +577,9 @@ def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
     """A taken IR slot goes to the roster player `_stash_pick` would rather have there (chosen with the slot's
     player back on the roster, as he would be): a player the news expects back when the slot's is out for the
     season, else one worth IR_SWAP_GAP chart points more whose news has him out past next week (a one-week absence
-    is not worth trading places twice for; "no timetable yet" counts as longer, whatever week it guesses)."""
+    is not worth trading places twice for; "no timetable yet" counts as longer, whatever week it guesses). A dynasty
+    league keeps everyone worth holding whoever has the slot, so it goes by time, not value: the swap needs a player
+    out past next week and IR_SWAP_WEEKS longer than the slot's (`_back`), a reason that lasts."""
     stashed = [ctx.know.by_id[pid] for pid in team.ir if replay_ir.eligible(ctx.know, pid)]
     if not stashed:
         return state                                  # they lost their tags and could not come back: still blocked
@@ -584,9 +591,23 @@ def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
     if not hold.lost(ctx.know, held) or hold.lost(ctx.know, pick):
         lasting = pick.news is not None and (pick.news.vague or pick.news.back is None
                                              or pick.news.back > ctx.know.week + 1)
-        if not lasting or hold.ir_worth(ctx.know, pick) < hold.ir_worth(ctx.know, held) + IR_SWAP_GAP:
+        if not lasting:
+            return state
+        if ctx.know.dynasty:
+            if _back(pick, ctx.know.week) < _back(held, ctx.know.week) + IR_SWAP_WEEKS:
+                return state
+        elif hold.ir_worth(ctx.know, pick) < hold.ir_worth(ctx.know, held) + IR_SWAP_GAP:
             return state
     return replay_ir.activate(state, ctx.settings, ctx.know, team.id, held.player_id, swap=pick.player_id)
+
+
+def _back(value: ReplayValue, week: int) -> float:
+    """The week the news expects him back: never (infinity) for out for the season, the guessed week of a vague
+    report, next week without a report."""
+    news = value.news
+    if news is None:
+        return week + 1
+    return float("inf") if news.back is None and not news.vague else float(news.back or week + 1)
 
 
 def _bring_back(state: State, ctx: _Context, team: rs.Team, player_id: int) -> State:
