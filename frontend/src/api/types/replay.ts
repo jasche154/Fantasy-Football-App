@@ -280,6 +280,9 @@ export interface ReplayVerdict {
   suggestion: string | null;
   /** The best-player premium in the totals: above 0 it is in what you get, below 0 in what you give. */
   premium?: number;
+  /** Chart value of `your_drops` (the cost of making room), never taken off `value_get`; percent counts it against
+   * what you get. Optional: answers from before it took what you get net of the drops. */
+  value_dropped?: number;
   /** Rookie draft picks in the deal (dynasty leagues), priced like the players. */
   give_picks?: ReplayPricedPick[];
   get_picks?: ReplayPricedPick[];

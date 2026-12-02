@@ -109,7 +109,7 @@ describe('TradesView offers', () => {
   });
 
   it('shows the server message next to the offer when the answer is refused', async () => {
-    const detail = 'This trade doesn\'t need you to drop anyone.';
+    const detail = 'You can only drop players who are on your roster and not part of the trade.';
     const { user } = renderTrades(trades({ offers: [offer()] }), [{ method: 'POST', path: RESPOND_PATH, reply: json({ detail }, 422) }]);
     await user.click(await screen.findByRole('button', { name: 'Accept offer from Blitz Brigade' }));
     expect(await within(screen.getByRole('listitem', { name: 'Offer from Blitz Brigade' })).findByText(detail)).toBeInTheDocument();

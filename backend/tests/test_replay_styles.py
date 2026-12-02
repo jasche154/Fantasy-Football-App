@@ -1039,3 +1039,25 @@ def test_a_market_guard_shortfall_names_both_numbers():
     total, left = _adds_up(sentence)
     assert abs(total - left) <= 2 and left == 5
     assert "won't take back less than 80%" in sentence and "They need about" in sentence
+
+
+def test_a_value_decline_names_the_chart_numbers_when_its_own_count_differs():
+    """Testers: a pick showing 107 was counted as 142 in the reply (35 for the roster spot), a player 340 as 381.
+    The sentence gives the chart's numbers beside the CPU's and what makes the difference, and still adds up."""
+    from services import replay_trade_reasons as reasons
+    know, side, theirs, mine = _stub_side("none")
+    sent, got = know.by_id[theirs].chart, know.by_id[mine].chart
+    spot = replace(side, kept=(), tally=tv.Tally(sent, 0.0, 0.0, tv.SPOT_VALUE, 0.0, -(sent - tv.SPOT_VALUE - 107.0),
+                                                  0.0, 0.0, 0.0), picks_in=(107.0,))
+    spot = replace(spot, tally=replace(spot.tally, received=107.0))
+
+    sentence = reasons._value_reason(spot, rs.user_team(league()[0]), know, 1.0)
+
+    assert f"On the trade chart: {sent:.0f} given, 107 received" in sentence
+    assert f"{tv.SPOT_VALUE:.0f} for the roster spot it frees" in sentence
+    assert f"get {107 + tv.SPOT_VALUE:.0f} back by their count" in sentence
+    total, left = _adds_up(sentence)
+    assert abs(total - left) <= 2
+    plain = reasons._value_reason(replace(side, tally=tv.Tally(sent, got, 0.0, 0.0, 0.0, -5.0)),
+                                  rs.user_team(league()[0]), know, 1.0)
+    assert "On the trade chart" not in plain                    # the same numbers as the rows: nothing to explain

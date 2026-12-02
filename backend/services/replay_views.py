@@ -77,11 +77,13 @@ Shared pieces
   Page       {total, limit, offset, results: [...]}
   Verdict    {accepted, reasons: string[], fair_label, value_give, value_get, percent, your_gain, their_gain,
               give: [{player: PlayerRef, value}], get: [same], your_drops: PlayerRef[], their_drops: PlayerRef[],
-              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same]}
+              suggestion: string | null, give_picks: [{pick: PickRef, value}], get_picks: [same], premium,
+              value_dropped}
       value_give / value_get and each player's value are chart numbers (1 decimal); the UI shows them as whole
       numbers, rounded half up like PlayerRow.value (`whole`), so a player reads the same on every screen.
-      "give" is always what the USER sends. percent: (get - give) / the larger, a fraction; above 0 the
-      user gets more. fair_label: fair | slight_win | big_win | slight_loss | big_loss (for the user).
+      "give" is always what the USER sends. value_get is what he receives (with the premium when he gets the
+      best player), never less his drops: value_dropped is the chart value of `your_drops`, the cost of making room.
+      percent: (get - dropped - give) / the larger of give and get - dropped, a fraction; above 0 the user gets more. fair_label: fair | slight_win | big_win | slight_loss | big_loss (for the user).
       your_gain / their_gain: season-weighted lineup points each side gains.
   Usage      {games, snap_pct, targets, target_share, carries}    a skill player's role, averaged over `games`
       snap_pct      % of offensive snaps (1 decimal), null where snap counts are not loaded; target_share a 0-1

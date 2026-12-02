@@ -43,13 +43,16 @@ def taxi_landing(team: Team, other: Team, sends: tuple[int, ...], receives: tupl
 
 
 def user_drops(team: Team, settings: Settings, kept: Sequence[int], drops: tuple[int, ...]) -> tuple[int, ...]:
-    """The user's own choice of who to cut, which must cover the overflow exactly."""
+    """The user's own choice of who to cut, which must cover the overflow exactly. Drops a deal with room to spare
+    doesn't need are ignored (testers' 422: a drop picked before the deal changed), once they are valid."""
     over = max(0, len(kept) - settings.roster_size)
     if len(set(drops)) != len(drops) or any(pid not in team.roster or pid not in kept for pid in drops):
         raise ValueError("You can only drop players who are on your roster and not part of the trade.")
+    if not over:
+        return ()
     if len(drops) != over:
         raise ValueError(f"This trade leaves you {over} over the roster limit of {settings.roster_size}: "
-                         f"choose exactly {over} to drop." if over else "This trade doesn't need you to drop anyone.")
+                         f"choose exactly {over} to drop.")
     return drops
 
 

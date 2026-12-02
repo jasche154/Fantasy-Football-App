@@ -106,6 +106,29 @@ def _high_on(side: Side, know: Knowledge) -> str:
     return "".join(found)
 
 
+def _on_the_chart(side: Side, know: Knowledge, gives: float, gets: float) -> str:
+    """" On the trade chart: 300 given, 107 received; the rest is their own count: 35 for the roster spot it frees."
+    when the CPU's own count differs from the chart numbers the user sees on every row, naming what makes the
+    difference (no minus signs and no bare numbers in brackets: `_value_reason`'s parts are read back by those)."""
+    counted = side.tally
+    chart_out = sum(tv.chart(know, pid, side.just_added) for pid in side.sends) + sum(side.picks_out)
+    chart_in = sum(tv.chart(know, pid, side.just_added) for pid in side.kept) + sum(side.picks_in)
+    if counted is None or (abs(gives - chart_out) < 0.5 and abs(gets - chart_in) < 0.5):
+        return ""
+    own_out, own_in = counted.sent - chart_out, counted.received + counted.cut - chart_in
+    lineup = tv.LINEUP_WEIGHT * counted.lineup if counted.lineup > 0 else 0.0
+    spots = round(counted.spot / tv.SPOT_VALUE)
+    adds = [(max(0.0, -counted.premium), "on what they give for sending the best player in the deal"),
+            (max(0.0, counted.premium), "for getting the best player in the deal"),
+            (counted.spot, f"for the roster spot{'s' if spots > 1 else ''} it frees"),
+            (counted.need, "for filling a need"), (lineup, "for their lineup")]
+    parts = [f"what they {verb} counts {abs(own):.0f} {'more' if own > 0 else 'less'} at their own prices"
+             for own, verb in ((own_out, "give"), (own_in, "get")) if abs(own) >= 0.5]
+    parts += [f"{value:.0f} {why}" for value, why in adds if value >= 0.5]
+    return (f" On the trade chart: {chart_out:.0f} given, {chart_in:.0f} received"
+            + (f"; the rest is their own count: {', '.join(parts)}." if parts else "."))
+
+
 def _value_reason(side: Side, other: Team, know: Knowledge, bar: float) -> str | None:
     """`bar`: the share of what it gives it needs back (its multiple x OUT_MARGIN). Its parts add up: what it gives,
     plus its lineup loss, its own cuts and the share it wants on top, less what it gets back, is the shortfall
@@ -119,7 +142,7 @@ def _value_reason(side: Side, other: Team, know: Knowledge, bar: float) -> str |
     gets = (counted.received + counted.cut + max(0.0, counted.premium) + counted.spot + counted.need
             + (tv.LINEUP_WEIGHT * counted.lineup if counted.lineup > 0 else 0.0))
     extra = counted.extra                                                # the share it wants on top (signed)
-    text = f"{name} would give {gives:.0f} of value and get {gets:.0f} back."
+    text = f"{name} would give {gives:.0f} of value and get {gets:.0f} back by their count.{_on_the_chart(side, know, gives, gets)}"
     if lineup_led(side):
         text = f"{LINEUP_REASON} (worth {lineup:.0f} of value to them). {text}"
     else:

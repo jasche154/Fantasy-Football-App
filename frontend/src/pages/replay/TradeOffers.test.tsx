@@ -176,6 +176,16 @@ describe('TradeVerdictView: the headline is trade value, the lineup is called ou
     expect(within(first).queryByText(/a little extra/)).not.toBeInTheDocument();
   });
 
+  it('names the drops in the headline and never takes them off what you get', async () => {
+    const dropped = verdict({ value_give: 31.5, value_get: 35, value_dropped: 48, get: [{ player: MOSTERT, value: 35 }],
+      your_drops: [ETIENNE] });
+    renderTrades(trades({ offers: [offer({ verdict: dropped })] }));
+    const card = await screen.findByRole('listitem', { name: 'Offer from Blitz Brigade' });
+
+    expect(within(card).getByText(/You give 32 value, get 35 and drop 48 to make room\./)).toBeInTheDocument();
+    expect(within(card).queryByText(/for the players you would drop/)).not.toBeInTheDocument();
+  });
+
   it('notes a player who counts half because he was just picked up', async () => {
     const note = 'Just picked up: counts 50% of his value in trades this week';
     const fresh = verdict({ value_give: 15.8, give: [{ player: ETIENNE, value: 15.8, note }] });

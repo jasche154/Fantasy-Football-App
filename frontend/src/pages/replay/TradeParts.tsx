@@ -120,6 +120,9 @@ interface TradeVerdictViewProps {
   isOffer?: boolean;
 }
 
+/** Dropped value (chart points) worth naming in the headline. */
+const DROP_SHOWN = 0.5;
+
 /** A lineup loss (rest-of-season points) big enough to call out next to a trade-value headline. */
 export const LINEUP_LOSS_WARNING = 10;
 
@@ -132,7 +135,8 @@ export function totalsNote(verdict: ReplayVerdict): string | null {
   const premium = verdict.premium ?? 0;
   const given = sumValues(verdict.give) + sumValues(verdict.give_picks ?? []);
   const got = sumValues(verdict.get) + sumValues(verdict.get_picks ?? []);
-  const dropped = got + Math.max(0, premium) - verdict.value_get;
+  // older answers took the drops off value_get; now they come as value_dropped and the headline names them
+  const dropped = verdict.value_dropped === undefined ? got + Math.max(0, premium) - verdict.value_get : 0;
   const parts = [
     premium > 0.5 && `what you get includes +${formatInteger(premium)} for the best player in the deal`,
     premium < -0.5 && `what you give includes +${formatInteger(-premium)} for the best player in the deal`,
@@ -148,13 +152,15 @@ export function totalsNote(verdict: ReplayVerdict): string | null {
 export function TradeVerdictView({ verdict, partner, isOffer = false }: TradeVerdictViewProps) {
   const copy = VERDICT_COPY[verdict.fair_label];
   const note = totalsNote(verdict);
+  const dropped = verdict.value_dropped ?? 0;
   const noted = [...verdict.give, ...verdict.get].filter((row) => row.note);
   return (
     <div className="replay-verdict">
       <BalanceMeter percentDifference={verdict.percent} />
       <p>
         <span className={`status-badge verdict--${copy.tone}`}><span aria-hidden="true">{copy.symbol} </span>{copy.label}</span>{' '}
-        on trade value. You give {formatInteger(verdict.value_give)} value, get {formatInteger(verdict.value_get)}.
+        on trade value. You give {formatInteger(verdict.value_give)} value, get {formatInteger(verdict.value_get)}
+        {dropped > DROP_SHOWN && ` and drop ${formatInteger(dropped)} to make room`}.
         {note && ` ${note}`}
       </p>
       {noted.map((row) => <p key={row.player.id} className="hint">{row.player.name}: {row.note}.</p>)}

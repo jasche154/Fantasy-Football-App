@@ -566,6 +566,18 @@ def _swap(state: rs.State, partner: int) -> tuple[list[int], list[int]]:
     return [best_back(USER)], [best_back(partner)]
 
 
+def test_a_verdict_shows_what_the_user_gets_before_his_drops_never_below_zero():
+    """Testers saw "get -11.1": the drops were taken off what he gets. The view shows them on their own."""
+    state = at(3)
+    give, get = _swap(state, 9)
+    found = replace(rg.evaluate_trade(state, SETTINGS, DATA, 9, give, get, seed=SEED), value_get=-11.1,
+                    value_dropped=50.0)
+
+    shown = league.verdict(game(state), found)
+
+    assert shown["value_get"] == 38.9 and shown["value_dropped"] == 50.0
+
+
 def test_verdict_is_told_from_the_users_side():
     state = at(3)
     give, get = _swap(state, 9)
@@ -575,7 +587,7 @@ def test_verdict_is_told_from_the_users_side():
 
     assert set(shown) == {"accepted", "reasons", "fair_label", "value_give", "value_get", "percent", "your_gain",
                           "their_gain", "give", "get", "your_drops", "their_drops", "suggestion", "premium",
-                          "give_picks", "get_picks"}
+                          "give_picks", "get_picks", "value_dropped"}
     assert [row["player"]["id"] for row in shown["give"]] == give and [r["player"]["id"] for r in shown["get"]] == get
     assert shown["give"][0]["value"] == shown["value_give"] and shown["accepted"] == found.accepted
     assert isinstance(shown["reasons"], list) and (shown["accepted"] or shown["reasons"])
