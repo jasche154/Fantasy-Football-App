@@ -5,7 +5,7 @@ from types import MappingProxyType
 
 import pytest
 
-from services import replay_chart, replay_dynasty, replay_superflex, replay_values as rv, sim_setup
+from services import replay_chart, replay_dynasty, replay_offseason, replay_superflex, replay_values as rv, sim_setup
 from services.replay_pool import SKILL, PoolPlayer, SeasonData
 from services.sim_next_year import ROOKIE_ID_BASE
 from tests import replay_fakes as fakes
@@ -63,6 +63,21 @@ def test_the_chart_reads_the_one_season_list_not_the_dynasty_board():
     plain = {v.player_id: v.chart for v in rv.knowledge(DATA, league, 1, 17).values}
     priced = {v.player_id: v.chart for v in rv.knowledge(view, league, 1, 17).values}
     assert all(priced[pid] == plain[pid] for pid in plain if pid not in BASE.age and pid not in BASE.rookie_pick)
+
+
+def test_carried_players_leave_the_chart_on_the_one_season_list():
+    """A copy of the view with a carried player added used to lose its redraft season: the chart then read the
+    dynasty board as the one-season list (age paid for twice)."""
+    view = replay_dynasty.view(DATA)
+    carried = replay_offseason.with_carried(view, ((29_999, "Carried Over", "WR"),))
+    moved = LISTED[0]
+
+    assert carried.players[moved].adp == view.players[moved].adp == 1.0            # the board still drives the draft
+    for cut, whole in ((carried, view), (carried.as_of(1), view.as_of(1))):
+        back = replay_dynasty.redraft(cut)
+        assert back.dynasty and back.players[moved].adp == DATA.players[moved].adp
+        assert {pid: p.adp for pid, p in back.players.items() if pid != 29_999} == {
+            pid: p.adp for pid, p in replay_dynasty.redraft(whole).players.items()}
 
 
 def test_one_view_per_season_and_its_as_of_copies_are_the_seasons_own():

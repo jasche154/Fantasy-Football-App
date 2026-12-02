@@ -194,14 +194,14 @@ def test_a_cpu_reaches_for_a_pick_only_in_its_pick_weeks_and_as_the_race_says(mo
     state, know = dynasty_league()
     cpu, other, user = rs.team(state, CPU), rs.team(state, 2), rs.user_team(state)
     race = {"spot": set(), "out": set()}
-    monkeypatch.setattr(ai.replay_styles, "in_spot", lambda state, settings, team: team in race["spot"])
-    monkeypatch.setattr(ai.replay_styles, "rebuilding", lambda state, settings, team: team in race["out"])
+    monkeypatch.setattr(ai.replay_styles, "in_spot", lambda state, settings, team, know=None: team in race["spot"])
+    monkeypatch.setattr(ai.replay_styles, "rebuilding", lambda state, settings, team, know=None: team in race["out"])
 
-    assert not ai._pays_in_picks(state, DYNASTY, cpu, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    assert not ai._pays_in_picks(state, DYNASTY, know, cpu, other) and not ai._pays_in_picks(state, DYNASTY, know, user, cpu)
     race.update(spot={cpu.id}, out={other.id})
-    assert ai._pays_in_picks(state, DYNASTY, cpu, other) and ai._pays_in_picks(state, DYNASTY, cpu, user)
-    assert not ai._pays_in_picks(state, DYNASTY, other, cpu)      # a rebuilder keeps his picks
-    assert ai._pays_in_picks(state, DYNASTY, user, other) and not ai._pays_in_picks(state, DYNASTY, user, cpu)
+    assert ai._pays_in_picks(state, DYNASTY, know, cpu, other) and ai._pays_in_picks(state, DYNASTY, know, cpu, user)
+    assert not ai._pays_in_picks(state, DYNASTY, know, other, cpu)      # a rebuilder keeps his picks
+    assert ai._pays_in_picks(state, DYNASTY, know, user, other) and not ai._pays_in_picks(state, DYNASTY, know, user, cpu)
     weeks = [ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]
     assert 0.3 < sum(weeks) / len(weeks) < 0.5 and weeks == [
         ai._dealing_picks(replace(state, week=week), cpu) for week in range(1, 201)]     # seeded: the same again
@@ -209,7 +209,7 @@ def test_a_cpu_reaches_for_a_pick_only_in_its_pick_weeks_and_as_the_race_says(mo
 
 def test_cpu_built_deals_carry_at_most_one_pick_and_only_in_a_dynasty_league(monkeypatch):
     monkeypatch.setattr(ai, "_dealing_picks", lambda state, cpu: True)       # a pick week, both sides in the right race
-    monkeypatch.setattr(ai, "_pays_in_picks", lambda state, settings, team, other: True)
+    monkeypatch.setattr(ai, "_pays_in_picks", lambda state, settings, know, team, other: True)
     state, know = dynasty_league()
     sender, receiver = rs.team(state, 2), rs.team(state, CPU)
 

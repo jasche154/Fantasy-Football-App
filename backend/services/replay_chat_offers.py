@@ -43,7 +43,7 @@ def _offer_kind(state: State, settings: Settings, know: Knowledge, played: Seaso
     give, get = replay_picks.players(offer.give), replay_picks.players(offer.get)
     if offer.kind == "rebuild" and give:          # a rebuilder selling his veteran (replay_rebuild; never a shopped one)
         return "offer_rebuild", give[0]
-    worried =[pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
+    worried = [pid for pid in give if not replay_fans.cheers_for(cpu, know.by_id[pid].team) and (pid in shopped or (
         (felt := replay_mood.feeling(know.by_id[pid], persona, cpu.hype)) and felt.kind == "worried"
         and not might_be_hurt(know, played, pid, state.week - 1)))]
     if worried:     # the player he is shopping first, so the offer names the one his shop message did

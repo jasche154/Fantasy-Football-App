@@ -969,8 +969,9 @@ that week's games on; only scoring a week reads its real points.
   dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
   services.replay_dynasty_age --fit` on every stored season with a dynasty list (each player on both lists: the
   chart value of his dynasty pick over that of his one-season pick, the mean log ratio by position and age, made
-  non-increasing in age). The curve at 21 / 25 / 29 / 33: QB 2.20 / 1.39 / 1.12 / 0.84, RB 1.22 / 0.90 / 0.73 /
-  0.49, WR 2.10 / 1.23 / 0.82 / 0.63, TE 4.83 / 1.39 / 0.87 / 0.54 (an unknown age: 1.0). On top, a rookie or
+  non-increasing in age). The curve at 21 / 25 / 29 / 33: QB 2.01 / 1.39 / 1.12 / 0.84, RB 1.22 / 0.90 / 0.73 /
+  0.52, WR 2.10 / 1.23 / 0.82 / 0.63, TE 3.25 / 1.39 / 0.87 / 0.53 (an unknown age: 1.0; the youngest and oldest
+  ages with fewer than 10 players are pooled with the next age, so four 21-year-old tight ends set no price). On top, a rookie or
   second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list,
   fading to nothing over his first 34 NFL games (two seasons: the one hand-set number, the user's "first two
   seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a

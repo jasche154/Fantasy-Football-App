@@ -86,14 +86,18 @@ def _returns(state: State, settings: Settings, know: Knowledge, team: Team,
 
 
 def _candidates(state: State, settings: Settings, know: Knowledge, sellers: Sequence[Team],
-                buyers: Sequence[Team]) -> list[Sale]:
+                buyers: Sequence[Team], cache: dict | None = None) -> list[Sale]:
     """Every veteran-for-picks deal that passes the market guard both ways, closest to the veteran's chart first: for
     each buyer, each seller's VETERANS most valuable veterans that buyer's best return can reach."""
     just_added = tv.fresh(know, rs.pickups(state))
     selling = {seller.id: veterans(state, know, seller) for seller in sellers}
     found = []
     for buyer in buyers:
-        returns = _returns(state, settings, know, buyer, just_added)
+        returns = cache.get(buyer.id) if cache is not None else None        # `cache`: {buyer: returns}, one week's
+        if returns is None:
+            returns = _returns(state, settings, know, buyer, just_added)
+            if cache is not None:
+                cache[buyer.id] = returns
         reach = max((total for total, _ in returns), default=0.0)
         for seller in sellers:
             vets = [vet for vet in selling[seller.id] if tv.MARKET_GUARD * tv.chart(know, vet, just_added) <= reach]
@@ -119,6 +123,7 @@ def cpu_sales(state: State, settings: Settings, know: Knowledge, seed: int) -> S
         return state
     looks = replay_outlook.outlooks(state, settings, know)
     sellers = [team for team in state.teams if not team.is_user and looks[team.id] == replay_outlook.REBUILD]
+    returns: dict = {}                                   # a buyer's picks and young players change only when he buys
     for index in rs.rng(seed, "rebuild order", state.week).permutation(len(sellers)):
         seller = rs.team(state, sellers[int(index)].id)
         if not _shopping(state, seed, seller, "rebuild sale", SALE_CHANCE) or not _free(state, seller.id):
@@ -126,7 +131,7 @@ def cpu_sales(state: State, settings: Settings, know: Knowledge, seed: int) -> S
         buyers = [team for team in state.teams if not team.is_user and looks[team.id] == replay_outlook.CONTEND
                   and _free(state, team.id)]
         best: tuple[float, Sale] | None = None
-        for sale in _candidates(state, settings, know, [seller], buyers)[:SALE_SCORED]:
+        for sale in _candidates(state, settings, know, [seller], buyers, returns)[:SALE_SCORED]:
             buyer, _, picks, vet = sale
             verdict = rt.evaluate(state, settings, know, buyer, seller.id, picks, vet)
             if (verdict.accepted and verdict.score >= SALE_SEEK and not rt.cuts_an_arrival(verdict, picks, vet)
@@ -135,6 +140,7 @@ def cpu_sales(state: State, settings: Settings, know: Knowledge, seed: int) -> S
         if best is not None:
             buyer, _, picks, vet = best[1]
             state = rt.execute(state, settings, know, buyer, seller.id, picks, vet)
+            returns.pop(buyer, None)
     return state
 
 

@@ -6,8 +6,8 @@ Dynasty leagues read a real outlook, a pure function of what is public at `state
   for holding the tiebreak, over the spread of two coin-flip records across the regular-season weeks left
   (GAME_VAR a week: each team wins half its games, so the difference of two records grows by 0.25 + 0.25 a week).
   A team one game out in week 5 has about 25%; three out in week 10 about 1%.
-- The roster: its age lean, the chart-weighted mean of `replay_dynasty_age.multiplier - 1` over the players it
-  holds with a known age (below 0: its value sits in players the dynasty market marks down for age). The league's
+- The roster: its age lean, the mean of log(`replay_dynasty_age.multiplier`), weighted by one-season value, over
+  the players it holds with a known age (below 0: its value sits in players the dynasty market marks down for age). The league's
   oldest third of rosters is "old", its youngest third "young"; with no ages on record every lean is 0 and nobody
   is either, so the record alone decides.
 - Last season (`State.history`): during the offseason and the rookie draft, and until this season's race forms,
@@ -26,7 +26,7 @@ from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 
-from services import replay_dynasty_age, replay_state as rs
+from services import replay_dynasty_age, replay_pool, replay_state as rs
 from services.replay_state import Settings, State, WeekResult
 
 REBUILD, CONTEND, HOLD = "rebuild", "contend", "hold"
@@ -41,6 +41,7 @@ HYSTERESIS = 0.15
 
 _CACHE: OrderedDict = OrderedDict()
 _CACHE_SIZE = 16
+replay_pool.CLEAR_HOOKS.append(_CACHE.clear)
 
 
 def outlooks(state: State, settings: Settings, know=None) -> Mapping[int, str]:
@@ -151,10 +152,13 @@ def _from_history(state: State, settings: Settings, old: frozenset[int], young: 
 
 
 def age_lean(know, player_ids: Sequence[int]) -> float:
-    """The chart-weighted mean of multiplier - 1 over the players with a known age (0 when none)."""
+    """The mean of log(multiplier) over the players with a known age, weighted by one-season value (0 when none)."""
     ages = getattr(know, "age", None) or {}
-    weighted = [(know.by_id[pid].chart, replay_dynasty_age.multiplier(know.by_id[pid].position, ages[pid]) - 1.0)
-                for pid in player_ids if pid in ages and pid in know.by_id]
+    marks = [(know.by_id[pid].chart, replay_dynasty_age.multiplier(know.by_id[pid].position, ages[pid]))
+             for pid in player_ids if pid in ages and pid in know.by_id]
+    # weighted by one-season value (a dynasty chart already carries the multiple), on the log: one very young
+    # player must not decide a roster's group
+    weighted = [(chart / mark, math.log(mark)) for chart, mark in marks if mark > 0]
     total = sum(chart for chart, _ in weighted)
     return sum(chart * tilt for chart, tilt in weighted) / total if total > 0 else 0.0
 

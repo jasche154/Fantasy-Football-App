@@ -4,6 +4,7 @@ Leagues are test_replay_trades' (fakes.drafted_state() on its plain chart: 12 te
 season; the user is team 1) in dynasty mode. `results` (test_replay_styles) gives the team one game a week against the
 first other team and every other game a tie, so the playoff line sits at half the weeks played.
 """
+import math
 from dataclasses import replace
 
 import pytest
@@ -107,10 +108,10 @@ def test_the_age_lean_is_chart_weighted_and_ignores_unknown_ages(ages):
     best = max(roster, key=lambda p: know.by_id[p].chart)
     rest = [p for p in roster if p != best]
 
-    assert ro.age_lean(replace(know, age={best: OLD}), roster) == pytest.approx(-0.4)
+    assert ro.age_lean(replace(know, age={best: OLD}), roster) == pytest.approx(math.log(0.6))
     assert ro.age_lean(replace(know, age={}), roster) == 0.0
     mixed = ro.age_lean(replace(know, age={best: OLD, **{p: YOUNG for p in rest}}), roster)
-    assert -0.4 < mixed < 0.3
+    assert math.log(0.6) < mixed < math.log(1.3)
 
 
 # ---------------- stability ----------------

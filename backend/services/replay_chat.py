@@ -89,6 +89,7 @@ STREAK = 3
 BOOM_SHARE, BOOM_RATE = 0.22, 1.75      # a starter's points >= both that share of a team score and 1.75 x his rate
 BUST_RATE, BUST_MIN_PPG = 0.4, 10.0     # <= 0.4 x a rate of at least 10 (and more than 0)
 MAX_WEEK_LINES = 5
+MAX_FOR_SALE = 2            # "open for business" posts a week, the most valuable veterans first
 MAX_REACTIONS = 2
 REACT_CHANCE = {"cpu": 0.35, "user": 0.75}      # a trade between two CPUs / with the user
 POST_CHANCE = {"champion": 1.0, "runner_up": 1.0, "clinch": 0.9, "eliminated": 0.6, "upset": 0.7,
@@ -356,12 +357,16 @@ def rebuild_lines(state: State, settings: Settings, know: Knowledge, seed: int) 
     """"Open for business" from each CPU that turned to rebuilding with the week just scored (module docstring)."""
     if not state.results or not rs.trades_open(state, settings):
         return state
+    selling = []
     for team_id, look in sorted(replay_outlook.turned(state, settings, know).items()):
         team = rs.team(state, team_id)
-        selling = replay_rebuild.veterans(state, know, team) if look == replay_outlook.REBUILD and not team.is_user else []
-        if selling:
-            values = {"me": team.name, "player": know.by_id[selling[0]].name, "week": state.results[-1].week}
-            state = post(state, team, "for_sale", values, seed, player_ids=(selling[0],))
+        found = replay_rebuild.veterans(state, know, team) if look == replay_outlook.REBUILD and not team.is_user else []
+        if found:
+            selling.append((-know.by_id[found[0]].chart, team_id, found[0]))
+    for _, team_id, vet in sorted(selling)[:MAX_FOR_SALE]:      # a league's first race week turns many CPUs at once
+        team = rs.team(state, team_id)
+        values = {"me": team.name, "player": know.by_id[vet].name, "week": state.results[-1].week}
+        state = post(state, team, "for_sale", values, seed, player_ids=(vet,))
     return state
 
 

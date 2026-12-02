@@ -99,6 +99,16 @@ def _restored(cut: SeasonData, raw: SeasonData) -> SeasonData:
                    scoring_adp=raw.scoring_adp)
 
 
+def follow(moved: SeasonData, changed: SeasonData, change) -> SeasonData:
+    """`changed`, a copy of `moved` with the same ADP (players added: replay_offseason.with_carried), keeps a
+    redraft season: `change` of the moved view's. Without it the chart would read the copy's board ADP as the
+    one-season list and pay for age twice."""
+    raw = _REDRAFT.get(moved)
+    if raw is not None:
+        _REDRAFT[changed] = change(raw)
+    return changed
+
+
 _REDRAFT: WeakKeyDictionary = WeakKeyDictionary()       # moved view -> the marked season before the move
 _CUTS: WeakKeyDictionary = WeakKeyDictionary()          # a moved view's as_of copy -> it with the redraft ADP back
 

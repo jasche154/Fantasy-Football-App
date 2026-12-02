@@ -21,7 +21,9 @@ from dataclasses import replace
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import replay_bracket, replay_picks, replay_pool, replay_state as rs, replay_taxi, replay_values as rv
+from services import (
+    replay_bracket, replay_dynasty, replay_picks, replay_pool, replay_state as rs, replay_taxi, replay_values as rv,
+)
 from services.replay_keepers import choose_keepers, keeper_options, keeper_order  # noqa: F401 (re-exported)
 from services.replay_pool import PoolPlayer, SeasonData
 from services.replay_rookie_draft import rookie_pool  # noqa: F401 (re-exported)
@@ -205,7 +207,8 @@ def with_carried(data: SeasonData, carried: tuple[tuple[int, str, str], ...]) ->
     for pid, name, position in carried:
         players.setdefault(pid, PoolPlayer(pid, name, position))
     projected = {**{(pid, 1): 0.0 for pid, _, _ in carried}, **data.projected}
-    return replace(data, players=MappingProxyType(players), projected=MappingProxyType(projected))
+    found = replace(data, players=MappingProxyType(players), projected=MappingProxyType(projected))
+    return replay_dynasty.follow(data, found, lambda raw: with_carried(raw, carried))     # a dynasty view stays one
 
 
 replay_pool.EVICT_HOOKS.append(with_carried.cache_clear)

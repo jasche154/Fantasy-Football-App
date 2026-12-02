@@ -169,7 +169,7 @@ def _base(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
     live: dict[int, float] = {}
     charts, parts, source = replay_chart.base_charts(chart_data, rows, priors, week, end_week, drafted,
                                                      regular if two_qb else None, frozen, live, since, board)
-    shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid)}) if chart_data.dynasty         else (lambda pid: {})
+    shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid)}) if chart_data.dynasty else (lambda pid: {})
     rows = [{**row, **charts[row["player_id"]], **shown(row["player_id"])} for row in rows]
     replacement = replacement_levels(((r["position"], r["ros_ppg"]) for r in rows if r["position"] in SKILL), league)
     return _Base(MappingProxyType({r["player_id"]: _valued(r, replacement) for r in rows}), chart_data, parts,

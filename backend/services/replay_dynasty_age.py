@@ -9,15 +9,16 @@ every stored season with a dynasty startup list, each skill player on it and on 
 (replay_superflex.one_qb) gives log(pick_value(dynasty pick) / pick_value(one-season pick)), the chart's own
 ratio of what the two markets pay. Per position, the mean log ratio by age (weighted by players) is made
 non-increasing in age by isotonic regression (pool adjacent violators: the data falls with age at every position,
-with noise in the thin cells), and exp() of it is the multiplier; an age outside the fitted span takes the nearest
+with noise in the thin cells), and exp() of it is the multiplier; an end age with fewer than MIN_CELL players is pooled
+with the next age first (four 21-year-old TEs are not a price), and an age outside the fitted span takes the nearest
 end. `leave_one_out` refits without each season and scores its players (RMSE of the log ratio) against the same
 fit's flat per-position mean, so the age effect is judged out of sample. The JSON keeps the per-season sums the
 curves come from (`cells`), so `held_out(season)` refits without a season with no database: replay_chart_eval
 --dynasty scores each season on a curve its own lists did not shape.
 
-Fitted 2018-2025 (1,199 players on both lists): QB 2.20 at 21, 1.82 at 23, 1.39 at 25, 1.20 at 27, 1.12 at 29,
-0.87 at 31, 0.84 at 33; RB 1.22, 1.07, 0.90, 0.81, 0.73, 0.54, 0.49; WR 2.10, 1.32, 1.23, 0.92, 0.82, 0.81, 0.63;
-TE 4.83, 2.24, 1.39, 0.87, 0.87, 0.71, 0.54. Leave-one-season-out RMSE of the log ratio 0.780 against 0.819 for a
+Fitted 2018-2025 (1,199 players on both lists): QB 2.01 at 21, 1.82 at 23, 1.39 at 25, 1.20 at 27, 1.12 at 29,
+0.87 at 31, 0.84 at 33; RB 1.22, 1.07, 0.90, 0.81, 0.73, 0.52, 0.52; WR 2.10, 1.32, 1.23, 0.92, 0.82, 0.81, 0.63;
+TE 3.25, 2.24, 1.39, 0.87, 0.87, 0.71, 0.53. Leave-one-season-out RMSE of the log ratio 0.778 against 0.819 for a
 flat per-position ratio (better in 7 of 8 seasons; 2024 is the exception).
 """
 import sys
@@ -41,6 +42,7 @@ log = logging.getLogger(__name__)
 FIT_PATH = Path(__file__).with_name("replay_dynasty_age.json")
 POSITIONS = ("QB", "RB", "WR", "TE")
 REPORT_AGES = (21, 23, 25, 27, 29, 31, 33)
+MIN_CELL = 10       # hand-set: an end age with fewer players than this is pooled with the next age toward the middle
 
 
 class Pair(NamedTuple):
@@ -137,6 +139,10 @@ def from_cells(found: Mapping[str, Mapping[int, Mapping[int, Sequence[float]]]],
         ages = sorted(age for age, (_, n) in sums.items() if n)
         if not ages:
             continue
+        for end in (0, -1):                              # a handful of very young (or old) players is not a price
+            while len(ages) > 1 and sums[ages[end]][1] < MIN_CELL:
+                thin = ages.pop(end)
+                sums[ages[end]] = [sums[ages[end]][0] + sums[thin][0], sums[ages[end]][1] + sums[thin][1]]
         smooth = dict(zip(ages, isotonic_down([(sums[a][0] / sums[a][1], sums[a][1]) for a in ages]), strict=True))
         last = smooth[ages[0]]
         for age in range(ages[0], ages[-1] + 1):         # an empty cell inside the span takes the age before it
