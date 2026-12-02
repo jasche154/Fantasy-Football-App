@@ -1,13 +1,14 @@
 """Replay League dynasty values (services/replay_dynasty_value.py): the one-season chart x the market's age multiple,
 floored at a fresh rookie pick's price, for dynasty leagues only; and the age fields the views send. Pure: the fake
-season with ages and draft capital set here."""
+season with ages and draft capital set here. The age lift is the live value the dynasty anchor blends with
+(replay_dynasty_anchor, tests/test_replay_dynasty_anchor.py): tests of the lift itself read it `unanchored`."""
 from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
 
-from services import (replay_dynasty, replay_dynasty_age, replay_dynasty_value, replay_picks, replay_picks_fit,
-                      replay_values as rv, replay_views)
+from services import (replay_dynasty, replay_dynasty_age, replay_dynasty_anchor, replay_dynasty_value, replay_picks,
+                      replay_picks_fit, replay_values as rv, replay_views)
 from services.replay_chart import CHART_MAX
 from services.replay_pool import Injury
 from tests import replay_fakes as fakes
@@ -30,7 +31,13 @@ def _charts(data, week: int = 1) -> dict[int, rv.ReplayValue]:
     return rv.knowledge(data, LEAGUE, week, END).by_id
 
 
-def test_age_pays_on_top_of_the_one_season_chart_in_a_dynasty_league():
+@pytest.fixture
+def unanchored():
+    with replay_dynasty_anchor.unanchored():
+        yield
+
+
+def test_age_pays_on_top_of_the_one_season_chart_in_a_dynasty_league(unanchored):
     data = _aged()
     plain, dynasty = _charts(data), _charts(replay_dynasty.view(data))
 
@@ -55,7 +62,7 @@ def test_the_age_multiple_saturates_below_the_top_of_the_scale():
     assert all(a < b < 1.0 for a, b in zip(lifted, lifted[1:]))                         # order kept, nobody at the top
 
 
-def test_young_stars_keep_their_order_and_never_tie_at_the_top_of_the_scale():
+def test_young_stars_keep_their_order_and_never_tie_at_the_top_of_the_scale(unanchored):
     stars = [fakes.player_id("WR", n) for n in range(1, 6)] + [fakes.player_id("RB", n) for n in range(1, 6)]
     data = replace(BASE, age=MappingProxyType({pid: 21 for pid in stars}))
     plain, dynasty = _charts(data), _charts(replay_dynasty.view(data))
@@ -77,7 +84,7 @@ def test_a_season_without_a_dynasty_list_still_pays_for_age_and_keeps_its_adp():
     assert _charts(view)[YOUNG].chart > _charts(data)[YOUNG].chart
 
 
-def test_a_dynasty_list_moves_the_draft_board_but_the_chart_stays_on_the_one_season_list():
+def test_a_dynasty_list_moves_the_draft_board_but_the_live_value_stays_on_the_one_season_list(unanchored):
     listed = {YOUNG: 1.0, OLD: 2.0}
     data = replace(_aged(), dynasty_adp=MappingProxyType(listed))
     view = replay_dynasty.view(data)
@@ -89,7 +96,7 @@ def test_a_dynasty_list_moves_the_draft_board_but_the_chart_stays_on_the_one_sea
     assert replay_dynasty.redraft(view.as_of(3)).players[YOUNG].adp == data.players[YOUNG].adp
 
 
-def test_a_fresh_high_rookie_pick_is_worth_his_slot_and_it_fades_as_he_plays():
+def test_a_fresh_high_rookie_pick_is_worth_his_slot_and_it_fades_as_he_plays(unanchored):
     data = _aged()
     view = replay_dynasty.view(data)
     plain = _charts(data)[ROOKIE].healthy_chart
@@ -104,7 +111,7 @@ def test_a_fresh_high_rookie_pick_is_worth_his_slot_and_it_fades_as_he_plays():
         max(FIRST_PICK * (1 - played / replay_dynasty_value.FLOOR_GAMES), plain), abs=1.0)
 
 
-def test_a_second_year_player_keeps_what_is_left_of_his_draft_capital_and_a_third_year_none():
+def test_a_second_year_player_keeps_what_is_left_of_his_draft_capital_and_a_third_year_none(unanchored):
     second = replay_dynasty.view(_aged(rookie=(1.0, 17)))
     assert _charts(second)[ROOKIE].healthy_chart == pytest.approx(FIRST_PICK / 2, abs=0.2)
     assert replay_dynasty_value.floors(replay_dynasty.view(_aged(rookie=(1.0, 40)))) == {ROOKIE: 0.0}

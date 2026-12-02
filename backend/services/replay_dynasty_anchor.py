@@ -1,0 +1,261 @@
+"""Replay League: a dynasty value anchored on what the dynasty market paid for him that August.
+
+A dynasty league's live chart (the one-season chart x the age multiple, with the rookie floor: replay_dynasty_value)
+moves as fast as this week's position rank: Kyle Pitts 548 -> 303 -> 862 -> 190 over 2021, Garrett Wilson 51 -> 304
+-> 91 in 2022. The market does not reprice a 22-year-old on one game, so a dynasty value is
+
+    value = anchor^(1 - w) x exp(mean)^w        (a blend of picks: log pick_value is linear in the pick)
+
+- anchor (`anchors`, `anchor_of`): pick_value(his pick on the season's dynasty startup list, SeasonData.dynasty_adp).
+  Superflex: the non-QBs as listed (their superflex value is the 1-QB one, as on the one-season chart); the listed
+  QBs, in the list's order, each at the dynasty pick of the non-QB slot the season's 2-QB list puts its QB of the
+  same rank in (`superflex_picks`: replay_superflex's own re-slotting with the QB order taken from the dynasty
+  list, so a rookie the dynasty market ranks high is priced as the QB it ranks him). Checked against points over
+  replacement summed over three seasons in a 12-team superflex league, 2018-2023: Spearman all 0.636, QB 0.559;
+  the 2-QB one-season list's QB order on the dynasty board 0.628 / 0.573; the live value alone 0.641 / 0.547.
+  Under 12 teams the list value is tapered as his preseason pick is (replay_league_size). A player the list lacks
+  takes his preseason dynasty value (the age-lifted preseason one-season pick, the rookie floor: today's model at
+  week 0) as the stand-in; one with no preseason price at all has no anchor and keeps the live value.
+- mean (`smoothed`): the running mean of log live, moved SMOOTHING of the way to each week's value (a single week's
+  live chart is noisy: the fit weighs a smoothed one higher and it predicts the market better). A frozen
+  (injured) player's mean waits for his return.
+- w (`weight`): start + (full - start) x s^power, s the share of the regular season played
+  (replay_dynasty_anchor_fit, fitted on next August's dynasty list, the market's own verdict on a season).
+
+Fitted 2018-2024 against the next year's list (756 player-seasons on both lists, ppr; aged a year through the age
+curve): smoothing 0.4, power 0.25, start -> full QB 0.53 -> 0.62, RB 0.67 -> 0.66, WR 0.60 -> 0.66, TE 0.53 ->
+0.59. The week-1 model (preseason ranks and projections, made after the August list) already earns half the
+weight: the list and the model err differently, and later weeks add little on top. Leave-one-season-out RMSE of
+the log value (40 picks per unit), at the season's end: 0.761 against 0.986 for today's live chart and 1.005 for
+the anchor alone (QB 0.713 / 0.949 / 0.948, RB 0.787 / 0.988 / 1.029, WR 0.762 / 0.981 / 1.007, TE 0.747 / 1.046 /
+1.003); mid-season 0.823 / 0.910 / 1.005; over every week 0.826 / 0.928 / 1.002.
+
+Applied in replay_chart.base_charts before the injury freeze, so a hurt player's frozen value (and the dynasty
+injury rule's healthy value, replay_dynasty_value.injured) is the anchored one; one hurt before any game is frozen
+at no less than his anchor (the live value of a player who never played this season prices only the injury).
+pre_chart is the anchor. A shock moves the value by `sensitivity`; form_chart keeps the live evidence's size
+(moods and personas read it). Only a season marked `dynasty` reads any of it.
+
+Fitted values: replay_dynasty_anchor.json (`python -m services.replay_dynasty_anchor --fit`, read-only on the
+database, about 15 minutes; `held_out(season)` refits the weights without a season from the JSON's sums, the
+smoothing and power kept).
+"""
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import argparse  # noqa: E402
+import json
+import logging
+import math
+from collections.abc import Mapping
+from contextlib import contextmanager
+from functools import lru_cache
+from types import MappingProxyType
+
+from services import replay_pool, replay_superflex
+from services.replay_adp_format import TWO_QB
+from services.replay_pool import SKILL, SeasonData
+
+log = logging.getLogger(__name__)
+
+FIT_PATH = Path(__file__).with_name("replay_dynasty_anchor.json")
+
+
+@lru_cache(maxsize=1)
+def _file() -> Mapping:
+    try:
+        return json.loads(FIT_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+_held: list[Mapping] = []       # held_out / unanchored: the fit in force instead of the file's
+
+
+def _fitted() -> Mapping:
+    return _held[-1] if _held else _file()
+
+
+def weight(position: str, week: int, last_week: int) -> float:
+    """0-1: how far this season's evidence has moved his dynasty value off the anchor by `week` (module docstring);
+    1.0 (the live value alone) without the file."""
+    from services.replay_dynasty_anchor_fit import weight_of
+
+    fitted = _fitted()
+    if "weights" not in fitted:
+        return 1.0
+    return weight_of(fitted["weights"], fitted["power"], position, week, last_week)
+
+
+def smoothing() -> float:
+    """0-1: the weight of this week's live value in the running (exponentially weighted) mean of its log; 1.0 (no
+    smoothing) without the file."""
+    return float(_fitted().get("smoothing", 1.0))
+
+
+def smoothed(previous: float | None, live: float) -> float:
+    """The running mean of log live through this week: `previous` (last week's, None before the first) moved
+    `smoothing()` of the way to this week's."""
+    from services.replay_dynasty_anchor_fit import MIN_LIVE
+
+    now = math.log(max(MIN_LIVE, live))
+    return now if previous is None else previous + smoothing() * (now - previous)
+
+
+def blend(anchor: float, log_live: float, w: float) -> float:
+    """anchor^(1 - w) x exp(log_live)^w; exp(log_live) itself without an anchor or at w = 1."""
+    if anchor <= 0 or w >= 1:
+        return math.exp(log_live)
+    return math.exp((1 - w) * math.log(anchor) + w * log_live)
+
+
+def sensitivity(position: str, week: int, last_week: int) -> float:
+    """d log(value) / d log(this week's live) for an anchored player: the weight x the smoothing (from week 2, when
+    there is a running mean to move)."""
+    return weight(position, week, last_week) * (smoothing() if week > 1 else 1.0)
+
+
+def anchor_of(data: SeasonData, anchors: Mapping[int, float], player_id: int, priced: Mapping[int, float],
+              picks: Mapping[int, float], pre: float) -> float:
+    """His anchor in replay_chart.base_charts: his dynasty-list value (`anchors`), tapered like his preseason pick
+    under 12 teams (`priced`: preseason picks on the sized curve, `picks` on the 12-team one); else `pre`, his
+    preseason dynasty value (0: no preseason price, no anchor). 0 outside a dynasty season and without a fit
+    (`unanchored`: the live value exactly as before the anchor)."""
+    if not data.dynasty or "weights" not in _fitted():
+        return 0.0
+    listed = anchors.get(player_id)
+    if listed is None:
+        return pre
+    if player_id in priced and player_id in picks and priced[player_id] != picks[player_id]:
+        from services.replay_chart import pick_value
+        listed *= pick_value(priced[player_id]) / pick_value(picks[player_id])
+    return listed
+
+
+def anchored(data: SeasonData, position: str, week: int, anchor: float, expert: float, model: float,
+             previous: float | None) -> tuple[float, float, float, float | None]:
+    """(expert, model, value / live, the running mean of log live) for replay_chart.base_charts: the expert and
+    model parts scaled to anchor^(1 - w) x exp(mean)^w (`blend`), the mean moved from `previous` (last week's);
+    unchanged, 1.0 and no mean without an anchor. value / live puts form_chart on the value's scale undamped: moods
+    and personas read it as what his recent games say (replay_mood), whatever share of it the price takes."""
+    if anchor <= 0:
+        return expert, model, 1.0, None
+    live = expert + model
+    mean = smoothed(previous, live)
+    w = weight(position, week, data.last_week)
+    keep = smoothing() if previous is not None else 1.0
+    if w >= 1 and keep >= 1:
+        return expert, model, 1.0, mean
+    value = blend(anchor, mean, w)
+    if live <= 0:
+        return value, 0.0, 0.0, mean
+    return expert * value / live, model * value / live, value / live, mean
+
+
+def _reset() -> None:
+    from services import replay_values
+    replay_values.clear_cache()         # cached charts were built on the other weights
+
+
+@contextmanager
+def held_out(season: int):
+    """Inside: the weights fitted without `season` (from the JSON's cells). Not thread-safe: the eval CLIs only."""
+    from services import replay_dynasty_anchor_fit as fit
+
+    stored = _file()
+    found = {p: {int(s): {int(w): c for w, c in weeks.items()} for s, weeks in by.items()}
+             for p, by in stored.get("cells", {}).items()}
+    last_weeks = {int(s): w for s, w in stored.get("last_weeks", {}).items()}
+    power = stored.get("power", 1.0)
+    _held.append({**stored, "weights": fit._shaped(found, last_weeks, power, season)} if found else {})
+    _reset()
+    try:
+        yield
+    finally:
+        _held.pop()
+        _reset()
+
+
+@contextmanager
+def unanchored():
+    """Inside: every weight 1.0 and no smoothing, this week's live value alone (what the fit reads as "live"). Not
+    thread-safe: CLIs only."""
+    _held.append({})
+    _reset()
+    try:
+        yield
+    finally:
+        _held.pop()
+        _reset()
+
+
+@lru_cache(maxsize=64)
+def anchors(data: SeasonData, two_qb: bool) -> Mapping[int, float]:
+    """{skill player on the season's dynasty list: anchor value} on the chart's 12-team scale (module docstring);
+    empty outside a dynasty league or without a list. `data`: the season before its ADP moved to the dynasty
+    board (replay_dynasty.redraft), the 2-QB list in `players` for a superflex league that has one."""
+    from services.replay_chart import pick_value
+
+    if not data.dynasty or not data.dynasty_adp:
+        return MappingProxyType({})
+    listed = {pid: pick for pid, pick in data.dynasty_adp.items()
+              if pid in data.players and data.players[pid].position in SKILL}
+    if two_qb:
+        listed = {**listed, **superflex_picks(data, listed)}
+    return MappingProxyType({pid: pick_value(pick) for pid, pick in listed.items()})
+
+
+def superflex_picks(data: SeasonData, listed: Mapping[int, float]) -> dict[int, float]:
+    """{listed QB: superflex dynasty pick}: QB n of the dynasty list at the dynasty pick of the non-QB slot of the
+    season's 2-QB list's QB n (the fitted average slots without a 2-QB list), as replay_superflex.view places the
+    one-season QBs."""
+    position = {pid: data.players[pid].position for pid in listed}
+    others = sorted(pick for pid, pick in listed.items() if position[pid] != "QB")
+    qbs = sorted((pick, pid) for pid, pick in listed.items() if position[pid] == "QB")
+    board = [(p.position, p.adp) for p in data.players.values() if p.adp is not None]
+    own = replay_superflex.qb_slots(board)
+    slots = (own if data.adp_format == TWO_QB
+             else replay_superflex._extend(replay_superflex.fitted()[TWO_QB], own, len(qbs)))
+    slots = replay_superflex._extend(slots, slots, len(qbs))     # a 2-QB list with fewer QBs than the dynasty one
+    return {pid: replay_superflex.pick_of_slot(others, slot) for (_, pid), slot in zip(qbs, slots)}
+
+
+def clear_cache() -> None:
+    anchors.cache_clear()
+
+
+replay_pool.EVICT_HOOKS.append(clear_cache)             # keyed on SeasonData: a dropped season must not stay alive
+
+
+def main(argv: list[str] | None = None) -> None:
+    from services import replay_dynasty_anchor_fit
+    from services.replay_data import parse_seasons
+    from services.replay_league_size import compact_json
+    from services.replay_value_eval import DEFAULT_DB, read_only_copy
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--fit", action="store_true", help="measure replay_dynasty_anchor.json from the stored lists")
+    parser.add_argument("--seasons", default="2018-2024", help="seasons S (each read against S + 1's list)")
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="the database, read through a read-only copy")
+    args = parser.parse_args(argv)
+    if not args.fit:
+        parser.print_help()
+        return
+    with read_only_copy(args.db) as session:
+        found = replay_dynasty_anchor_fit.fit(session, parse_seasons(args.seasons))
+    FIT_PATH.write_text(compact_json(found), encoding="utf-8")
+    _file.cache_clear()
+    log.info("Wrote %s: smoothing %s (held-out error by smoothing %s), power %s, weights (start, full) %s",
+             FIT_PATH.name, found["smoothing"], found["by_smoothing"], found["power"], found["weights"])
+    log.info("Leave-one-season-out RMSE of the log value (fitted / smoothed live alone / anchor alone / today's live):")
+    for mark, by_name in found["leave_one_out_rmse"].items():
+        for name, by_key in (*by_name.items(), ("today", found["today_rmse"][mark])):
+            log.info("  %-4s %-7s %s", mark, name, by_key)
+
+
+if __name__ == "__main__":
+    main()

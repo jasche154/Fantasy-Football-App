@@ -5,14 +5,16 @@ Re-exported by replay_values.
 `chart_view(data, league)`: (the 1-QB season, the season the chart's value curve reads, the season whose ADP
 sets the preseason picks): the superflex view for a superflex lineup, then under 12 teams
 replay_league_size.sized for the curve only. A dynasty league's season is read before its ADP moved to the dynasty
-board (replay_dynasty.redraft): its chart is the one-season chart x what the dynasty market pays for age, plus the
-rookie floor (replay_dynasty_value), while the draft and the ADP shown follow the dynasty board."""
+board (replay_dynasty.redraft): its live chart is the one-season chart x what the dynasty market pays for age, plus
+the rookie floor (replay_dynasty_value), blended with the dynasty-list anchor (`anchors_for`, replay_dynasty_anchor),
+while the draft and the ADP shown follow the dynasty board."""
 from collections import defaultdict
 from collections.abc import Mapping
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import replay_chart, replay_dynasty, replay_league_size, replay_pool, replay_slots, replay_superflex
+from services import (replay_chart, replay_dynasty, replay_dynasty_anchor, replay_league_size, replay_pool, replay_slots,
+                      replay_superflex)
 from services.league import LeagueSettings
 from services.replay_pool import SeasonData
 from services.replay_rows import _priors, _row
@@ -24,6 +26,15 @@ def chart_view(data: SeasonData, league: LeagueSettings) -> tuple[SeasonData, Se
     regular = replay_superflex.one_qb(data)                   # superflex: non-QBs as in a 1-QB league
     board = replay_chart.superflex_view(data) if replay_slots.two_qb(league.starters) else regular
     return regular, replay_league_size.sized(board, league), board
+
+
+def anchors_for(data: SeasonData, league: LeagueSettings) -> Mapping[int, float]:
+    """A dynasty league's anchors (replay_dynasty_anchor.anchors) for `data` or any as_of copy of it, read on the whole
+    season before its ADP moved to the dynasty board; empty for any other league."""
+    if not data.dynasty:
+        return {}
+    return replay_dynasty_anchor.anchors(replay_dynasty.redraft(replay_pool.source_of(data)),
+                                         replay_slots.two_qb(league.starters))
 
 
 def _absences(data: SeasonData, week: int) -> dict[int, int]:
@@ -83,8 +94,10 @@ def _live(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
     rows = [_row(data, data.players[pid], priors[pid], week, team, 0) for pid, team in teams.items()]
     two_qb = replay_slots.two_qb(league.starters)
     live: dict[int, float] = {}
+    from services import replay_values             # it imports this module
     replay_chart.base_charts(curve, rows, priors, week, end_week, drafted, regular if two_qb else None,
-                             dict.fromkeys(teams, 0.0), live, board=board)
+                             dict.fromkeys(teams, 0.0), live, board=board, anchors=anchors_for(data, league),
+                             previous=replay_values.previous(data, league, week, end_week, drafted))
     return MappingProxyType(live), MappingProxyType(teams)
 
 

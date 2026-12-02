@@ -9,10 +9,12 @@ replacement level per game (league.replacement_levels on everyone's rate from MI
 (a manager starts someone else rather than lose points); a season he did not play counts 0.
 
 Charts compared on one population (skill players the redraft chart puts at MIN_CHART or more, or the dynasty
-list names): "redraft" (the season as a redraft league prices it), "dynasty" (replay_dynasty.view: the one-season
-chart lifted by the age multiple, replay_dynasty_age.saturated, with the rookie floor; replay_dynasty_value), and the two raw lists for reference
-("redraft_list": the league-scoring 1-QB ADP, "dynasty_list": replay_dynasty's board). The age curve is the one
-fitted without the season scored (replay_dynasty_age.held_out), so no season's own lists shape its values. Report:
+list names): "redraft" (the season as a redraft league prices it), "dynasty" (replay_dynasty.view: the live value,
+the one-season chart lifted by the age multiple, replay_dynasty_age.saturated, with the rookie floor,
+replay_dynasty_value, blended with the dynasty-list anchor, replay_dynasty_anchor), "dynasty_live" (the live value
+alone, replay_dynasty_anchor.unanchored: the chart before the anchor), and the two raw lists for reference
+("redraft_list": the league-scoring 1-QB ADP, "dynasty_list": replay_dynasty's board). The age curve and the anchor
+weights are the ones fitted without the season scored (`held_out`), so no season's own lists shape its weights. Report:
 Spearman overall, by position and for "young" players (in their first two seasons, SeasonData.experience 0 or 1),
 per season and the mean over seasons. A season's list is needed for the "dynasty_list" reference only: every
 season is scored.
@@ -22,7 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 import numpy as np
 
-from services import replay_dynasty, replay_dynasty_age, replay_superflex, replay_values as rv
+from services import replay_dynasty, replay_dynasty_age, replay_dynasty_anchor, replay_superflex, replay_values as rv
 from services.league import replacement_levels
 from services.replay_chart_eval_stats import MIN_CHART, spearman
 from services.replay_pool import SKILL, SeasonData
@@ -55,9 +57,11 @@ def charts(data: SeasonData, league, end_week: int) -> dict[str, dict[int, float
     def chart(season: SeasonData) -> dict[int, float]:
         return {v.player_id: v.chart for v in rv.knowledge(season, league, 1, end_week, SEED).values}
     dynasty = replay_dynasty.view(data)
-    with replay_dynasty_age.held_out(data.season):
+    with replay_dynasty_age.held_out(data.season), replay_dynasty_anchor.held_out(data.season):
         priced = chart(dynasty)
-    return {"redraft": chart(data), "dynasty": priced,
+        with replay_dynasty_anchor.unanchored():
+            live = chart(dynasty)
+    return {"redraft": chart(data), "dynasty": priced, "dynasty_live": live,
             "redraft_list": _adp_chart(data), "dynasty_list": _adp_chart(dynasty)}
 
 

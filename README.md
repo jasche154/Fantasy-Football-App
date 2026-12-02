@@ -1011,6 +1011,34 @@ that week's games on; only scoring a week reads its real points.
   (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons, with the saturating age multiple
   0.619 (0.585; 0.617 when the multiple was clipped), QB 0.554 (0.549; 0.548), RB 0.683 (0.652; 0.683), WR 0.631
   (0.582; 0.633), TE 0.539 (0.518; 0.534), first- and second-year players 0.450 (0.442; 0.448). Redraft and keeper leagues are untouched.
+  **Anchored on the dynasty market** (`services/replay_dynasty_anchor.py`): that live value (the one-season chart
+  lifted for age, with the rookie floor) moves as fast as the weekly rank does (Kyle Pitts 548 -> 303 -> 862 -> 190
+  over 2021, Mahomes 730 -> 227 by week 10, a superflex rookie Herbert worth 24), so a dynasty value is
+  anchor^(1 - w) x exp(mean)^w: the anchor is the value of his pick on that August's dynasty startup list (else
+  his preseason dynasty value; nothing for a player with no preseason price, who keeps the live value), the mean
+  is a running mean of the log live value (each week moves it 0.4 of the way; an injured player's waits for his
+  return) and w grows from about half before any game to about two thirds by the end (start -> full: QB 0.53 ->
+  0.62, RB 0.67 -> 0.66, WR 0.60 -> 0.66, TE 0.53 -> 0.59). All of it is fitted by `python -m
+  services.replay_dynasty_anchor --fit` (`replay_dynasty_anchor.json`, about 15 minutes) on the market's own
+  verdict: next August's dynasty list, 2018-2024, 756 player-seasons, aged a year through the age curve.
+  Leave-season-out RMSE of the log value at the season's end 0.761, against 0.986 for the live value alone and
+  1.005 for the anchor alone (QB 0.713 / 0.949, RB 0.787 / 0.988, WR 0.762 / 0.981, TE 0.747 / 1.046). In
+  superflex the listed QBs are re-slotted as the one-season superflex chart re-slots QBs, in the dynasty list's QB
+  order (Spearman with three seasons of superflex points over replacement 2018-2023: all 0.636, QB 0.559; the
+  2-QB list's own QB order 0.628 / 0.573). Under 12 teams the list value is tapered like the player's preseason
+  pick. In the testers' leagues (the 2021-2023 1-QB and 2019-2020 superflex settings) the week-to-week move of a
+  healthy drafted player's value, median / 95th percentile of |log ratio|, went from 0.14-0.20 / 0.86-1.39 to
+  0.06-0.07 / 0.27-0.40 (the one-season chart of the same leagues: 0.20-0.25 / 0.93-1.56). Pitts 2021 now runs
+  545 -> 462 -> 595 -> 342, Mahomes and Allen 2021 831 / 616 in week 1 and 492 / 702 in week 10, Chase starts at
+  309 (before: 228), Herbert 2020 50 in week 1 and 373 at the end. The healthy value an injury discounts is this anchored
+  one, and a player hurt before any game is frozen at no less than his anchor (his live value prices only the
+  injury): N'Keal Harry, 21, on IR from August 2019, is worth 270-281 (before: 141). `--dynasty` (the preseason
+  chart, each season on weights fitted without it): Spearman over eight seasons 0.629 (live value 0.619), RB 0.683
+  (0.683), WR 0.635 (0.631), TE 0.547 (0.539), first- and second-year players 0.452 (0.450), QB 0.539 (0.554:
+  the 1-QB dynasty list orders QBs worst of all, 0.430). Players a list lacks through a name mismatch (Kyle Pitts
+  and Travis Etienne in 2021) fall back to their preseason dynasty value. pre_chart is the anchor; form_chart keeps
+  the size of what his recent games say (moods and personas read it), while a shock moves the value by the same
+  share as the live value does.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
@@ -1176,7 +1204,7 @@ that week's games on; only scoring a week reads its real points.
   0.07 s.
   In a **dynasty** league an absence costs only the share of his value this season carries
   (`replay_dynasty_value.injured`): chart = H x (1 - S x (1 - the one-season chart / H)), H his value before the
-  injury (the frozen one, before the return factor), S = `SEASON_SHARE` (0.30) / his age multiple x the share of
+  injury (the frozen one, anchored on the dynasty market as above, before the return factor), S = `SEASON_SHARE` (0.30) / his age multiple x the share of
   his team's games still to play, so a 22-year-old receiver (x2.1) risks 14% of his value on a whole season, a
   27-year-old back (x0.81) 37%, and a week-16 injury almost nothing. 0.30 is hand-set within a real-market check:
   on the dynasty startup lists 2019-25, the 7 players who opened a season on IR or PUP and missed 6+ weeks kept

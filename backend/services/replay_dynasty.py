@@ -19,8 +19,10 @@ FantasyFootballCalculator's), moves its ADP onto that board, which the CPU draft
 - no dynasty list (a season FFC has none for, the live season, a simulated future): the season itself, marked.
 
 The trade chart does not read the board: `redraft(view)` hands replay_freeze.chart_view the season before the move
-(still marked), so a dynasty value is the one-season chart x what the dynasty market pays for his age
-(replay_dynasty_age) with the rookie floor, the same formula with or without a list. Measured
+(still marked), so the live dynasty value is the one-season chart x what the dynasty market pays for his age
+(replay_dynasty_age) with the rookie floor, the same formula with or without a list; the list itself is the anchor
+that live value is blended with (replay_dynasty_anchor: his dynasty pick's value, or his preseason dynasty value
+when the list lacks him). The numbers below are the live value's, before the anchor. Measured
 (`python -m services.replay_chart_eval --dynasty`, the age curve fitted without the season scored): Spearman with
 real points over replacement summed over seasons S..S+2, mean of 2018-2023 (the six with three to sum): 0.622 against
 0.602 for the old board-priced chart and 0.578 for the one-season chart; QB 0.597 (one-season 0.576, board 0.564),

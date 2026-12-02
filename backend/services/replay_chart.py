@@ -41,6 +41,10 @@ bye is behind him.
   (`_dynasty`, replay_dynasty_value.injured): chart = H x (1 - S x (1 - the one-season chart / H)), H his value before
   the injury (frozen, before the return factor), S = replay_dynasty_value.season_share (SEASON_SHARE / his age
   multiple x the share of his team's games left). healthy_chart takes the return factor the same way.
+  Its healthy value is anchored on the August dynasty market (replay_dynasty_anchor.anchored): the age-lifted
+  live value's running mean, blended with his dynasty-list value (else his preseason dynasty value), before the
+  freeze, so H, the frozen value and pre_chart (the anchor) carry it; a shock moves it by the same share
+  (`_shock_ratio`), while form_chart and shock_chart keep the live evidence's size for moods and personas.
 
 Pure: no database, no Knowledge.
 """
@@ -51,8 +55,8 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import (replay_chart_injury, replay_dynasty_age, replay_dynasty_value, replay_fillin, replay_league_size,
-                      replay_news, replay_pool, replay_role, replay_shocks, replay_superflex)
+from services import (replay_chart_injury, replay_dynasty_age, replay_dynasty_anchor, replay_dynasty_value, replay_fillin,
+                      replay_league_size, replay_news, replay_pool, replay_role, replay_shocks, replay_superflex)
 from services.replay_pool import SeasonData
 
 TAU = 40.0                     # pick_value decay: 1 -> 1000, 12 -> 760, 24 -> 563, 50 -> 294, 100 -> 84
@@ -298,8 +302,9 @@ def charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, float], 
 def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, float], week: int,
                 end_week: int, drafted: int = 0, regular: SeasonData | None = None,
                 frozen: Mapping[int, float] | None = None, live: dict[int, float] | None = None,
-                since: Mapping[int, int] | None = None,
-                board: SeasonData | None = None) -> tuple[dict[int, dict], Parts, str]:
+                since: Mapping[int, int] | None = None, board: SeasonData | None = None,
+                anchors: Mapping[int, float] | None = None, previous: Mapping[int, float] | None = None,
+                means: dict[int, float] | None = None) -> tuple[dict[int, dict], Parts, str]:
     """`charts` without the seeded news: (fields with news None, the parts `with_news` needs for players
     with an open hard-tag streak, rank_source). `drafted`: the league's draft week (see `pre_picks`).
     `regular`: a superflex league's season on the 1-QB list (replay_superflex.one_qb), whose overall ranks
@@ -309,8 +314,12 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
     is scaled by `replay_chart_injury.return_factor` of the games missed (`with_news` uses the reported length).
     `board`: the season whose ADP sets the preseason order (pre_rank, `star`) when `data` is a view that moves
     ADP only to change the value curve (replay_league_size.sized); default `data`. `pre_chart` stays on `data`'s
-    scale: replay_personas and replay_mood subtract `chart` from it."""
-    frozen, since = frozen or {}, since or {}
+    scale: replay_personas and replay_mood subtract `chart` from it. `anchors`: a dynasty league's dynasty-list values
+    (replay_dynasty_anchor.anchors, on the 12-team scale); a dynasty season blends each player's live value with his
+    anchor (replay_dynasty_anchor.anchored), and its pre_chart is the anchor; `previous` holds last week's running means of log live
+    (`means` of that week's build), `means` receives this week's (a frozen player keeps last week's: his absence is
+    not evidence about his play)."""
+    frozen, since, anchors, previous = frozen or {}, since or {}, anchors or {}, previous or {}
     curve, picks = slot_curve(data), pre_picks(board or data, drafted)
     priced = picks if board is None or board is data else pre_picks(data, drafted)
     overall = pre_ranks(picks)
@@ -347,6 +356,12 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             model_part = (1 - w) * model_value * bump
             scale = _age_scale(data, pid, position, expert + model_part)   # 1.0 outside a dynasty league
             expert, model_part = expert * scale, model_part * scale
+            pre = (_lifted(data, pid, position, pick_value(priced[pid])) if pid in priced else 0.0)
+            anchor = replay_dynasty_anchor.anchor_of(data, anchors, pid, priced, picks, pre)
+            expert, model_part, pull, mean = replay_dynasty_anchor.anchored(data, position, week, anchor, expert,
+                                                                            model_part, previous.get(pid))
+            if means is not None and mean is not None:
+                means[pid] = previous.get(pid, mean) if pid in frozen else mean
             if floors.get(pid, 0.0) > expert + model_part:          # a fresh rookie pick: his draft slot's price
                 lift = floors[pid] / (expert + model_part)
                 expert, model_part = expert * lift, model_part * lift
@@ -356,7 +371,10 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             if pid in frozen:                           # out: his value before the absence (replay_values._frozen)
                 if live is not None:
                     live[pid] = expert + model_part
-                expert, model_part = _times(data, frozen[pid], bump), 0.0
+                held = frozen[pid]
+                if since.get(pid) == 1:                 # hurt before any game: his August price is his healthy value
+                    held = max(held, anchor)
+                expert, model_part = _times(data, held, bump), 0.0
                 missed = _games_missed(data, row["team"], since.get(pid, week), week)
             streak = replay_news.open_streak(data, pid, week)
             if streak is not None:
@@ -368,11 +386,10 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
             fields[pid] = {
                 "chart": round(_dynasty(data, row, whole, chart, end_week), 1),
                 "healthy_chart": round(_dynasty(data, row, whole, expert + model_part, end_week), 1),
-                "pre_chart": round(min(CHART_MAX, max(_lifted(data, pid, position, pick_value(priced[pid])),
-                                                      pre_floors.get(pid, 0.0))), 1)
-                if pid in priced else 0.0,
+                "pre_chart": round(min(CHART_MAX, max(anchor if anchor else pre, pre_floors.get(pid, 0.0))), 1)
+                if pid in priced or anchor else 0.0,
                 "expert_rank": listed.get(pid), "pre_rank": overall.get(pid), "star": round(stars[pid], 3),
-                "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale, 1),
+                "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale * pull, 1),
                 "news": None,
             }
     return fields, parts, source
@@ -464,6 +481,15 @@ def healthy_ranks(rows: Mapping[int, dict], healthy: Mapping[int, float]) -> dic
     return {pid: rank for group in by_position.values() for pid, rank in fractional_ranks(group).items()}
 
 
+def _shock_ratio(data: SeasonData, row: dict, now: Mapping, delta: float, week: int) -> float:
+    """A dynasty season: the shock moves his live value by 1 + delta / healthy, so an anchored value (a preseason
+    price: pre_chart > 0) moves by that to the power replay_dynasty_anchor.sensitivity."""
+    ratio = 1 + delta / now["healthy_chart"]
+    if now.get("pre_chart", 0.0) <= 0:
+        return ratio
+    return ratio ** replay_dynasty_anchor.sensitivity(row["position"], week, data.last_week)
+
+
 def _shocked(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, dict], news: Mapping[int, dict],
              week: int) -> dict[int, dict]:
     """{id: fields} for the players an opportunity shock moves: healthy_chart by the shock, chart in proportion."""
@@ -479,7 +505,7 @@ def _shocked(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, di
                                 lambda position, rank: value_at(curve, position, rank))
     for pid, (delta, shock) in found.items():
         now = news.get(pid, fields[pid])
-        moved = (_times(data, now["healthy_chart"], 1 + delta / now["healthy_chart"]) if data.dynasty
+        moved = (_times(data, now["healthy_chart"], _shock_ratio(data, rows[pid], now, delta, week)) if data.dynasty
                  else min(CHART_MAX, max(0.0, now["healthy_chart"] + delta)))
         chart = now["chart"] * moved / now["healthy_chart"]          # > 0: moves() scales delta by it
         other = data.players[shock.other].name if shock.other in data.players else None
