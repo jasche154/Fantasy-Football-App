@@ -35,11 +35,37 @@ def test_age_pays_on_top_of_the_one_season_chart_in_a_dynasty_league():
     plain, dynasty = _charts(data), _charts(replay_dynasty.view(data))
 
     for pid, age in ((YOUNG, 22), (OLD, 32)):
-        expected = min(CHART_MAX, plain[pid].healthy_chart * replay_dynasty_age.multiplier("WR", age))
+        expected = CHART_MAX * replay_dynasty_age.saturated(plain[pid].healthy_chart / CHART_MAX,
+                                                            replay_dynasty_age.multiplier("WR", age))
         assert dynasty[pid].healthy_chart == pytest.approx(expected, abs=0.2)
     assert replay_dynasty_age.multiplier("WR", 22) > 1 > replay_dynasty_age.multiplier("WR", 32)
     assert dynasty[YOUNG].chart / dynasty[OLD].chart > plain[YOUNG].chart / plain[OLD].chart
     assert dynasty[YOUNG].pre_chart > plain[YOUNG].pre_chart and dynasty[OLD].pre_chart < plain[OLD].pre_chart
+
+
+def test_the_age_multiple_saturates_below_the_top_of_the_scale():
+    knee = replay_dynasty_age.knee()
+    assert knee > 0
+    paid = [replay_dynasty_age.saturated(share, 2.0) / share for share in (0.9, 0.5, 0.1, 0.01, 1e-4)]
+    assert all(1.0 < a < b < 2.0 for a, b in zip(paid, paid[1:]))                     # the multiple, further from the top
+    assert replay_dynasty_age.saturated(0.5, 0.8) == 0.4                               # a discount is a plain multiple
+    assert replay_dynasty_age.saturated(1.0, 3.0) == 1.0                               # the top keeps the top
+    shares = [0.80 + 0.01 * n for n in range(20)]
+    lifted = [replay_dynasty_age.saturated(share, 3.0) for share in shares]
+    assert all(a < b < 1.0 for a, b in zip(lifted, lifted[1:]))                         # order kept, nobody at the top
+
+
+def test_young_stars_keep_their_order_and_never_tie_at_the_top_of_the_scale():
+    stars = [fakes.player_id("WR", n) for n in range(1, 6)] + [fakes.player_id("RB", n) for n in range(1, 6)]
+    data = replace(BASE, age=MappingProxyType({pid: 21 for pid in stars}))
+    plain, dynasty = _charts(data), _charts(replay_dynasty.view(data))
+
+    for position in ("WR", "RB"):
+        group = [pid for pid in stars if dynasty[pid].position == position]
+        assert sorted(group, key=lambda pid: -plain[pid].chart) == sorted(group, key=lambda pid: -dynasty[pid].chart)
+    tops = [dynasty[pid].chart for pid in stars if plain[pid].chart < CHART_MAX]
+    assert max(tops) < CHART_MAX and len(set(tops)) == len(tops)
+    assert all(dynasty[pid].chart >= plain[pid].chart for pid in stars)
 
 
 def test_a_season_without_a_dynasty_list_still_pays_for_age_and_keeps_its_adp():
@@ -58,7 +84,7 @@ def test_a_dynasty_list_moves_the_draft_board_but_the_chart_stays_on_the_one_sea
     plain, dynasty = _charts(data), _charts(view)
 
     assert view.players[YOUNG].adp == 1.0 != data.players[YOUNG].adp              # the CPU draft follows the board
-    expected = min(CHART_MAX, plain[OLD].healthy_chart * replay_dynasty_age.multiplier("WR", 32))
+    expected = plain[OLD].healthy_chart * replay_dynasty_age.multiplier("WR", 32)     # below 1: a plain multiple
     assert dynasty[OLD].healthy_chart == pytest.approx(expected, abs=0.2)
     assert replay_dynasty.redraft(view.as_of(3)).players[YOUNG].adp == data.players[YOUNG].adp
 
@@ -163,3 +189,20 @@ def test_an_injured_players_value_outside_a_dynasty_league_never_reads_the_dynas
     from services import replay_values
     replay_values.clear_cache()
     assert {pid: (v.chart, v.healthy_chart) for pid, v in _charts(data, HURT_FROM + 3).items()} == plain
+
+
+def test_a_player_with_no_team_late_in_the_season_risks_only_what_is_left_of_it():
+    from services import replay_chart
+    view = replay_dynasty.view(_aged())
+    week = END - 2
+    team = view.team_at(OLD, week)
+    with_team = {"player_id": OLD, "position": "WR", "team": team,
+                 "games_left": len(replay_chart._game_weeks(view, team, week, END))}
+    free_agent = {**with_team, "team": None, "games_left": END - week + 1}     # replay_values._base: every week left
+
+    hurt = replay_chart._dynasty(view, with_team, 500.0, 0.0, END)
+    unattached = replay_chart._dynasty(view, free_agent, 500.0, 0.0, END)
+    week_one = replay_dynasty_value.injured(view, OLD, "WR", 500.0, 0.0, 1.0)
+
+    assert unattached == pytest.approx(hurt, rel=0.03)                          # about a sixth of the season's share
+    assert 500.0 - unattached < 0.3 * (500.0 - week_one)

@@ -10,7 +10,7 @@ replacement level per game (league.replacement_levels on everyone's rate from MI
 
 Charts compared on one population (skill players the redraft chart puts at MIN_CHART or more, or the dynasty
 list names): "redraft" (the season as a redraft league prices it), "dynasty" (replay_dynasty.view: the one-season
-chart x the age multiple, with the rookie floor; replay_dynasty_value), and the two raw lists for reference
+chart lifted by the age multiple, replay_dynasty_age.saturated, with the rookie floor; replay_dynasty_value), and the two raw lists for reference
 ("redraft_list": the league-scoring 1-QB ADP, "dynasty_list": replay_dynasty's board). The age curve is the one
 fitted without the season scored (replay_dynasty_age.held_out), so no season's own lists shape its values. Report:
 Spearman overall, by position and for "young" players (in their first two seasons, SeasonData.experience 0 or 1),

@@ -42,6 +42,10 @@ log = logging.getLogger(__name__)
 FIT_PATH = Path(__file__).with_name("replay_dynasty_age.json")
 POSITIONS = ("QB", "RB", "WR", "TE")
 REPORT_AGES = (21, 23, 25, 27, 29, 31, 33)
+KNEE_GRID = tuple(round(0.025 * n, 3) for n in range(1, 41))   # 1-40 picks of pick_value's TAU 40
+KNEE_TIER = 24      # hand-set: the knee is chosen for the order of the dynasty list's first two 12-team rounds
+TIERS = (12, 24, 50)
+TOP_SHARE = 0.999   # "at the top" in the report: 999+ chart points
 MIN_CELL = 10       # hand-set: an end age with fewer players than this is pooled with the next age toward the middle
 
 
@@ -51,6 +55,7 @@ class Pair(NamedTuple):
     position: str
     age: int
     log_ratio: float            # log(pick_value(dynasty pick) / pick_value(one-season pick))
+    below_top: float = 0.0      # log(CHART_MAX / pick_value(one-season pick)): how far below the top of the scale
 
 
 @lru_cache(maxsize=1)
@@ -92,6 +97,27 @@ _held: list[Mapping[str, Mapping[int, float]]] = []
 def multiplier(position: str, age: int | None) -> float:
     """The age multiple on a one-season value (module docstring); 1.0 for an unknown age or a K / DST."""
     return at(fitted().get(position, {}), age)
+
+
+def knee() -> float:
+    """The fitted KNEE of `saturated` (0.0 without the file)."""
+    return float(_file().get("knee", 0.0))
+
+
+def saturated(share: float, multiple: float, bend: float | None = None) -> float:
+    """`share` (a value over the top of the scale, CHART_MAX = 1) x `multiple`, never past the top: u = log(1 / share)
+    becomes u x exp(-log(multiple) / (u + bend)), so the further below the top, the closer he is paid to share x multiple,
+    and one at the top keeps it (module docstring). A multiple at or below 1 is plain share x multiple. `bend`: the knee
+    (default the fitted one)."""
+    if share <= 0 or multiple <= 0:
+        return 0.0
+    if multiple <= 1:
+        return min(1.0, share * multiple)
+    below = -math.log(min(1.0, share))
+    bend = knee() if bend is None else bend
+    if below + bend <= 0:
+        return 1.0
+    return math.exp(-below * math.exp(-math.log(multiple) / (below + bend)))
 
 
 def at(curve: Mapping[int, float], age: int | None) -> float:
@@ -168,14 +194,45 @@ def leave_one_out(pairs: Sequence[Pair]) -> dict[int, dict[str, float]]:
     return report
 
 
+def _predicted(pair: Pair, fit: Mapping[str, Mapping[int, float]], bend: float | None) -> float:
+    """log of his dynasty value over the top of the scale: `saturated` at `bend`, or (None) the old multiply-then-clip."""
+    share, multiple = math.exp(-pair.below_top), at(fit.get(pair.position, {}), pair.age)
+    found = min(1.0, share * multiple) if bend is None else saturated(share, multiple, bend)
+    return math.log(found)
+
+
+def tiers(pairs: Sequence[Pair], bend: float | None) -> dict[str, float]:
+    """Leave-one-season-out, mean over seasons: RMSE of the log value and Spearman against the dynasty list, over
+    everyone and over the list's top TIERS (by its own order), and how many players reach TOP_SHARE of the scale."""
+    from services.replay_chart_eval_stats import spearman
+
+    found: dict[str, list[float]] = defaultdict(list)
+    for season in sorted({p.season for p in pairs}):
+        fit = curves(p for p in pairs if p.season != season)
+        test = sorted((p for p in pairs if p.season == season), key=lambda p: p.below_top - p.log_ratio)
+        guess = [_predicted(p, fit, bend) for p in test]
+        real = [p.log_ratio - p.below_top for p in test]
+        found["at_top"].append(sum(g >= math.log(TOP_SHARE) for g in guess))
+        for name, n in (("all", len(test)), *((str(t), t) for t in TIERS)):
+            found[f"rmse_{name}"].append(math.sqrt(sum((g - r) ** 2 for g, r in zip(guess[:n], real[:n], strict=True))
+                                                   / len(real[:n])))
+            found[f"rho_{name}"].append(float(spearman(guess[:n], real[:n])))
+    return {key: round(sum(v) / len(v), 3) for key, v in found.items()}
+
+
+def fit_knee(pairs: Sequence[Pair]) -> float:
+    """The KNEE_GRID bend with the best leave-one-season-out Spearman over the dynasty list's top KNEE_TIER."""
+    return max(KNEE_GRID, key=lambda bend: tiers(pairs, bend)[f"rho_{KNEE_TIER}"])
+
+
 def season_pairs(data) -> list[Pair]:
     """The pairs of one SeasonData (the dynasty list against the league-scoring one-season list)."""
     from services import replay_superflex
-    from services.replay_chart import pick_value
+    from services.replay_chart import CHART_MAX, pick_value
 
     one = replay_superflex.one_qb(data).players
     return [Pair(data.season, one[pid].position, data.age[pid],
-                 math.log(pick_value(pick) / pick_value(one[pid].adp)))
+                 math.log(pick_value(pick) / pick_value(one[pid].adp)), -math.log(pick_value(one[pid].adp) / CHART_MAX))
             for pid, pick in data.dynasty_adp.items()
             if pid in one and one[pid].adp is not None and one[pid].position in POSITIONS and pid in data.age]
 
@@ -192,8 +249,10 @@ def fit(session, seasons: Sequence[int]) -> dict:
     if not pairs:
         raise ValueError("No stored season has a dynasty list with known ages: nothing written.")
     errors = leave_one_out(pairs)
+    bend = fit_knee(pairs)
     return {"seasons": sorted({p.season for p in pairs}), "players": len(pairs),
             "leave_one_out_rmse": {str(s): e for s, e in errors.items()},
+            "knee": bend, "tiers": {"clip": tiers(pairs, None), "saturated": tiers(pairs, bend)},
             "curves": {pos: {str(a): m for a, m in curve.items()} for pos, curve in sorted(curves(pairs).items())},
             "cells": {pos: {str(a): {str(s): [round(c[0], 6), int(c[1])] for s, c in sorted(by.items())}
                             for a, by in sorted(ages.items())} for pos, ages in sorted(cells(pairs).items())}}
@@ -224,6 +283,10 @@ def main(argv: list[str] | None = None) -> None:
     errors = found["leave_one_out_rmse"]
     log.info("Leave-one-season-out RMSE of the log ratio (age curve vs flat): %s", errors)
     log.info("Mean: age %.3f, flat %.3f", *(sum(e[k] for e in errors.values()) / len(errors) for k in ("age", "flat")))
+    log.info("Knee %.3f (%.0f picks). Leave-one-season-out by tier, multiply-then-clip vs saturated:", found["knee"],
+             found["knee"] * 40)
+    for key in found["tiers"]["clip"]:
+        log.info("  %-10s %7.3f %7.3f", key, found["tiers"]["clip"][key], found["tiers"]["saturated"][key])
 
 
 if __name__ == "__main__":

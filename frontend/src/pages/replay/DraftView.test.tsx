@@ -128,6 +128,7 @@ describe('DraftView', () => {
     renderDraft(draft(), [], vi.fn(), draftSummary({ draft: { kind: 'rookie', rounds: 4, linear: true } }));
     expect(await screen.findByText(/Rank: the order the CPUs draft by, held as if a few weeks after the NFL draft\. ADP: rookie-draft ADP/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /ADP/ })).toHaveAttribute('title', 'Rookie-draft average draft position');
+    expect(screen.getAllByRole('columnheader', { name: 'Rd' }).map((cell) => cell.getAttribute('title'))).toContain('The round his rookie-draft ADP puts him in');
   });
 
   it('lists my roster by position against the lineup, and the picks most recent first', async () => {

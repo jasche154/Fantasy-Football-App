@@ -972,13 +972,20 @@ that week's games on; only scoring a week reads its real points.
   **Dynasty prices** (`services/replay_dynasty.py`, `replay_dynasty_value.py`, `replay_dynasty_age.py`; a dynasty
   league's season via `for_league`): the CPU startup draft and the ADP column follow that year's dynasty list (each
   listed player at his pick, the rest after its last pick in redraft order, kickers and defenses at their redraft
-  pick; a superflex league gets the board as its 1-QB list). The trade chart is the one-season chart times what the
-  dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
+  pick; a superflex league gets the board as its 1-QB list). The trade chart is the one-season chart lifted by what
+  the dynasty market pays for the player's age, every week: `replay_dynasty_age.json`, fitted by `python -m
   services.replay_dynasty_age --fit` on every stored season with a dynasty list (each player on both lists: the
   chart value of his dynasty pick over that of his one-season pick, the mean log ratio by position and age, made
   non-increasing in age). The curve at 21 / 25 / 29 / 33: QB 2.01 / 1.39 / 1.12 / 0.84, RB 1.22 / 0.90 / 0.73 /
   0.52, WR 2.10 / 1.23 / 0.82 / 0.63, TE 3.25 / 1.39 / 0.87 / 0.53 (an unknown age: 1.0; the youngest and oldest
-  ages with fewer than 10 players are pooled with the next age, so four 21-year-old tight ends set no price). On top, a rookie or
+  ages with fewer than 10 players are pooled with the next age, so four 21-year-old tight ends set no price). The
+  multiple is paid in full far below the top of the 0-1000 scale and bends near it (`replay_dynasty_age.saturated`:
+  it moves his one-season pick earlier, by less the closer he is to pick 1, with a knee of 8 picks fitted on the
+  order of each dynasty list's top 24, leave-season-out), so young stars keep their order and only a player already
+  at 1000 can be there: multiplying and clipping had tied four players at 1000 in 2022 (Taylor, Jefferson, Chase,
+  Pitts; now 981, 964, 967 and 752, Pitts ninth as on the real list) and 3.25 a season on average. Against the real
+  dynasty lists, leave-season-out: Spearman on the top 12 0.49 -> 0.63, top 24 0.68 -> 0.73, top 50 0.76 -> 0.78, and
+  a lower RMSE of the log value at every tier. On top, a rookie or
   second-year player is worth at least the rookie-pick curve (`replay_picks.json`) at his place on his rookie list,
   fading to nothing over his first 34 NFL games (two seasons: the one hand-set number, the user's "first two
   seasons"), so a pick spent on him is never worth more than he is. The same formula holds in a season without a
@@ -986,8 +993,9 @@ that week's games on; only scoring a week reads its real points.
   preseason chart against real points over replacement summed over that season and the next two, each season on
   an age curve fitted without it: 2018-2023 mean Spearman 0.622, against 0.602 for the old dynasty-board chart and
   0.578 for the one-season chart; QB 0.597 (one-season 0.576), RB 0.657 (0.620), WR 0.651 (0.585), TE 0.561
-  (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons 0.617 (0.585), with QB 0.548 level
-  with the one-season 0.549 (2024, two seasons to sum, is the one that loses). Redraft and keeper leagues are untouched.
+  (0.545); first- and second-year players 0.486 (0.464). Over all eight seasons, with the saturating age multiple
+  0.619 (0.585; 0.617 when the multiple was clipped), QB 0.554 (0.549; 0.548), RB 0.683 (0.652; 0.683), WR 0.631
+  (0.582; 0.633), TE 0.539 (0.518; 0.534), first- and second-year players 0.450 (0.442; 0.448). Redraft and keeper leagues are untouched.
   The "experts" step (2020 on) stores FantasyPros position ranks from the nflverse archive in
   `replay_expert_ranks` (`services/replay_experts.py`): the last preseason cheatsheet and every in-season
   rest-of-season snapshot. Week W uses the latest snapshot taken before week W's first Sunday kickoff; the
@@ -1578,7 +1586,7 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
   NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far
   too low); an undrafted rookie last, by redraft ADP. The draft room's Rank, ADP and Rd columns are that order and
-  that rookie-draft ADP (or the stand-in place), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
+  that rookie-draft ADP (a stand-in place is read as an ADP on that list: the ADP of the rookie at that place, one pick per place past its end, since a list's ADPs are average picks and its tail runs past its length), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
   playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
   season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by that order
