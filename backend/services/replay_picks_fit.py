@@ -3,10 +3,15 @@
 FantasyFootballCalculator publishes, per season, a 12-team rookie-draft ADP list (meta type "Dynasty Rookie") and a
 dynasty startup ADP list ("Dynasty"); both carry FFC's own `player_id`, so they join exactly. For each season the
 rookie list's k-th player (by rookie ADP) is looked up on the startup list and his startup pick turned into chart
-points (`replay_chart.pick_value`, the curve every trade value is on); a rookie the startup list leaves out is
-priced one pick past its last (a few points: the market drafted him in no startup). The curve is the mean over
-seasons by rookie rank (a season counts for the ranks it lists), made non-increasing (a running minimum: a later
-pick is never worth more). `leave_one_out` refits without each season and scores it on that season's values.
+points (`replay_chart.pick_value`, the curve every trade value is on). A rookie the startup list leaves out is no
+observation at his rank: FFC's startup lists are thin (2025's has 85 players and lacks 21 of the first 24 rookies,
+2021's lacks Pitts at 1.02, 2023's Stroud at 1.07), so pricing him past the list's last pick, as the fit once did,
+counted top rookies as worthless and dragged the curve down (1.02 307 instead of 355). The curve is the mean over
+seasons by rookie rank (a season counts for the ranks it prices), made non-increasing (isotonic: a later pick is
+never worth more). `leave_one_out` refits without each season and scores it on that season's listed rookies.
+Measured leave-one-season-out on listed rookies (RMSE, chart points): skipping 119.0, past-the-end pricing 119.3,
+skipping and also dropping the seasons whose list covers under half / two thirds / three quarters of the first 24
+rookies 119.3 / 121.1 / 122.8; so every season is kept.
 The drop from the 1.01 (708) to the 1.02 (307) is signal, not noise: five of the seven classes paid 750-970 for their
 1.01 (a blue-chip back taken in round 1 of startups), 2019 and 2020 about 330. A smooth power curve, A x pick^-b
 (fitted b = 1.00, A = 703: 703, 352, 234, 117 at 1, 2, 3, 6), predicted held-out classes a little better
@@ -64,21 +69,30 @@ def lists(seasons: Sequence[int], refresh: bool = False) -> dict[str, dict[str, 
     return found
 
 
-def season_values(rookies: Sequence[Mapping], startup: Sequence[Mapping]) -> list[float]:
-    """Chart points of the rookie list's players in rookie ADP order, priced at their startup ADP."""
+def season_values(rookies: Sequence[Mapping], startup: Sequence[Mapping]) -> list[float | None]:
+    """Chart points of the rookie list's players in rookie ADP order, priced at their startup ADP; None for one the
+    startup list leaves out (no observation at that rank)."""
     picks = {row["player_id"]: row["adp"] for row in startup}
-    past_last = max(picks.values(), default=0.0) + 1.0
     ordered = sorted(rookies, key=lambda row: (row["adp"], row["player_id"]))
-    return [pick_value(picks.get(row["player_id"], past_last)) for row in ordered]
+    return [None if row["player_id"] not in picks else pick_value(picks[row["player_id"]]) for row in ordered]
 
 
-def curve(per_season: Sequence[Sequence[float]]) -> list[float]:
-    """The mean by rookie rank over the seasons that list it, made non-increasing by isotonic regression (pool
-    adjacent violators, each rank weighted by the seasons that list it)."""
+def curve(per_season: Sequence[Sequence[float | None]]) -> list[float]:
+    """The mean by rookie rank over the seasons that price it, made non-increasing by isotonic regression (pool
+    adjacent violators, each rank weighted by the seasons that price it). A rank no season prices joins its
+    neighbouring block."""
     blocks: list[list[float]] = []                       # [mean, weight, ranks pooled]
+    unpriced = 0                                         # leading ranks no season prices, given to the first block
     for k in range(max(map(len, per_season), default=0)):
-        listed = [values[k] for values in per_season if len(values) > k]
-        blocks.append([sum(listed) / len(listed), float(len(listed)), 1.0])
+        listed = [values[k] for values in per_season if len(values) > k and values[k] is not None]
+        if not listed:
+            if blocks:
+                blocks[-1][2] += 1.0
+            else:
+                unpriced += 1
+            continue
+        blocks.append([sum(listed) / len(listed), float(len(listed)), 1.0 + unpriced])
+        unpriced = 0
         while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
             (m1, w1, n1), (m2, w2, n2) = blocks.pop(-2), blocks.pop()
             blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
@@ -95,12 +109,14 @@ def at(points: Sequence[float], pick: float) -> float:
     return points[low] + (x - low) * (points[high] - points[low])
 
 
-def leave_one_out(per_season: Mapping[int, Sequence[float]]) -> dict[int, float]:
-    """{season: RMSE (chart points) of the curve fitted without it, on its own values}."""
+def leave_one_out(per_season: Mapping[int, Sequence[float | None]]) -> dict[int, float]:
+    """{season: RMSE (chart points) of the curve fitted without it, on its own priced (listed) rookies}."""
     errors = {}
     for season, values in per_season.items():
         fitted = curve([v for s, v in per_season.items() if s != season])
-        errors[season] = math.sqrt(sum((at(fitted, k) - v) ** 2 for k, v in enumerate(values, start=1)) / len(values))
+        squares = [(at(fitted, k) - v) ** 2 for k, v in enumerate(values, start=1) if v is not None]
+        if squares:
+            errors[season] = math.sqrt(sum(squares) / len(squares))
     return errors
 
 

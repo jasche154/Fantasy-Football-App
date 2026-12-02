@@ -1715,7 +1715,8 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   each rookie draft. In season the next rookie draft's picks and the two after it can be traded, alone or with
   players, on the Trades screen. A pick is worth its place on a fitted curve (`replay_picks.json`, refitted by
   `python -m services.replay_picks --fit`: what FantasyFootballCalculator dynasty startup drafts paid, on the
-  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025) at its overall place in its draft. The
+  0-1000 trade chart, for the rookie taken at each rookie pick, 2018-2025; a rookie a thin startup list leaves out
+  is no observation, never priced as worthless) at its overall place in its draft. The
   next draft's pick is the curve's price averaged over every slot it may still fall in
   (`services/replay_pick_odds.py`): each game left is won with the normal chance the team's projected weekly score
   (its best lineup's rest-of-season projection on its roster with this week's trades undone, so a trade moves
