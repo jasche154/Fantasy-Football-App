@@ -94,3 +94,27 @@ def test_a_cpu_keeps_its_last_backup_qb_off_the_taxi_squad():
 
     assert rookie not in {v.player_id for v in taxi._bench(DYNASTY, know, two)}       # his only backup QB
     assert rookie in {v.player_id for v in taxi._bench(DYNASTY, know, three)}         # one more backup: fine
+
+
+def _swapped(held_news: Report, new_news: Report) -> bool:
+    """Does a dynasty CPU give its IR slot (held: worth less) to a bench player worth more, given their reports?"""
+    know, team = _setup()
+    first, second = _bench(know, team)[:2]
+    held = replace(_out(first, None, healthy=60.0, chart=55.0), news=held_news)
+    newcomer = replace(_out(second, None, healthy=150.0, chart=140.0), news=new_news)
+    know = _with(know, held, newcomer)
+    holding = _on_ir(team, held.player_id)
+    state = replace(rs.with_team(fakes.drafted_state(DYNASTY), holding), week=WEEK)
+    return rs.team(ai._restash(state, _ctx(know), holding), team.id).ir == (newcomer.player_id,)
+
+
+PAST_SEASON = Report(since=HURT, back=None, text="No timetable yet", vague=True)    # replay_news: a guess past the end
+SEASON = Report(since=HURT, back=None, text="Out for the season")
+
+
+def test_a_vague_report_with_no_return_week_counts_as_out_past_the_season():
+    soon, later = Report(since=HURT, back=WEEK + 2, text="out"), Report(since=HURT, back=WEEK + 4, text="out")
+    assert not _swapped(PAST_SEASON, later)            # the slot's player is out longer: he keeps it
+    assert not _swapped(SEASON, later)
+    assert _swapped(soon, PAST_SEASON)                 # the newcomer is out past the season: he takes it
+    assert _swapped(soon, SEASON)

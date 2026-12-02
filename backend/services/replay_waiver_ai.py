@@ -602,12 +602,13 @@ def _restash(state: State, ctx: _Context, team: rs.Team) -> State:
 
 
 def _back(value: ReplayValue, week: int) -> float:
-    """The week the news expects him back: never (infinity) for out for the season, the guessed week of a vague
-    report, next week without a report."""
+    """The week the news expects him back: next week without a report, never (infinity) with no return week (out for
+    the season, or a vague report whose guess falls after the last week: replay_news.report), else the reported
+    week (a vague report's guess)."""
     news = value.news
     if news is None:
         return week + 1
-    return float("inf") if news.back is None and not news.vague else float(news.back or week + 1)
+    return float("inf") if news.back is None else float(news.back)
 
 
 def _bring_back(state: State, ctx: _Context, team: rs.Team, player_id: int) -> State:
