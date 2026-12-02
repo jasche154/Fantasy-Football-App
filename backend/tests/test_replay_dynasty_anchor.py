@@ -9,7 +9,8 @@ from types import MappingProxyType
 
 import pytest
 
-from services import replay_dynasty, replay_dynasty_anchor as anchor, replay_picks, replay_picks_fit, replay_slots
+from services import (replay_dynasty, replay_dynasty_anchor as anchor, replay_dynasty_value, replay_picks,
+                      replay_picks_fit, replay_slots)
 from services import replay_values as rv
 from services.replay_chart import CHART_MAX, pick_value
 from services.replay_pool import Injury
@@ -45,7 +46,8 @@ def test_the_fit_is_in_range_and_held_out_refits_without_the_season():
     for position in ("QB", "RB", "WR", "TE"):
         weights = [anchor.weight(position, week, 17) for week in range(0, 19)]
         assert all(0.0 <= w <= 1.0 for w in weights)
-        assert weights[0] == weights[1]                          # before any game: the start weight
+        assert weights[0] == 0.0                                 # the draft: the August market alone
+        assert weights == sorted(weights) and weights[1] < weights[-1]
     assert 0.0 < anchor.smoothing() < 1.0
     full = anchor.weight("WR", 9, 18)
     with anchor.held_out(2021):
@@ -66,17 +68,54 @@ def test_a_listed_player_starts_at_his_dynasty_pick_blended_with_the_live_value(
     assert value.pre_chart == pytest.approx(pick_value(12.0), abs=0.1)      # the anchor: his August price
 
 
-def test_an_unlisted_player_is_anchored_on_his_preseason_value_and_an_unpriced_one_keeps_the_live_value():
+def test_a_listed_player_is_priced_at_his_dynasty_pick_at_the_draft():
     data = _listed()
+
+    value = _by_id(data, 0)[LISTED]
+
+    assert value.healthy_chart == pytest.approx(pick_value(12.0), abs=0.1)
+    assert value.chart == pytest.approx(pick_value(12.0), abs=0.1)
+
+
+def test_a_player_the_list_lacks_is_anchored_on_his_preseason_value_at_least_the_lists_last_pick():
+    data = _listed()
+    last = pick_value(max(data.dynasty_adp.values()))
     value = _by_id(data, 1)[UNLISTED]
     live = _live(data, 1)[UNLISTED][0]
     w = anchor.weight("WR", 1, data.last_week)
-    assert value.healthy_chart == pytest.approx(math.exp((1 - w) * math.log(value.pre_chart) + w * math.log(live)),
-                                                rel=0.01)
-    unpriced = [pid for pid, v in _by_id(data, 9).items() if v.pre_chart == 0.0 and v.healthy_chart > 0]
-    assert unpriced
-    live9 = _live(data, 9)
-    assert all(_by_id(data, 9)[pid].healthy_chart == live9[pid][0] for pid in unpriced)
+
+    assert value.pre_chart >= last
+    assert value.healthy_chart == pytest.approx((1 - w) * value.pre_chart + w * live, rel=0.01)   # `mix`: a stand-in
+    unlisted = [v for v in _by_id(data, 9).values() if v.position in ("QB", "RB", "WR", "TE")
+                and v.player_id not in data.dynasty_adp]
+    assert all(v.pre_chart >= last - 0.1 for v in unlisted)                 # an unpriced one too: no live value alone
+    assert any(v.pre_chart == pytest.approx(last, abs=0.1) for v in unlisted)
+
+
+def test_the_stand_in_rules():
+    assert anchor.stand_in(30.0, 50.0, 10.0) == 50.0                       # floored: his rookie floor
+    assert anchor.stand_in(3.0, 0.0, 10.0) == 10.0                         # ... at least the list's last pick
+    assert anchor.stand_in(3.0, 0.0, 10.0, rule="present") == 3.0
+    assert anchor.stand_in(3.0, 0.0, 10.0, rule="none") == 0.0
+    assert anchor.stand_in(3.0, 0.0, 10.0, previous=200.0, rule="previous") == 200.0
+    assert anchor.stand_in(3.0, 0.0, 10.0, previous=0.0, rule="previous") == 10.0
+    assert anchor.stand_in(3.0, 0.0, 10.0, rule="mixed") == anchor.stand_in(3.0, 0.0, 10.0, rule="floored")
+
+
+def test_a_stand_in_anchor_is_blended_in_chart_points_so_a_breakout_is_not_pinned():
+    # Arrange: a player the list lacks, anchored at 12, whose live value has reached 850 by week 9
+    low, live = 12.0, math.log(850.0)
+
+    # Act
+    w = anchor.weight("WR", 9, END)
+    unlisted = sum(anchor.anchored(BASE, "WR", 9, low, 850.0, 0.0, live, listed=False)[:2])
+    listed = sum(anchor.anchored(BASE, "WR", 9, low, 850.0, 0.0, live)[:2])
+
+    # Assert: (1 - w) x 12 + w x 850 against the market blend 12^(1 - w) x 850^w, which a real price deserves
+    assert 0 < w < 1 and anchor.STAND_IN == "mixed"
+    assert unlisted == pytest.approx((1 - w) * low + w * 850.0) and unlisted >= w * 850.0
+    assert listed == pytest.approx(low ** (1 - w) * 850.0 ** w) and listed < unlisted / 2
+    assert anchor.mix(low, live, 0.0) == low                                # the draft: his anchor either way
 
 
 def test_the_value_moves_less_from_week_to_week_than_the_live_value():
@@ -146,6 +185,91 @@ def test_a_young_player_out_for_the_season_from_august_keeps_most_of_his_dynasty
         assert value.out and value.chart >= 0.5 * pick_value(12.0)
 
 
+def _out_preseason(data, pid, back):
+    """`pid` on PUP from August until week `back` (no game or projection before it)."""
+    gone = {(pid, w): None for w in range(1, back)}
+    hurt = fakes.patched(fakes.tagged(data, {(pid, w): Injury("PUP") for w in range(1, back)}), projected=gone,
+                         actual=gone)
+    return replace(hurt, returns=MappingProxyType({**hurt.returns, (pid, 1): back}))
+
+
+def test_a_listed_star_on_preseason_pup_is_priced_alike_at_the_draft_and_in_week_1():
+    data = _listed(_out_preseason(BASE, LISTED, 5))
+
+    draft, week1 = _by_id(data, 0)[LISTED], _by_id(data, 1)[LISTED]
+
+    assert draft.healthy_chart == week1.healthy_chart == pytest.approx(pick_value(12.0), abs=0.1)
+    assert abs(math.log(draft.chart / week1.chart)) < 0.15          # the vague report vs the dated one, nothing else
+
+
+def test_a_preseason_injury_is_priced_once_for_a_player_the_list_lacks():
+    pid = fakes.player_id("RB", 20)
+    healthy = _by_id(_listed(), 0)[pid]
+
+    hurt = _by_id(_listed(_out_preseason(BASE, pid, 9)), 0)[pid]
+
+    assert pid not in _listed().dynasty_adp and healthy.pre_chart > 0
+    # his anchor here is the list's last pick, a bound no injury lowered: it is not made "healthy", the rule takes
+    # the injury once
+    assert hurt.healthy_chart == pytest.approx(healthy.healthy_chart, rel=0.02)
+    assert hurt.chart < hurt.healthy_chart
+
+
+def test_a_kicker_keeps_his_preseason_price_as_anchor_and_the_listed_blend():
+    data = _listed()
+    kicker = fakes.player_id("K", 3)
+    anchors = anchor.anchors(replay_dynasty.redraft(data), False)
+
+    assert anchors and kicker not in anchors
+    assert anchor.anchor_of(data, anchors, kicker, {}, {}, 7.0) == 7.0     # no list's-last-pick floor for a K / DST
+    assert anchor.stand_in(7.0, 0.0, 0.0) == 7.0
+    w = anchor.weight("K", 9, END)
+    live = _live(data, 9)[kicker][0]
+    value = _by_id(data, 9)[kicker]
+    if 0 < value.pre_chart and 0 < live:                                    # geometric, as a listed price is
+        assert value.healthy_chart <= max(value.pre_chart, live) + 0.1
+        assert value.healthy_chart <= (1 - w) * value.pre_chart + w * live + 0.1
+
+
+def test_the_stand_in_scores_are_none_not_a_crash_without_any_pair():
+    from services import replay_dynasty_anchor_fit as fit
+
+    assert fit._scores({}) == {"rmse_all": None, "spearman_all": None, "rmse_end": None, "spearman_end": None}
+
+
+def test_only_a_preseason_price_that_held_the_injury_is_made_a_healthy_price():
+    from services import replay_chart
+
+    pid = fakes.player_id("RB", 20)
+    hurt = _listed(_out_preseason(BASE, pid, 9))
+    row = {"player_id": pid, "team": hurt.team_at(pid, 1), "position": "RB"}
+
+    assert replay_chart._healthy_stand_in(hurt, row, 100.0, END) > 100.0       # his preseason ranks priced the PUP
+    assert replay_chart._healthy_stand_in(_listed(), row, 100.0, END) == 100.0  # no preseason tag: as it is
+    assert replay_chart._healthy_stand_in(hurt, row, 0.0, END) == 0.0           # no preseason price
+
+
+def test_a_rookie_the_list_lacks_is_anchored_on_his_floor_and_does_not_fall_while_his_live_value_rises():
+    """C.J. Stroud, 2023 superflex: anchored on a tiny preseason price, his value was only the fading rookie floor (228
+    -> 194 over weeks 1-6 while his rank rose). Now the floor is in his anchor and in the live value it is blended with."""
+    rookie = next(pid for pid, (place, before) in sorted(BASE.rookie_pick.items())
+                  if before == 0 and BASE.players[pid].position == "WR" and pid not in OTHERS and place <= 12)
+    rising = {(rookie, w): 12.0 + 1.5 * w for w in range(1, 13)}
+    season = fakes.patched(BASE, actual=rising)
+    season = replace(season, players=MappingProxyType({**season.players, rookie: replace(season.players[rookie], adp=None)}),
+                     expert_ranks=MappingProxyType({k: v for k, v in season.expert_ranks.items() if k[0] != rookie}))
+    data = _listed(season, extra={fakes.player_id("TE", 40): 216.0})       # a list as long as FFC's
+    floor = replay_dynasty_value.floors(data, preseason=True)[rookie]
+
+    values = {week: _by_id(data, week)[rookie] for week in range(0, 13)}
+    means = {week: rv._base(data.as_of(week), LEAGUE, week, END, 0).means[rookie] for week in range(1, 13)}
+
+    assert values[0].pre_chart == pytest.approx(floor, abs=0.1) and values[0].healthy_chart == values[0].pre_chart
+    rising_weeks = [week for week in range(2, 13) if means[week] >= max(means[week - 1], math.log(floor))]
+    assert len(rising_weeks) >= 4
+    assert all(values[week].healthy_chart >= values[week - 1].healthy_chart - 0.1 for week in rising_weeks)
+
+
 def test_a_rookie_qb_the_dynasty_list_ranks_first_is_a_first_round_asset_in_superflex():
     data = _listed(extra={DEEP_QB: 40.0})
     sf, one = _by_id(data, 1, SUPERFLEX)[DEEP_QB], _by_id(data, 1)[DEEP_QB]
@@ -157,7 +281,8 @@ def test_a_rookie_qb_the_dynasty_list_ranks_first_is_a_first_round_asset_in_supe
 
 def test_values_stay_below_the_top_of_the_scale_without_ties_there():
     data = _listed(extra={OTHERS[0]: 1.0, OTHERS[1]: 1.0001})
-    for week in (0, 1, 5):
+    assert all(v.healthy_chart <= CHART_MAX for v in _by_id(data, 0).values())     # the draft: the list's own prices
+    for week in (1, 5):
         tops = [v.healthy_chart for v in _by_id(data, week).values() if v.healthy_chart >= CHART_MAX - 1]
         assert all(t <= CHART_MAX for t in tops) and len(set(tops)) == len(tops)
 

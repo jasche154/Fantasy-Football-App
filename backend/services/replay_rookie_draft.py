@@ -6,7 +6,7 @@ rookie-draft ADP; a rookie without one (a class FFC has no list for, or one the 
 the import could not match) by the rookie-list place his NFL pick and position usually get, on the same scale
 (`SeasonData.rookie_stand_in`, services/replay_rookie_order.py: its fit places a drafted rookie a list leaves out
 after that list, so a late pick still lands behind it); an undrafted one last, by the redraft ADP, then the week-1
-projection. A league that starts two QBs moves its drafted rookie QBs up (`_superflex_places`: no superflex rookie
+projection; kickers and defenses after every skill rookie. A league that starts two QBs moves its drafted rookie QBs up (`_superflex_places`: no superflex rookie
 list exists, so a hand-set rule). A CPU takes the best rookie by that rank, as it drafts a startup: the rank plus
 Normal(0, sigma x its chaos) noise (sigma fitted on the rookie lists' own spread), times its lean for the position;
 no roster-construction rules (rosters may run over the limit until the cut-down). Imports only the state and the pool: replay_draft dispatches to it.
@@ -26,13 +26,15 @@ from services.replay_state import Settings, State
 # round 2 in the middle of round 1 (2020: Antonio Gandy-Golden, 14th, at 1.06; FFC's earliest pick of him was 9).
 SIGMA_BASE, SIGMA_PER_PICK = 1.0, 0.127
 MIN_DRAW = 0.5
+KDST = ("K", "DST")
 WINDOW = 3                              # rounds of the best rookies left a CPU looks at
 
 
-def rookie_pool(state: State, known: SeasonData, superflex: bool = False) -> list[PoolPlayer]:
+def rookie_pool(state: State, known: SeasonData, superflex: bool = False, whole: bool = False) -> list[PoolPlayer]:
     """Unrostered rookies (`known.experience` 0), best first (module docstring); `superflex`: a league that starts two
-    QBs (replay_slots.two_qb), its rookie QBs at their superflex places (`_superflex_places`)."""
-    taken = rs.rostered(state)
+    QBs (replay_slots.two_qb), its rookie QBs at their superflex places (`_superflex_places`). `whole`: the pool this
+    draft started with, its own picks included (the draft room's ranks, which a pick must not renumber)."""
+    taken = rs.rostered(state) - ({pick.player_id for pick in state.picks} if whole else set())
     return sorted((p for p in known.players.values()
                    if known.experience.get(p.player_id) == 0 and p.player_id not in taken),
                   key=lambda p: _key(known, p, superflex))
@@ -40,10 +42,11 @@ def rookie_pool(state: State, known: SeasonData, superflex: bool = False) -> lis
 
 def _key(known: SeasonData, player: PoolPlayer, superflex: bool) -> tuple:
     pid = player.player_id
+    kdst = player.position in KDST         # after every skill rookie: a redraft ADP must not lift a kicker over them
     adp = board_adp(known, pid, superflex)
     if adp is not None:                     # one scale: the board's ADP column is the order the CPUs draft by
-        return (0, adp, known.rookie_stand_in.get(pid, (0.0, math.inf))[1], pid)
-    return (1, player.adp is None, player.adp or 0.0, -known.projection(pid, 1), pid)
+        return (kdst, 0, adp, known.rookie_stand_in.get(pid, (0.0, math.inf))[1], pid)
+    return (kdst, 1, player.adp is None, player.adp or 0.0, -known.projection(pid, 1), pid)
 
 
 def board_adp(known: SeasonData, player_id: int, superflex: bool = False) -> float | None:
@@ -69,12 +72,13 @@ def board_adp(known: SeasonData, player_id: int, superflex: bool = False) -> flo
 @lru_cache(maxsize=8)
 def _superflex_places(known: SeasonData) -> Mapping[int, float]:
     """{drafted rookie QB: sqrt(his place on the 1-QB board x his rank by NFL overall pick among the class's drafted
-    QB / RB / WR / TE)} (the comment above); the class whole, taken or not, so a place never moves during the draft."""
+    QB / RB / WR / TE), never later than that 1-QB place} (the comment above); the class whole, taken or not, so a
+    place never moves during the draft."""
     rookies = sorted((p for p in known.players.values() if known.experience.get(p.player_id) == 0),
                      key=lambda p: _key(known, p, False))
     place = {p.player_id: n for n, p in enumerate(rookies, start=1)}
     by_pick = sorted((known.rookie_stand_in[pid][1], pid) for pid in place if pid in known.rookie_stand_in)
-    return MappingProxyType({pid: math.sqrt(place[pid] * n) for n, (_, pid) in enumerate(by_pick, start=1)
+    return MappingProxyType({pid: min(math.sqrt(place[pid] * n), place[pid]) for n, (_, pid) in enumerate(by_pick, start=1)
                              if known.players[pid].position == "QB"})
 
 

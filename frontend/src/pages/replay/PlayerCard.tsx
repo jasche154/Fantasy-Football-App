@@ -100,6 +100,14 @@ export function PlayerCard({ detail, simFrom = null, onOpenGame }: PlayerCardPro
   return (
     <div className="replay-card">
       <Header row={row} />
+      {detail.espn_id && (
+        <p className="hint">
+          <a href={`https://www.espn.com/nfl/player/stats/_/id/${encodeURIComponent(detail.espn_id)}`} target="_blank" rel="noopener noreferrer">
+            Career stats on ESPN<span className="sr-only"> (opens in a new tab)</span>
+          </a>
+          {' '}— his whole career, seasons after this one included.
+        </p>
+      )}
       <Tiles row={row} />
       <Buzz buzz={detail.buzz} />
       {/* During the draft there are no weeks yet. */}

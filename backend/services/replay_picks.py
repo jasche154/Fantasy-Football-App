@@ -228,13 +228,15 @@ def values(state: State, settings: Settings, ids: Sequence[int], know=None) -> d
     even = (1.0 / settings.teams,) * settings.teams                  # a later draft: any slot alike
     left: list[float] | None = None
     found = {}
+    first = settings.season + (0 if rs.rookie_draft(state) else 1)     # seasons()[0]: next year's loses a year mid-draft
     for item_id in ids:
         pick, now = parse(item_id), draft_place(state, item_id)
-        years = pick.season - (settings.season + 1)
+        years = pick.season - first
         if now is not None:
             price = replay_picks_fit.at(curve(), now)
-        else:
-            price = _expected(odds[pick.team] if years == 0 else even, pick.round, settings.teams)
+        else:                                       # slot_odds is the next season's draft's, running draft or not
+            next_draft = pick.season == settings.season + 1
+            price = _expected(odds[pick.team] if next_draft else even, pick.round, settings.teams)
         found[item_id] = round(price * YEAR_DISCOUNT ** max(years, 0), 1)
         if now is not None and know is not None:
             left = _rookies_left(state, know) if left is None else left

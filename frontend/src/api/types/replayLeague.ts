@@ -258,6 +258,8 @@ export interface ReplayPlayerDetail {
   defense_basis: { weeks: number; prior: boolean };
   /** Every news line (rumour) about him known so far, newest first; [] in a real replay. */
   buzz: { week: number; text: string }[];
+  /** His ESPN id, digits only, for the link to his ESPN page; null for a simulated player (and in old fixtures). */
+  espn_id?: string | null;
 }
 
 export interface ReplayClaim {

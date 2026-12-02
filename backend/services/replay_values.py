@@ -179,7 +179,10 @@ def _base(data: SeasonData, league: LeagueSettings, week: int, end_week: int, dr
                                                      regular if two_qb else None, frozen, live, since, board,
                                                      anchors_for(data, league), previous(data, league, week, end_week,
                                                                                           drafted), means)
-    shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid)}) if chart_data.dynasty else (lambda pid: {})
+    # a superflex dynasty row shows the board the draft room and the CPUs draft by, not the 2-QB redraft list
+    on_board = replay_chart.superflex_view(data).players if chart_data.dynasty and two_qb else {}
+    shown = (lambda pid: {"age": data.age.get(pid), "experience": data.experience.get(pid),
+                          **({"adp": on_board[pid].adp} if pid in on_board and on_board[pid].adp is not None else {})}) if chart_data.dynasty else (lambda pid: {})
     rows = [{**row, **charts[row["player_id"]], **shown(row["player_id"])} for row in rows]
     replacement = replacement_levels(((r["position"], r["ros_ppg"]) for r in rows if r["position"] in SKILL), league)
     return _Base(MappingProxyType({r["player_id"]: _valued(r, replacement) for r in rows}), chart_data, parts,

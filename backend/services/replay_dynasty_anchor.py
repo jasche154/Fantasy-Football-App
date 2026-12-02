@@ -14,28 +14,46 @@ moves as fast as this week's position rank: Kyle Pitts 548 -> 303 -> 862 -> 190 
   replacement summed over three seasons in a 12-team superflex league, 2018-2023: Spearman all 0.636, QB 0.559;
   the 2-QB one-season list's QB order on the dynasty board 0.628 / 0.573; the live value alone 0.641 / 0.547.
   Under 12 teams the list value is tapered as his preseason pick is (replay_league_size). A player the list lacks
-  takes his preseason dynasty value (the age-lifted preseason one-season pick, the rookie floor: today's model at
-  week 0) as the stand-in; one with no preseason price at all has no anchor and keeps the live value.
+  is anchored on `stand_in` (STAND_IN "mixed"): his preseason dynasty value (the age-lifted preseason one-season
+  pick) or his preseason rookie floor, at least the value of the list's last pick, so a player with no preseason price
+  is anchored too. Read off preseason prices that already price a preseason injury, it is made a healthy price first
+  (replay_chart._healthy_stand_in), so the injury rule takes the injury once. A stand-in is a bound, not a market
+  price (the list ended before him), so it is blended in chart points (`mix`): (1 - w) x anchor + w x exp(mean),
+  which never holds a real breakout near a tiny anchor (Puka Nacua 2023, week 9: 123 under the first rule, 544 now;
+  next August's list, aged back, 1132; Cordarrelle Patterson 2021, age 30 and unpriced in August: 416 -> 69). The
+  rules were compared leave one season out on the players next August's list has
+  (replay_dynasty_anchor_fit.stand_in_report, 157 of them; RMSE of the log value over every week): mixed 1.141, last
+  season's list aged a year 1.220 (SeasonData does not carry it), the same anchor blended geometrically 1.254, no
+  anchor 1.406, the first rule 1.464; pooled with the listed players 0.887 / 0.905 / 0.913 / 0.950 / 0.965. Two
+  limits of that score: the sample is the players who made next August's list (the ones who faded off it have no
+  target, and `mix` holds them a little higher than the geometric blend would), and mixed ranks them no better (mean
+  Spearman 0.452 against 0.456). A season without a list (a simulated future) anchors everyone on his preseason value
+  and blends geometrically, as before: no rule was scored there.
 - mean (`smoothed`): the running mean of log live, moved SMOOTHING of the way to each week's value (a single week's
   live chart is noisy: the fit weighs a smoothed one higher and it predicts the market better). A frozen
   (injured) player's mean waits for his return.
-- w (`weight`): start + (full - start) x s^power, s the share of the regular season played
-  (replay_dynasty_anchor_fit, fitted on next August's dynasty list, the market's own verdict on a season).
+- w (`weight`): full x s^power, s = week / (last regular week + 1): 0 at the draft (the user's rule: the August
+  market alone), `full` with the whole season seen (replay_dynasty_anchor_fit, fitted on next August's dynasty list,
+  the market's own verdict on a season).
 
 Fitted 2018-2024 against the next year's list (756 player-seasons on both lists, ppr; aged a year through the age
-curve; refitted December 2026 on the workload form; the list stand-ins reach neither fit nor anchor): smoothing
-0.4, power 0.25, start -> full QB 0.54 -> 0.61, RB 0.68 -> 0.65, WR 0.62 -> 0.67, TE 0.51 -> 0.59. The week-1 model
-(preseason ranks and projections, made after the August list) already earns half the weight: the list and the
-model err differently, and later weeks add little on top. Leave-one-season-out RMSE of the log value (40 picks per
-unit), at the season's end: 0.765 against 0.967 for today's live chart and 1.005 for the anchor alone (QB 0.733 /
-0.979 / 0.948, RB 0.789 / 0.973 / 1.029, WR 0.760 / 0.954 / 1.007, TE 0.751 / 0.980 / 1.003); mid-season 0.834 /
-0.918 / 1.005; over every week 0.833 / 0.924 / 1.002 (first fit: 0.761 / 0.986 at the end).
+curve; refitted December 2026 on the rookie pick curve of replay_picks_fit without the unlisted rookies): smoothing
+0.5, power 0.2 (the smoothest path within POWER_TOLERANCE of the best), full QB 0.673, RB 0.721, WR 0.733, TE 0.658;
+at weeks 0, 1, 2, 4, 8 and the end of an 18-week season QB 0 / 0.37 / 0.43 / 0.49 / 0.57 / 0.67, RB 0 / 0.40 / 0.46
+/ 0.53 / 0.61 / 0.72, WR 0 / 0.41 / 0.47 / 0.54 / 0.62 / 0.73, TE 0 / 0.37 / 0.42 / 0.48 / 0.55 / 0.66. The evidence
+wants a cliff: the week-1 model (preseason ranks made after the list) earns more than half the weight before any
+game, so a curve with its start free jumps from 0 at the draft to it at week 1, and a ramp costs out-of-sample error
+as it gets gentler; what is left of it shows as a step after the draft (Breece Hall 2023: 912 at the draft, 751 in
+week 1). Leave-one-season-out RMSE of the log value (40 picks per unit), at the season's end: 0.782 against 0.956
+for today's live chart and 1.005 for the anchor alone (QB 0.750, RB 0.810, WR 0.780, TE 0.750); mid-season 0.821;
+over every week 0.826.
 
 Applied in replay_chart.base_charts before the injury freeze, so a hurt player's frozen value (and the dynasty
 injury rule's healthy value, replay_dynasty_value.injured) is the anchored one; one hurt before any game is frozen
-at no less than his anchor (the live value of a player who never played this season prices only the injury).
-pre_chart is the anchor. A shock moves the value by `sensitivity`; form_chart keeps the live evidence's size
-(moods and personas read it). Only a season marked `dynasty` reads any of it.
+at no less than his anchor (the live value of a player who never played this season prices only the injury), and at
+the draft he is his anchor before the injury rule, as in week 1 (Jonathan Taylor, PUP in 2023: 359 at the draft and
+886 in week 1, now 802 and 886: the vague report against the dated one). pre_chart is the anchor. A shock moves the
+value by `sensitivity`; form_chart keeps the live evidence's size (moods and personas read it). Only a season marked `dynasty` reads any of it.
 
 Fitted values: replay_dynasty_anchor.json (`python -m services.replay_dynasty_anchor --fit`, read-only on the
 database, about 15 minutes; `held_out(season)` refits the weights without a season from the JSON's sums, the
@@ -113,34 +131,70 @@ def blend(anchor: float, log_live: float, w: float) -> float:
     return math.exp((1 - w) * math.log(anchor) + w * log_live)
 
 
+def mix(anchor: float, log_live: float, w: float) -> float:
+    """(1 - w) x anchor + w x exp(log_live), in chart points: the blend for a stand-in anchor (STAND_IN "mixed").
+    A stand-in is not a market price but a bound (the list ended before him), so a tiny one must not hold a real
+    breakout down the way a geometric blend does: Puka Nacua 2023 at week 9, live 851, 190 -> 520."""
+    return (1 - w) * anchor + w * math.exp(log_live)
+
+
 def sensitivity(position: str, week: int, last_week: int) -> float:
     """d log(value) / d log(this week's live) for an anchored player: the weight x the smoothing (from week 2, when
     there is a running mean to move)."""
+    # shortcut: exact for the geometric blend only; a stand-in under `mix` moves by this x live / value (twice as far
+    # as it should when faded, 0.6 of it on a breakout, about 7% of his value at most, for that week's news only).
+    # Carry his anchor and mean in the row and shock through `mix` if a stand-in's news shock ever has to be exact.
     return weight(position, week, last_week) * (smoothing() if week > 1 else 1.0)
+
+
+# How a player the season's dynasty list lacks is anchored (`stand_in`) and blended, compared leave one season out
+# by replay_dynasty_anchor_fit.stand_in_report (numbers in the module docstring): "mixed" (the "floored" anchor,
+# blended in chart points by `mix`) scored best; "previous" (last season's list value aged a year, else "floored")
+# next, but SeasonData does not carry last season's list.
+STAND_IN_RULES = ("mixed", "previous", "floored", "none", "present")
+STAND_IN = "mixed"                      # the "floored" anchor, blended by `mix`
+
+
+def stand_in(pre: float, floor: float, last: float, previous: float = 0.0, rule: str = STAND_IN) -> float:
+    """The anchor of a player the list lacks (0: none, the live value alone): `pre` his preseason dynasty value, `floor`
+    his preseason rookie floor, `last` the value of the list's last pick (0 without a list), `previous` last season's
+    list value aged a year (0 if not listed then)."""
+    if rule == "none":
+        return 0.0
+    if rule == "present":
+        return max(pre, floor)
+    if rule == "previous" and previous > 0:
+        return max(previous, floor)
+    return max(pre, floor, last)        # "floored", and "mixed" (the same anchor, blended by `mix`)
 
 
 def anchor_of(data: SeasonData, anchors: Mapping[int, float], player_id: int, priced: Mapping[int, float],
               picks: Mapping[int, float], pre: float) -> float:
     """His anchor in replay_chart.base_charts: his dynasty-list value (`anchors`), tapered like his preseason pick
-    under 12 teams (`priced`: preseason picks on the sized curve, `picks` on the 12-team one); else `pre`, his
-    preseason dynasty value (0: no preseason price, no anchor). 0 outside a dynasty season and without a fit
-    (`unanchored`: the live value exactly as before the anchor)."""
+    under 12 teams (`priced`: preseason picks on the sized curve, `picks` on the 12-team one); else the `stand_in` of
+    `pre`, his preseason dynasty value with his rookie floor (0: no preseason price) and, for a skill player, the
+    list's last pick. 0
+    outside a dynasty season and without a fit (`unanchored`: the live value exactly as before the anchor)."""
     if not data.dynasty or "weights" not in _fitted():
         return 0.0
+    from services.replay_chart import pick_value
+
     listed = anchors.get(player_id)
-    if listed is None:
-        return pre
+    if listed is None:                  # the fit's population is skill players: a K / DST keeps his preseason value
+        skill = data.players[player_id].position in SKILL
+        last = pick_value(max(data.dynasty_adp.values())) if data.dynasty_adp and skill else 0.0
+        return stand_in(pre, 0.0, last)
     if player_id in priced and player_id in picks and priced[player_id] != picks[player_id]:
-        from services.replay_chart import pick_value
         listed *= pick_value(priced[player_id]) / pick_value(picks[player_id])
     return listed
 
 
 def anchored(data: SeasonData, position: str, week: int, anchor: float, expert: float, model: float,
-             previous: float | None) -> tuple[float, float, float, float | None]:
+             previous: float | None, listed: bool = True) -> tuple[float, float, float, float | None]:
     """(expert, model, value / live, the running mean of log live) for replay_chart.base_charts: the expert and
     model parts scaled to anchor^(1 - w) x exp(mean)^w (`blend`), the mean moved from `previous` (last week's);
-    unchanged, 1.0 and no mean without an anchor. value / live puts form_chart on the value's scale undamped: moods
+    unchanged, 1.0 and no mean without an anchor. `listed` False: the anchor is a stand-in, blended by `mix`
+    under STAND_IN "mixed". value / live puts form_chart on the value's scale undamped: moods
     and personas read it as what his recent games say (replay_mood), whatever share of it the price takes."""
     if anchor <= 0:
         return expert, model, 1.0, None
@@ -150,7 +204,7 @@ def anchored(data: SeasonData, position: str, week: int, anchor: float, expert: 
     keep = smoothing() if previous is not None else 1.0
     if w >= 1 and keep >= 1:
         return expert, model, 1.0, mean
-    value = blend(anchor, mean, w)
+    value = mix(anchor, mean, w) if not listed and STAND_IN == "mixed" else blend(anchor, mean, w)
     if live <= 0:
         return value, 0.0, 0.0, mean
     return expert * value / live, model * value / live, value / live, mean
@@ -250,12 +304,15 @@ def main(argv: list[str] | None = None) -> None:
         found = replay_dynasty_anchor_fit.fit(session, parse_seasons(args.seasons))
     FIT_PATH.write_text(compact_json(found), encoding="utf-8")
     _file.cache_clear()
-    log.info("Wrote %s: smoothing %s (held-out error by smoothing %s), power %s, weights (start, full) %s",
+    log.info("Wrote %s: smoothing %s (held-out error by smoothing %s), power %s, full weights %s",
              FIT_PATH.name, found["smoothing"], found["by_smoothing"], found["power"], found["weights"])
     log.info("Leave-one-season-out RMSE of the log value (fitted / smoothed live alone / anchor alone / today's live):")
     for mark, by_name in found["leave_one_out_rmse"].items():
         for name, by_key in (*by_name.items(), ("today", found["today_rmse"][mark])):
             log.info("  %-4s %-7s %s", mark, name, by_key)
+    log.info("Stand-in rules for the players the list lacks (%s in force), leave one season out:", STAND_IN)
+    for rule, by_group in found["stand_ins"].items():
+        log.info("  %-9s %s", rule, by_group)
 
 
 if __name__ == "__main__":

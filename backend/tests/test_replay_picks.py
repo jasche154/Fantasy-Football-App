@@ -136,6 +136,21 @@ def test_isotonic_smoothing_pools_a_rise_and_weights_by_seasons():
     assert fit.curve([[10.0, 20.0]]) == [15.0, 15.0]
 
 
+
+def test_a_rookie_the_startup_list_leaves_out_is_no_observation_at_his_rank():
+    """Rank 2 is priced by the one season that lists him there, not dragged down by the season that lacks him."""
+    found = fit.curve([[100.0, None, 20.0], [100.0, 80.0, 20.0]])
+
+    assert found == pytest.approx([100.0, 80.0, 20.0])
+    assert fit.curve([[None, 50.0], [None, 30.0]]) == pytest.approx([40.0, 40.0])       # unpriced lead rank
+
+
+def test_leave_one_out_scores_only_the_held_out_seasons_listed_rookies():
+    errors = fit.leave_one_out({2019: [100.0, None], 2020: [100.0, 50.0]})
+
+    assert errors == {2019: pytest.approx(0.0), 2020: pytest.approx(50.0 / 2 ** 0.5)}          # ranks 1 and 2 both read 100
+
+
 def test_a_season_prices_each_rookie_at_his_startup_pick():
     rookies = [{"player_id": 7, "adp": 2.0}, {"player_id": 5, "adp": 1.0}, {"player_id": 9, "adp": 3.0}]
     startup = [{"player_id": 5, "adp": 1.0}, {"player_id": 7, "adp": 41.0}]
@@ -143,7 +158,7 @@ def test_a_season_prices_each_rookie_at_his_startup_pick():
     found = fit.season_values(rookies, startup)
 
     assert found[:2] == pytest.approx([1000.0, 1000.0 / 2.718281828])      # pick_value: exp(-(pick - 1) / 40)
-    assert found[2] < found[1]                                               # off the startup list: past its last
+    assert found[2] is None                                                  # off the startup list: no observation
 
 
 def test_leave_one_out_scores_each_season_on_a_curve_fitted_without_it():

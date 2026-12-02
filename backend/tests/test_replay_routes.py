@@ -542,6 +542,23 @@ def test_the_wire_sorts_any_column_either_way_and_shows_the_chosen_stats(client,
         assert refused(client, game + "/players", method="GET", **query)[0] == 422, query
     detail = get(client, game + "/players/%d" % asc[0]["player"]["id"])
     assert {"upcoming", "defense_basis"} <= set(detail) and set(detail["defense_basis"]) == {"weeks", "prior"}
+    assert detail["espn_id"] is None                # the seeded players carry no ESPN id
+
+
+def test_the_card_links_espn_only_for_the_real_player(session):
+    from api.replay_routes import _espn_id
+    from database.models import Player
+
+    session.add_all([Player(id=90001, full_name="Real Man", position="RB", espn_player_id="3117251"),
+                     Player(id=90002, full_name="Odd Id", position="RB", espn_player_id="1/../x")])
+    session.flush()
+
+    assert _espn_id(session, 90001, "Real Man") == "3117251"
+    assert _espn_id(session, 90001, "Sim Rookie") is None       # a simulated player on a real man's id
+    assert _espn_id(session, 90002, "Odd Id") is None           # only a plain number goes into the link
+    session.get(Player, 90002).espn_player_id = "²٣"    # digits to str.isdigit, not ASCII ones
+    assert _espn_id(session, 90002, "Odd Id") is None
+    assert _espn_id(session, 99999, "Nobody") is None
 
 
 def test_a_game_id_beyond_sqlite_integers_is_a_422_not_a_500(client):

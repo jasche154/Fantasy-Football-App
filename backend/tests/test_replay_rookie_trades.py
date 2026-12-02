@@ -7,7 +7,8 @@ import pytest
 
 import tests.replay_fakes as fakes
 from services import (replay_draft, replay_game as rg, replay_offseason as off, replay_picks as picks,
-                      replay_picks_fit, replay_state as rs, replay_styles as st, replay_taxi, replay_trades as rt)
+                      replay_pick_odds, replay_picks_fit, replay_state as rs, replay_styles as st, replay_taxi,
+                      replay_trades as rt)
 from tests.test_replay_offseason import FIRST, SECOND, SEED, complete, rolled, small
 
 S = SECOND.season
@@ -382,3 +383,19 @@ def test_a_cpu_with_a_stale_taxi_player_declines_with_the_taxi_reason():
                           picks.owned(blocked, new, cpu.id)[-1:], explain=True)
 
     assert not verdict.accepted and verdict.decline == "decline_rule_taxi"
+
+
+def test_during_the_draft_next_years_pick_loses_a_year_and_is_worth_less_than_this_drafts_average_pick():
+    settings = small()
+    new, state = rolled(settings)
+    user = user_id(state)
+
+    next_first = picks.value(state, new, None, picks.pick_id(S + 1, 1, user))
+    after = picks.value(state, new, None, picks.pick_id(S + 2, 1, user))
+
+    odds = replay_pick_odds.slot_odds(state, new, None)[user]
+    even = (1 / new.teams,) * new.teams
+    assert next_first == round(picks._expected(odds, 1, new.teams) * picks.YEAR_DISCOUNT, 1)
+    assert after == round(picks._expected(even, 1, new.teams) * picks.YEAR_DISCOUNT ** 2, 1)
+    this_round = [replay_picks_fit.at(picks.curve(), n) for n in range(1, new.teams + 1)]
+    assert next_first < sum(this_round) / len(this_round)       # a first of average place in the draft running now

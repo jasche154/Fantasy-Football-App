@@ -17,7 +17,18 @@ level: no package the test tries crossed an accept line. The pick chain is the f
 its picks a little cheap, a rebuilder pays its veterans for them at half the lineup loss, REBUILD_LOSS_WEIGHT), and
 no single cap brings it under 2%: only all three outlook terms off does. So the allowance is the measured level
 with a little room, a guard against the next change making it worse. 0.06 on the age cap already added +9.6% to a
-contender-to-contender veteran chain, so the caps sit at 0.02.
+contender-to-contender veteran chain, so the caps sit at 0.02. (The levels in this paragraph are the earlier
+curve's; the next one has today's.)
+
+Re-measured in December 2026 on the rookie pick curve refitted without the rookies a thin startup list leaves out
+(replay_picks_fit: 1.02 from 307 to 355, an even first worth more): the gains move in steps, by which package crosses
+an accept line, and other pairs stepped up to the level the highest chain already had. Pick chain: 23.1% for most
+pairs (14.5% without outlooks, 23.1% contender to contender either way), the most added 15.9 points (balanced to
+shark, 7.2% -> 23.1%). Veteran chain: 20.9% at most, under the 22.2% it reaches without any outlook, the most added
+6.4 points (shark to contender, 14.5% -> 20.9%). Halving PICK_LEAN takes the veteran pair back to 14.4% but leaves
+every pick chain at 23.1%, and the top of neither chain moves, so the caps stay and the allowances are the measured
+level again; MOST is the new guard: no outlook chain may pass what the best chain gains (it was 23.2% before the
+refit).
 """
 import itertools
 from dataclasses import replace
@@ -33,7 +44,8 @@ from tests.test_replay_trades import NEEDS_RB, RICH, SETTINGS, USER, league, wit
 DYNASTY = replace(SETTINGS, mode="dynasty")
 REBUILDER, CONTENDER = NEEDS_RB, RICH
 SLACK = 0.005                   # rounding of chart sums
-OUTLOOK_ADDS = {"veteran": 0.01, "pick": 0.125}   # points the outlooks may add to a chain (measured: 0.007, 0.117)
+OUTLOOK_ADDS = {"veteran": 0.07, "pick": 0.165}   # points the outlooks may add to a chain (measured: 0.064, 0.159)
+MOST = {"veteran": 0.225, "pick": 0.235}          # the most any chain may gain (measured: 0.209 / 0.222 without, 0.231)
 
 
 @pytest.fixture(autouse=True)
@@ -120,3 +132,4 @@ def test_a_two_cpu_chain_gains_no_more_than_one_cpus_ceiling_over_the_old_rules(
     assert new is not None and old is not None
     ceiling = max(TRIP_CEILING[seller], TRIP_CEILING[buyer])
     assert new <= max(old, ceiling) + OUTLOOK_ADDS[kind] + SLACK, (seller, buyer, kind, old, new)
+    assert new <= MOST[kind], (seller, buyer, kind, new)
