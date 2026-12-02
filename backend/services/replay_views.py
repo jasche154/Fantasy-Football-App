@@ -326,7 +326,9 @@ def team_ref(game: Game, team: Team) -> dict:
     """tendency and mood: hints at a CPU's (hidden) persona and feelings, once it has played enough league weeks;
     outlook: a dynasty CPU's public read of its season (replay_outlook: it follows the standings and roster ages),
     "rebuild" or "contend", null when it holds (and before the race forms), for the user and outside dynasty leagues."""
-    tendency = None if team.is_user else replay_personas.tendency(team.persona, game.weeks_played, team.fan_of)
+    # a manager played a whole season against is known: league weeks restart each season, what was revealed doesn't
+    known = game.weeks_played + (replay_personas.TENDENCY_WEEKS if game.state.history else 0)
+    tendency = None if team.is_user else replay_personas.tendency(team.persona, known, team.fan_of)
     # A mood is about his players' form: it needs played NFL weeks, not league weeks (a jump-in league has them).
     feels = not team.is_user and game.state.phase not in QUIET_PHASES and replay_mood.moods_known(game.state.week)
     mood = game.moods.get(team.id) if feels else None

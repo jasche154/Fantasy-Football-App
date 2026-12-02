@@ -185,6 +185,14 @@ def test_a_cpus_tendency_shows_after_three_weeks_and_its_persona_never_does():
     assert not any(persona in json.dumps(views.summary(game(at(4)))) for persona in personas - {"balanced", "fan"})
 
 
+def test_a_tendency_seen_last_season_shows_from_the_next_seasons_first_week():
+    played = replace(at(1), history=(rs.SeasonSummary(fakes.SEASON - 1, None, ()),))   # a dynasty's second season
+    shown = views.summary(game(played))["teams"]
+
+    assert all(team["tendency"] is None for team in views.summary(game(at(1)))["teams"])
+    assert [team["tendency"] is None for team in shown] == [team["is_user"] for team in shown]
+
+
 def test_moods_are_worked_out_once_per_team_per_request(monkeypatch):
     """team_ref names a CPU's mood on every row: the trades, chat and activity views ask once per row, so the
     Game works each team's mood out once."""

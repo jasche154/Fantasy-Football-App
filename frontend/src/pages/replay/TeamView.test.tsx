@@ -57,7 +57,7 @@ describe('TeamView roster', () => {
     await table();
     expect(rowOf('TE')).toHaveTextContent('TEEmpty');
     const warnings = within(screen.getByRole('list', { name: 'Lineup warnings' })).getAllByRole('listitem').map((item) => item.textContent);
-    expect(warnings).toEqual(['Patrick Mahomes (QB) is on bye.', 'The TE slot is empty.']);
+    expect(warnings).toEqual(['Patrick Mahomes (QB) is on bye. Nobody on the bench can play QB: the slot scores nothing.', 'The TE slot is empty.']);
     expect(rowOf('Patrick Mahomes')).toHaveClass('replay-roster__row--warn');
   });
 

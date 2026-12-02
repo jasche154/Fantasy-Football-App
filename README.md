@@ -89,7 +89,8 @@ only *explains* numbers that came back from a tool call. Every output is labeled
   Wednesday waivers, FAAB bidding or free agency only, and trades; matchups are scored with the players' real points. Every number shown
   before a week is played is point-in-time (preseason ADP, that week's pre-game ESPN/Sleeper projection).
   Players carry Yahoo-style injury tags (Q, D, O, IR, PUP, SUS, EXE = commissioner's exempt list) from that week's official report and roster
-  status; a tagged starter raises a lineup warning. Each team has one IR slot: a player tagged O, IR or PUP
+  status; a tagged starter raises a lineup warning, and one who is out or on bye with nobody on the bench able to
+  take his slot says the slot scores nothing (the best lineup still lists him). Each team has one IR slot: a player tagged O, IR or PUP
   can be moved there, which frees his roster spot, and can trade places with another injured player. When
   he loses the tag you must activate him (dropping someone if the roster is full) or drop him before you
   can add, claim or trade for anyone. The Players screen shows each player's recent usage (snap %, targets,
@@ -1375,7 +1376,8 @@ that week's games on; only scoring a week reads its real points.
   (`replay_cover.cpu_cover`): right away, or in the waiver phase once waivers clear. Each CPU has a hidden **persona**
   (`services/replay_personas.py`, assigned from the league's seed at creation: at least one shark and one
   panicky, no style on more than two CPUs; old saves keep theirs) that nudges what it thinks a player is worth
-  and how often it offers and counters; after 3 weeks a one-line tendency hint is shown, never the persona:
+  and how often it offers and counters; after 3 weeks a one-line tendency hint is shown (in a dynasty or keeper
+  league's later seasons from week 1: a manager you played a season against is known), never the persona:
   - balanced: the chart. panicky: marks a slumping player down (sells low). steady: won't sell a slumping star
     cheap. gambler: chases hot streaks and pays most for the best player in a deal. shark: wants a 5% edge and
     hunts buy-low stars (these nudges stay within 15% of the chart).
