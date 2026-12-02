@@ -196,12 +196,14 @@ def isolated_state(monkeypatch, tmp_path):
         monkeypatch.delenv(name, raising=False)
     get_settings.cache_clear()
     _clear_caches()
-    from services import agent, replay_birth_dates
+    from services import agent, replay_birth_dates, replay_dynasty_data
 
     monkeypatch.setattr(agent, "_sleep", lambda _seconds: None)     # rate-limit waits are instant in tests
     # Replay ages: no nflverse download, and no developer's own birth-dates cache (a prepare writes an empty one here)
     monkeypatch.setattr(replay_birth_dates, "BIRTHS_CACHE", tmp_path / "birth_dates.json")
     monkeypatch.setattr(replay_birth_dates, "_download", lambda: {})
+    # A dynasty league's data (replay_dynasty_data.ensure): no FFC or nflverse download from a route or auto_update
+    monkeypatch.setattr(replay_dynasty_data, "ENABLED", False)
     yield
     get_settings.cache_clear()
     _clear_caches()

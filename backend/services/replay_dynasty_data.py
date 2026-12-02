@@ -11,6 +11,14 @@
   the shared cache services/sim_draft_picks reads (downloaded only when a class is not settled in it), so
   replay_pool can tell each player's experience (replay_dynasty_lists) without a download. Optional too.
 
+A dynasty league cannot wait for someone to prepare its season again (a season prepared before these steps existed
+still reads as ready), so `ensure` runs the three steps a dynasty league reads (these two and replay_birth_dates'),
+each skipping what it already has: when a dynasty league is created or rolls to its next season (api/replay_routes,
+api/replay_season_routes) and for every dynasty league's real season in auto_update's background check. Its
+callers hold replay_data.exclusive(); a season build (replay_pool) never downloads. Best-effort: a failure is logged
+by type and retried next time, and the league goes on with what is there (a league with no experience at all is
+refused by its route). ENABLED is the tests' off switch (tests/conftest.py): no test reaches the network through it.
+
 Errors carry exception type names only.
 """
 import logging
@@ -21,12 +29,13 @@ from sqlalchemy.orm import Session
 from database.models import NflGame, ReplayAdp
 from integrations import adp_history
 from integrations.adp_history import AdpEntry, HistoryClient, HistoryError, SeasonMatcher
-from services import replay_data, sim_draft_picks
+from services import replay_birth_dates, replay_data, replay_state as rs, sim_draft_picks
 from services.replay_adp_format import DYNASTY_LISTS
 
 log = logging.getLogger(__name__)
 
 FIRST_DRAFT = 2000             # the oldest draft class a 2018 player came from (Tom Brady's): hand-set, a range bound
+ENABLED = True                 # `ensure`'s downloads; tests/conftest.py turns them off for every test
 
 
 def _store(session: Session, season: int, fmt: str, pairs: list[tuple[AdpEntry, int | None]]) -> int:
@@ -98,3 +107,41 @@ def load_draft_picks(season: int) -> dict:
         log.warning("draft picks %s: failed (%s)", season, type(exc).__name__)
         return {"errors": {"draft_picks": type(exc).__name__}}
     return {"picks": sum(p["season"] == season for p in picks), "classes": len({p["season"] for p in picks})}
+
+
+def ensure(session: Session, season: int, client: HistoryClient | None = None) -> dict:
+    """What a dynasty league on the real `season` reads, loaded where missing (module docstring): {step: result},
+    failures under "errors" by type. The caller holds replay_data.exclusive()."""
+    if not ENABLED:
+        return {"skipped": "downloads off"}
+    out: dict = {"errors": {}}
+    http = client or HistoryClient(pause=adp_history.PAUSE_SECONDS)
+    try:
+        out["dynasty_adp"] = load_dynasty_adp(session, season, http)
+        out["errors"].update(out["dynasty_adp"].pop("errors", {}))
+    except Exception as exc:                            # best-effort: the league goes on without the lists
+        session.rollback()
+        log.warning("dynasty lists %s: failed (%s)", season, type(exc).__name__)
+        out["errors"]["dynasty_adp"] = type(exc).__name__
+    finally:
+        if client is None:
+            http.close()
+    for step, result in (("draft_picks", load_draft_picks(season)),
+                         ("birth_dates", replay_birth_dates.load_birth_dates(season))):
+        out["errors"].update(result.pop("errors", {}))
+        out[step] = result
+    return out
+
+
+def league_seasons(session: Session) -> list[int]:
+    """The real seasons dynasty leagues are on now (a simulated league's season is frozen in its save)."""
+    seasons = set()
+    for row in rs.list_leagues(session):
+        try:
+            settings = rs.settings_from_json(row.settings)
+        except (TypeError, ValueError) as exc:          # a league that can't be read is its own route's 500
+            log.warning("replay league %s: unreadable settings (%s)", row.id, type(exc).__name__)
+            continue
+        if settings.mode == "dynasty" and settings.sim_from is None:
+            seasons.add(settings.season)
+    return sorted(seasons)
