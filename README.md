@@ -1028,7 +1028,8 @@ that week's games on; only scoring a week reads its real points.
   2-QB list's own QB order 0.628 / 0.573). Under 12 teams the list value is tapered like the player's preseason
   pick. In the testers' leagues (the 2021-2023 1-QB and 2019-2020 superflex settings) the week-to-week move of a
   healthy drafted player's value, median / 95th percentile of |log ratio|, went from 0.14-0.20 / 0.86-1.39 to
-  0.06-0.07 / 0.27-0.40 (the one-season chart of the same leagues: 0.20-0.25 / 0.93-1.56). Pitts 2021 now runs
+  0.06-0.07 / 0.27-0.40, and to 0.05-0.06 / 0.26-0.38 with the workload form below (the one-season chart of
+  the same leagues: 0.20-0.25 / 0.93-1.56, now 0.17-0.23 / 0.89-1.46). Pitts 2021 now runs
   545 -> 462 -> 595 -> 342, Mahomes and Allen 2021 831 / 616 in week 1 and 492 / 702 in week 10, Chase starts at
   309 (before: 228), Herbert 2020 50 in week 1 and 373 at the end. The healthy value an injury discounts is this anchored
   one, and a player hurt before any game is frozen at no less than his anchor (his live value prices only the
@@ -1125,15 +1126,31 @@ that week's games on; only scoring a week reads its real points.
   1000 x exp(-(pick - 1) / 40), so a star is worth more than two good players. Kickers and defenses are
   floored: the Nth K or DST (0-based) sits at pick 150 + N at the earliest (`KDST_FIRST_PICK`), because the
   ADP source drafts them far too early (the top DST around pick 95), which priced a DST1 like a WR4 and put
-  streaming defenses at the top of the wire and in rounds 9-13 of the board. `pre_rank` (the board's
+  streaming defenses at the top of the wire and in rounds 9-13 of the board. In a dynasty league they start at
+  pick 217 (`DYNASTY_KDST_FIRST_PICK`: after the longest stored dynasty startup list, which lists none), worth
+  4.5 at most: at pick 150 (24) two free-agent kickers bought a player like Rhamondre Stevenson or Kenny Gainwell
+  from 9 of 33 CPUs in a 2021 dynasty league, now only players worth 1-2 (2 of 28); in a 2021 redraft league the
+  same offers went through 1 time in 29, so one-season leagues keep pick 150. `pre_rank` (the board's
   Rank, and `star`) is the overall order of these preseason picks: the slot of his preseason expert rank,
   else of his ADP at his position. The rank blends this
   week's expert rank (weight 0.65 for a fresh snapshot, less as it ages) with the app's model rank
   (`ros_ppg` nudged by his last five real games, at weight 0.5: the user chose five over three so values swing a
   little less; after a big move with no news the old value was closer to the next four weeks 71% of the time,
-  2020-25, and five games cut such moves by 17%). Two extras keep the model rank from trailing the news
-  (`services/replay_role.py`): from week 2 his newest projection counts half its gap to `ros_ppg` (a back
-  the site re-rates after he wins the job moves now, not a quarter at a time), and when a teammate at his
+  2020-25, and five games cut such moves by 17%). **One box score is mostly noise, a workload is not**
+  (`services/replay_form.py`, the user's rule: Sammy Watkins' 46-point week 1 of 2019 should not swing him, Elijah
+  Mitchell taking the 49ers' backfield after the starter went down should): each recent game is read as its
+  workload's expected points (fitted points per pass attempt, carry and target by position and scoring, every
+  2018-2025 skill game) and the rest, and `model_ppg` moves `ros_ppg` by fitted shares of the volume surprise (that
+  workload less what his rate implies) and the efficiency surprise (points less workload), not 0.5 of the points'
+  gap: QB 0.14 / 0, RB 0.23 / 0.08, WR 0.12 / 0.10, TE 0.14 / 0.08, x games / 5 (`python -m services.replay_form
+  --fit`, least squares on the next weeks' points a game, weights kept at 0 or more). Leave-season-out, the old 0.5
+  on points predicted the next weeks worse than no form at all (RMSE 3.611 against 3.573); the split 3.571. A
+  manager's feelings still read the box score: moods, shops and the panicky and gambler personas take `form_chart`,
+  the old points-based form, while the chart's own form is `model_form` (fill-in QBs subtract that one). Two
+  extras keep the model rank from trailing the news (`services/replay_role.py`): from week 2 his newest
+  projection counts a quarter of its gap to `ros_ppg` (a back the site re-rates after he wins the job moves now;
+  half until December 2026: the same accuracy, but next week's matchup and the sites' reaction to one box score
+  moved values twice as far), and when a teammate at his
   position is expected to miss games, a player with no projection since then (out or on a bye himself,
   e.g. Mike Evans when Chris Godwin went down in 2024) gains his share of the missed work (75% of a back's
   stays with the backs, 60% for receivers, 50% for tight ends, split by rate). Judged out of sample
@@ -1144,7 +1161,14 @@ that week's games on; only scoring a week reads its real points.
   the ranks of `ros_ppg` (the sites' slow consensus) stand in for the experts at the same 0.65 weight.
   Median week-to-week move of a top-24 QB 0.40 -> 0.26 (log; 2018 0.53 -> 0.29), and Spearman against real
   points from then on 0.484 -> 0.495 (2018 0.500 -> 0.512); seasons with expert ranks are unchanged. Nothing
-  goes above 1000, the bye bump and hype included; values show as whole numbers on every screen (lists,
+  goes above 1000, the bye bump and hype included. With the workload split and the quarter weight
+  (`replay_chart_eval`, 2018-2025, weeks 2-13, the same player-weeks): Spearman regular 0.559 -> 0.561 (weeks 2-4
+  0.567 -> 0.568), superflex 0.571 -> 0.572, held-out RMSE 3.950 -> 3.927 and 4.956 -> 4.934; RB and WR up, QB
+  0.342 -> 0.336 and TE 0.510 -> 0.502 down. In the testers' leagues the median week-to-week move of a healthy
+  drafted player fell 0.20-0.25 -> 0.17-0.23 (log; 95th percentile 0.93-1.56 -> 0.89-1.46). Week 1 -> 2:
+  Watkins 86 -> 337 (was 472), Deebo Samuel 2021 121 -> 257 (313), Mike Evans 2021 375 -> 253 (207), Davante
+  Adams 2019 866 -> 773 (730); Mitchell 1 -> 208 (237) keeps his move, which the experts and the projection
+  carry. Values show as whole numbers on every screen (lists,
   card, roster, trade builder, offers), rounded half up, so a player reads the same everywhere, in every
   season, 2027 included.
 - **Superflex values** (`services/replay_superflex.py`): RBs, WRs, TEs, kickers and defenses are valued

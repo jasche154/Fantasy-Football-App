@@ -67,7 +67,11 @@ def test_the_chart_reads_the_one_season_list_not_the_dynasty_board():
     assert replay_dynasty.redraft(view).players == DATA.players and replay_dynasty.redraft(view).dynasty
     plain = {v.player_id: v.chart for v in rv.knowledge(DATA, league, 1, 17).values}
     priced = {v.player_id: v.chart for v in rv.knowledge(view, league, 1, 17).values}
-    assert all(priced[pid] == plain[pid] for pid in plain if pid not in BASE.age and pid not in BASE.rookie_pick)
+    assert all(priced[pid] == plain[pid] for pid in plain if pid not in BASE.age and pid not in BASE.rookie_pick
+               and BASE.players[pid].position not in replay_chart.KDST)
+    kdst = [pid for pid in plain if BASE.players[pid].position in replay_chart.KDST]
+    assert all(priced[pid] <= replay_chart.pick_value(replay_chart.DYNASTY_KDST_FIRST_PICK) < plain[pid] for pid in kdst
+               if plain[pid] >= replay_chart.pick_value(replay_chart.DYNASTY_KDST_FIRST_PICK))  # next to nothing
 
 
 def test_carried_players_leave_the_chart_on_the_one_season_list():

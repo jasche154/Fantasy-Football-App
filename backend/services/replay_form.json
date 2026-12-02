@@ -1,0 +1,119 @@
+{
+ "seasons": [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025],
+ "samples": 37291,
+ "rates": {
+  "ppr": {
+   "QB": {
+    "pass_att": 0.3857,
+    "carries": 0.9374,
+    "targets": 2.0799
+   },
+   "RB": {
+    "pass_att": 2.358,
+    "carries": 0.6721,
+    "targets": 1.4033
+   },
+   "WR": {
+    "pass_att": 0.9935,
+    "carries": 0.9272,
+    "targets": 1.729
+   },
+   "TE": {
+    "pass_att": 0.3221,
+    "carries": 0.9596,
+    "targets": 1.7388
+   }
+  },
+  "half": {
+   "QB": {
+    "pass_att": 0.3857,
+    "carries": 0.9376,
+    "targets": 1.7091
+   },
+   "RB": {
+    "pass_att": 2.2056,
+    "carries": 0.6719,
+    "targets": 1.0154
+   },
+   "WR": {
+    "pass_att": 0.8874,
+    "carries": 0.8886,
+    "targets": 1.4113
+   },
+   "TE": {
+    "pass_att": 0.3235,
+    "carries": 0.9535,
+    "targets": 1.3903
+   }
+  },
+  "std": {
+   "QB": {
+    "pass_att": 0.3857,
+    "carries": 0.9378,
+    "targets": 1.3382
+   },
+   "RB": {
+    "pass_att": 2.0533,
+    "carries": 0.6718,
+    "targets": 0.6274
+   },
+   "WR": {
+    "pass_att": 0.7812,
+    "carries": 0.85,
+    "targets": 1.0937
+   },
+   "TE": {
+    "pass_att": 0.3249,
+    "carries": 0.9473,
+    "targets": 1.0418
+   }
+  }
+ },
+ "baseline": {
+  "QB": [5.4308, 0.6256],
+  "RB": [0.5573, 0.9328],
+  "WR": [0.6381, 0.926],
+  "TE": [0.8142, 0.9048]
+ },
+ "weights": {
+  "QB": {
+   "volume": 0.141,
+   "efficiency": 0.0
+  },
+  "RB": {
+   "volume": 0.228,
+   "efficiency": 0.082
+  },
+  "WR": {
+   "volume": 0.117,
+   "efficiency": 0.099
+  },
+  "TE": {
+   "volume": 0.136,
+   "efficiency": 0.079
+  }
+ },
+ "leave_one_out_rmse": {
+  "none": {
+   "QB": 4.869,
+   "all": 3.5729,
+   "RB": 3.8234,
+   "WR": 3.42,
+   "TE": 2.7483
+  },
+  "old": {
+   "QB": 4.8763,
+   "all": 3.6106,
+   "RB": 3.8514,
+   "WR": 3.4819,
+   "TE": 2.7722
+  },
+  "fitted": {
+   "QB": 4.8847,
+   "all": 3.5711,
+   "RB": 3.8134,
+   "WR": 3.4171,
+   "TE": 2.7486
+  }
+ }
+}

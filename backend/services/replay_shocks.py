@@ -52,6 +52,7 @@ UNLISTED_GAP = 10              # missing from a snapshot: last listed + this
 STAR_MIN = 1.0                 # healthy-chart points a shock must add before views star him as hype (`reason`)
 RECENT_WEEKS = 3               # tie-break between unlisted teammates: mean projection over these weeks
 # the share of the log gap to `toward` the market moved beyond the chart, fitted on 2018-25 (replay_shock_eval)
+MIN_DELTA = 0.05                # chart points: a move that rounds to 0.0 (a float's echo of no move) is none
 GAMMA = {
     ("teammate_out", "RB"): 0.15, ("teammate_out", "WR"): 0.01, ("teammate_out", "TE"): 0.09,
     ("teammate_left", "RB"): 0.17, ("teammate_left", "WR"): 0.17, ("teammate_left", "TE"): 0.17,
@@ -310,7 +311,7 @@ def moves(data: SeasonData, week: int, availability: Mapping[int, float], health
         fade = 1.0 - (week - shock.week) / FADE_WEEKS
         moved = value(shock.position, target_rank(shock, current, missed)) / value(shock.position, current)
         delta = fade * healthy[pid] * (moved - 1.0)
-        if delta != 0 and abs(delta) > abs(best.get(pid, (0.0,))[0]):
+        if abs(delta) >= MIN_DELTA and abs(delta) > abs(best.get(pid, (0.0,))[0]):
             best[pid] = (delta, shock)
     return best
 

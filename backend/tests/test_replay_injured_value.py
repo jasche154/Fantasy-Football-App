@@ -78,7 +78,8 @@ def test_eight_of_thirteen_cost_35_to_45_percent_then_less_every_week_and_comes_
     factor = injury.return_factor(8)
 
     assert factor == injury.RETURN_LONG < 1
-    assert 0.35 <= 1 - (1 - losses[0]) / factor <= 0.45            # the user's discount alone, on frozen x factor
+    assert 0.35 <= 1 - (1 - losses[0]) / factor <= 0.45 + 1e-3     # the user's discount alone, on frozen x factor
+                                                                    # (`before` is rounded to 0.1, the frozen value not)
     assert all(later < earlier for earlier, later in zip(losses, losses[1:]))
     frozen = value(data, weeks[-1], seed).healthy_chart / before                  # frozen all along (x the factor),
     assert frozen / factor in (pytest.approx(1.0, abs=1e-3), pytest.approx(rv.replay_chart.BYE_BUMP, abs=1e-3))

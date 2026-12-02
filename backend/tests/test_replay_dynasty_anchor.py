@@ -142,7 +142,8 @@ def test_values_stay_below_the_top_of_the_scale_without_ties_there():
 
 def test_one_season_charts_are_exactly_as_before():
     """Every chart field of a redraft season (regular and superflex, 12 and 10 teams, five weeks) hashes to what the
-    code before the dynasty anchor produced."""
+    code before the dynasty anchor produced (8bd1222f372a7f56), re-pinned once on purpose when the form began reading
+    workload (replay_form) and the latest projection weight went to 0.25 (replay_role)."""
     found = []
     for starters in (None, replay_slots.PRESETS["superflex"]):
         for teams in (12, 10):
@@ -152,4 +153,4 @@ def test_one_season_charts_are_exactly_as_before():
                 know = rv.knowledge(BASE, league, week, settings.end_week, 3)
                 found += [f"{v.player_id}:{v.chart}:{v.healthy_chart}:{v.pre_chart}:{v.form_chart}:{v.shock_chart}:"
                           f"{v.rank}" for v in know.values]
-    assert hashlib.sha256("\n".join(found).encode()).hexdigest()[:16] == "8bd1222f372a7f56"
+    assert hashlib.sha256("\n".join(found).encode()).hexdigest()[:16] == "0df65319f69bca9c"

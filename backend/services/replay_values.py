@@ -77,13 +77,16 @@ class ReplayValue:
     injury: Injury | None = None   # this week's tag; at week 0 only a preseason IR, PUP or SUS
     recent_points: tuple[float, ...] = ()   # real points of his last RECENT_GAMES games before this week, newest first
     last_game_week: int = 0        # the week of his last game before this week (0 = none)
+    recent_volume: tuple[float, ...] = ()   # expected points of those games' workload (replay_form), newest first
     chart: float = 0.0             # 0-1000 trade chart value after injury (replay_chart)
     healthy_chart: float = 0.0     # chart value if healthy
     pre_chart: float = 0.0         # chart value at draft time
     expert_rank: int | None = None # this week's expert position rank (None = not ranked)
     pre_rank: int | None = None    # overall preseason rank: expert interleaved on ADP, else ADP order
     star: float = 0.0              # 0-1, replay_chart.star(pre_rank)
-    form_chart: float = 0.0        # signed chart points from his recent real games
+    form_chart: float = 0.0        # signed chart points his recent real games are worth to a manager's feelings (moods,
+                                   # personas: FORM_WEIGHT of the points' gap, replay_chart._felt)
+    model_form: float = 0.0        # signed chart points his recent games add to the chart itself (replay_form's split)
     news: Report | None = None     # injury report while he is out (replay_news)
     shock_chart: float = 0.0       # signed chart points from an opportunity shock (replay_shocks)
     shock: str | None = None       # its kind: teammate_out, teammate_left, starter_back, role_won, role_lost

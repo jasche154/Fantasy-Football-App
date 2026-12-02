@@ -4,7 +4,8 @@ to a star).
 A position rank becomes the ADP pick where that season's Nth player at the position went (`slot_curve`;
 past the last drafted, PICKS_PAST_LAST picks per rank; fractional ranks interpolate), and a pick becomes
 points on a convex curve (`pick_value` = 1000 x exp(-(pick - 1) / TAU)), so stars carry a premium. The Nth K/DST is
-floored at pick KDST_FIRST_PICK + N (the ADP source takes them rounds too early). Nothing
+floored at pick KDST_FIRST_PICK + N (the ADP source takes them rounds too early; in a dynasty season at
+DYNASTY_KDST_FIRST_PICK + N, next to nothing). Nothing
 depends on the weeks left: values move with injuries, form, expert ranks and a small bump once a player's
 bye is behind him.
 
@@ -23,6 +24,10 @@ bye is behind him.
   carries replay_values.RECENT_GAMES = 5) cuts those no-news moves from 1,617 to 1,335 (-17%; 3 games at weight
   0.3 cut them only 12%), at held-out RMSE 4.030 -> 4.037 regular (out players 3.160 -> 3.164) and 5.020 -> 5.019
   superflex (out players 3.857 -> 3.842) on the same player-weeks.
+  Where his games' workload is known (box lines: every real season), the gap is split (replay_form): the volume
+  surprise (his workload's expected points less what his rate implies) and the efficiency surprise (his points
+  less that workload) take fitted shares instead of FORM_WEIGHT, so one game's touchdowns on an ordinary workload
+  count about a sixth of what they did and a jump in carries or targets still counts.
 
 - healthy_chart = w x value_at(expert rank) + (1 - w) x value_at(model rank), x BYE_BUMP once the bye is
   past, never above CHART_MAX (nor after an opportunity shock). The model rank is his fractional position
@@ -56,7 +61,7 @@ from functools import lru_cache
 from types import MappingProxyType
 
 from services import (replay_chart_injury, replay_dynasty_age, replay_dynasty_anchor, replay_dynasty_value, replay_fillin,
-                      replay_league_size, replay_news, replay_pool, replay_role, replay_shocks, replay_superflex)
+                      replay_form, replay_league_size, replay_news, replay_pool, replay_role, replay_shocks, replay_superflex)
 from services.replay_pool import SeasonData
 
 TAU = 40.0                     # pick_value decay: 1 -> 1000, 12 -> 760, 24 -> 563, 50 -> 294, 100 -> 84
@@ -65,6 +70,9 @@ PICKS_PAST_LAST = 3            # slot curve past the last drafted player: this m
 EMPTY_CURVE_START = 200.0      # a position nobody drafted starts here
 KDST = ("K", "DST")
 KDST_FIRST_PICK = 150.0        # K/DST slot curve starts no earlier than this pick (FFC ADP drafts them too early)
+DYNASTY_KDST_FIRST_PICK = 217.0  # ... in a dynasty season: after every player of the longest stored dynasty startup list
+                               # (FFC, 216; none lists a K or DST), so a kicker is worth next to nothing (4.5): at
+                               # pick 150 (24) two free-agent kickers bought a young back from 9 of 33 CPUs (2021)
 STAR_TOP, STAR_SPAN = 60, 48   # star = clamp((STAR_TOP - pre_rank) / STAR_SPAN, 0, 1)
 FORM_GAMES = 5                 # model_ppg: his last real games (the user's choice, module docstring)
 FORM_WEIGHT = 0.50
@@ -83,14 +91,15 @@ STAND_IN_EXPERTS = True        # a season with no expert ranks at all: ros_ppg r
 @lru_cache(maxsize=64)
 def slot_curve(data: SeasonData) -> Mapping[str, tuple[float, ...]]:
     """{position: (ADP pick of the 1st, 2nd, ... player drafted there)} for that season; the Nth K/DST
-    (0-based n) no earlier than KDST_FIRST_PICK + n."""
+    (0-based n) no earlier than KDST_FIRST_PICK + n (DYNASTY_KDST_FIRST_PICK + n in a dynasty season)."""
     picks: dict[str, list[float]] = defaultdict(list)
     for player in data.players.values():
         if player.adp is not None:
             picks[player.position].append(player.adp)
     curve = {position: sorted(found) for position, found in picks.items()}
+    first = DYNASTY_KDST_FIRST_PICK if data.dynasty else KDST_FIRST_PICK
     for position in KDST:
-        curve[position] = [max(pick, KDST_FIRST_PICK + n) for n, pick in enumerate(curve.get(position, ()))]
+        curve[position] = [max(pick, first + n) for n, pick in enumerate(curve.get(position, ()))]
     return MappingProxyType({position: tuple(found) for position, found in curve.items() if found})
 
 
@@ -138,18 +147,38 @@ def value_at(curve: Mapping[str, Sequence[float]], position: str, rank: float) -
     return pick_value(pick_at(curve, position, rank))
 
 
-def model_ppg(ros_ppg: float, prior: float, recent_points: Sequence[float], star: float) -> float:
-    """ros_ppg moved toward his recent real games (newest first), less so for a star's dip."""
+def model_ppg(ros_ppg: float, prior: float, recent_points: Sequence[float], star: float,
+              recent_volume: Sequence[float] = (), position: str | None = None) -> float:
+    """ros_ppg moved toward his recent real games (newest first), less so for a star's dip. With their workload
+    (`recent_volume`) and a fit for the position (replay_form): the fitted shares of the volume surprise and the
+    efficiency surprise; else FORM_WEIGHT of the points' gap."""
     games = list(recent_points[:FORM_GAMES])
     if not games:
         return ros_ppg
-    gap = sum(games) / len(games) - ros_ppg
-    share = len(games) / FORM_GAMES * FORM_WEIGHT
+    fitted = replay_form.weights(position) if position and len(recent_volume) >= len(games) else None
+    if fitted is None:
+        gap, weight = sum(games) / len(games) - ros_ppg, FORM_WEIGHT
+    else:
+        volume, efficiency = replay_form.surprises(position, ros_ppg, games, recent_volume[:len(games)])
+        gap, weight = fitted[0] * volume + fitted[1] * efficiency, 1.0
+    share = len(games) / FORM_GAMES * weight
     if gap < 0:
         share *= 1 - FORM_STAR_DOWN * star
     elif ros_ppg < prior:
         share *= 1 + FORM_STAR_UP * star
     return ros_ppg + share * gap
+
+
+def _felt(data: SeasonData, group: Sequence[dict], priors: Mapping[int, float], stars: Mapping[int, float],
+          form: Mapping[int, float], model: Mapping[int, float], week: int) -> Mapping[int, float]:
+    """{id: model rank on his recent points alone} (FORM_WEIGHT of their gap, no workload split): what form_chart,
+    the managers' feeling about his recent games, reads (replay_mood, replay_personas, replay_trade_ai). The chart
+    reads `model` (replay_form's split); `model` itself where no game used it."""
+    old = {r["player_id"]: model_ppg(r["ros_ppg"], priors.get(r["player_id"], 0.0), r["recent_points"],
+                                     stars[r["player_id"]]) for r in group}
+    if old == form:
+        return model
+    return fractional_ranks(replay_role.model_scores(data, group, old, week))
 
 
 def star(pre_rank: int | None) -> float:
@@ -342,8 +371,9 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
         last = max(ranks, default=0)
         stars = {r["player_id"]: star(star_ranks.get(r["player_id"])) for r in group}
         form = {r["player_id"]: model_ppg(r["ros_ppg"], priors.get(r["player_id"], 0.0), r["recent_points"],
-                                          stars[r["player_id"]]) for r in group}
+                                          stars[r["player_id"]], r.get("recent_volume", ()), position) for r in group}
         model = fractional_ranks(replay_role.model_scores(data, group, form, week))
+        felt = _felt(data, group, priors, stars, form, model, week)
         plain = fractional_ranks({r["player_id"]: r["ros_ppg"] for r in group})
         consensus = {pid: float(listed.get(pid, last + UNLISTED_GAP)) for pid in stars}
         if no_experts and week > 0:             # the sites' own slow consensus (ros_ppg) stands in for the experts
@@ -389,7 +419,10 @@ def base_charts(data: SeasonData, rows: Sequence[dict], priors: Mapping[int, flo
                 "pre_chart": round(min(CHART_MAX, max(anchor if anchor else pre, pre_floors.get(pid, 0.0))), 1)
                 if pid in priced or anchor else 0.0,
                 "expert_rank": listed.get(pid), "pre_rank": overall.get(pid), "star": round(stars[pid], 3),
-                "form_chart": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale * pull, 1),
+                "form_chart": round((1 - w) * (value_at(curve, position, felt[pid]) - value_at(curve, position, plain[pid]))
+                                    * bump * scale * pull, 1),
+                "model_form": round((1 - w) * (model_value - value_at(curve, position, plain[pid])) * bump * scale * pull,
+                                    1),
                 "news": None,
             }
     return fields, parts, source
@@ -451,9 +484,9 @@ def _filling(data: SeasonData, rows: Mapping[int, dict], fields: Mapping[int, di
             chart = played * now["chart"] + (1 - played) * min(backup, now["chart"])
             out[pid] = {**now, "chart": round(chart, 1), "fill_in": round(played, 3)}
             continue
-        rank_value = now["healthy_chart"] - now.get("form_chart", 0.0)
+        rank_value = now["healthy_chart"] - now.get("model_form", 0.0)
         chart = min(now["chart"], played * rank_value + (1 - played) * min(backup, rank_value))
-        out[pid] = {**now, "chart": round(chart, 1), "healthy_chart": round(chart, 1), "form_chart": 0.0,
+        out[pid] = {**now, "chart": round(chart, 1), "healthy_chart": round(chart, 1), "form_chart": 0.0, "model_form": 0.0,
                     "fill_in": round(played, 3)}
     return out
 

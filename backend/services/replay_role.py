@@ -4,7 +4,7 @@ ros_ppg averages a player's last four site projections, so the model half of the
 weeks: a back who won his backfield, or a receiver whose star teammate went down, barely moved. Two
 adjustments, each judged out of sample (2021-25, weeks 2-11: Spearman per position and top-N hits against
 real points from that week on; see README):
-- latest projection (from week 2): + LATEST_WEIGHT x (his newest projection - ros_ppg). The site re-rates a
+- latest projection (from week 2): + LATEST_WEIGHT (0.25) x (his newest projection - ros_ppg). The site re-rates a
   back who took the work (or lost it) every week; this lets that count now instead of a quarter at a time.
 - vacated work: a teammate at his position expected to miss a share m of his remaining games (his seed-free
   availability from replay_values: out streak, IR) leaves m x his rate, of which injuries.REDISTRIBUTION's
@@ -23,7 +23,11 @@ from services.injuries import MAX_BOOST_SHARE, REDISTRIBUTION
 from services.replay_pool import SeasonData
 
 VACATED_POSITIONS = ("RB", "WR", "TE")
-LATEST_WEIGHT = 0.5            # x (newest projection - ros_ppg); 0.25-0.75 all beat 0, 0.5 best in every held-out season
+LATEST_WEIGHT = 0.25           # x (newest projection - ros_ppg). 0.25-0.75 all beat 0 and 0.5 ranked best (2021-25);
+                               # 0.25 scores the same on replay_chart_eval (2018-25, weeks 2-13: regular Spearman
+                               # 0.562 both, held-out RMSE 3.928 both) and halves how far one box score's new
+                               # projection (and next week's matchup inside it) moves a value: Sammy Watkins' week 2
+                               # of 2019 +313 -> +250; regressed on the next weeks' points the weight fits 0.03-0.38
 LATEST_FROM_WEEK = 2           # once games are played: week 1's projection is still the draft's (and its matchup)
 
 

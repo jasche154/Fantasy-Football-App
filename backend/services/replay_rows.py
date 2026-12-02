@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from types import MappingProxyType
 
-from services import replay_chart_injury
+from services import replay_chart_injury, replay_form
 from services.replay_pool import PRESEASON_TAGS, PoolPlayer, SeasonData
 
 RECENCY_WEIGHTS = (4, 3, 2, 1)                        # newest first: the projections (or priors) behind ros_ppg
@@ -88,4 +88,17 @@ def _row(data: SeasonData, player: PoolPlayer, prior: float, week: int, team: st
         "expected_missed": round(games_left * share, 2), "availability": round(1.0 - share, 3),
         "games": len(played), "ppg": round(sum(played) / len(played), 2) if played else 0.0,
         "recent_points": tuple(played[::-1][:RECENT_GAMES]), "last_game_week": weeks[-1] if weeks else 0,
+        "recent_volume": _volume(data, pid, player.position, weeks[::-1][:RECENT_GAMES]),
     }
+
+
+def _volume(data: SeasonData, player_id: int, position: str, weeks: Sequence[int]) -> tuple[float, ...]:
+    """His expected points from each of these games' workload (replay_form.expected), newest first; () when a game
+    has no box line (an old simulated blob, a trade-eval slice): the chart then reads its old form."""
+    found = []
+    for week in weeks:
+        volume = replay_form.expected(data, player_id, week, position)
+        if volume is None:
+            return ()
+        found.append(round(volume, 2))
+    return tuple(found)

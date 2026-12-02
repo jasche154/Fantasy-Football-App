@@ -807,14 +807,21 @@ def test_the_trade_screen_shows_a_hagglers_counter_as_accepted_and_accepting_it_
     """Its preview used to judge it at his opening lowball edge, so Accept stayed disabled."""
     from services import replay_game as rg, replay_views as views, replay_views_league as league_views
     from tests.test_replay_views import DATA, SETTINGS as VIEW_SETTINGS, SEED, at
-    state, haggler = at(3), 2                       # CPU 2 has a counter at his normal edge in this league
-    state = rs.with_team(state, replace(rs.team(state, haggler), persona="haggler"))
-    know = rg.knowledge(state, VIEW_SETTINGS, DATA, seed=SEED)
-    deal = ai._best_deal(state, VIEW_SETTINGS, know, rs.user_team(state), rs.team(state, haggler), want=True)
-    assert deal is not None
-    state = rt.record_offer(state, haggler, rs.user_team(state).id, deal[1], deal[0], "pending", kind="want")
-    declined = rg.respond_offer(state, VIEW_SETTINGS, DATA, state.offers[-1].id, False, seed=SEED)
-    counter = next(o for o in declined.offers if o.kind == "haggle")
+    def countered(haggler: int):
+        """A haggler's want-offer to the user, declined: (state, his counter) if he makes one at his normal edge."""
+        state = at(3)
+        state = rs.with_team(state, replace(rs.team(state, haggler), persona="haggler"))
+        know = rg.knowledge(state, VIEW_SETTINGS, DATA, seed=SEED)
+        deal = ai._best_deal(state, VIEW_SETTINGS, know, rs.user_team(state), rs.team(state, haggler), want=True)
+        if deal is None:
+            return None
+        state = rt.record_offer(state, haggler, rs.user_team(state).id, deal[1], deal[0], "pending", kind="want")
+        declined = rg.respond_offer(state, VIEW_SETTINGS, DATA, state.offers[-1].id, False, seed=SEED)
+        counter = next((o for o in declined.offers if o.kind == "haggle"), None)
+        return (declined, counter) if counter is not None else None
+
+    cpus = [team.id for team in at(3).teams if not team.is_user]
+    declined, counter = next(found for haggler in cpus if (found := countered(haggler)))   # whichever CPU counters
 
     shown = league_views.trades(views.Game(1, "t", VIEW_SETTINGS, declined, DATA, None, SEED))
     row = next(o for o in shown["offers"] if o["id"] == counter.id)
