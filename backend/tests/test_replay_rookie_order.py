@@ -118,6 +118,23 @@ def test_the_pool_reads_list_adp_and_stand_in_places_on_one_scale_then_the_undra
     assert set(whole_class[len(by_stand_in):]) == {pid for pid in (*rookies[:2], off_list[0]) if pid not in taken}
 
 
+def test_a_stand_in_place_is_read_as_an_adp_on_the_list_not_compared_with_it_raw():
+    """A list's ADPs are average picks: its third rookie may go at pick 55. A drafted rookie the list leaves out
+    (place = its length + 1) must land behind that tail, and a high pick it leaves out between the places he fits."""
+    new, drafting = rolled(DYNASTY)
+    free = [pid for pid in sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get) if pid not in rs.rostered(drafting)]
+    first, second, third, early, late, tied = free[:6]
+    listed = {first: 2.0, second: 30.0, third: 55.0}
+    stand_ins = {early: (2.5, 12), late: (4.0, 200), tied: (4.0, 150)}
+    data = replace(SECOND, rookie_adp=MappingProxyType(listed), rookie_stand_in=MappingProxyType(stand_ins)).as_of(0)
+
+    pool = [p.player_id for p in rrd.rookie_pool(drafting, data)]
+
+    assert [rrd.board_adp(data, pid) for pid in (early, late, tied)] == [42.5, 56.0, 56.0]
+    assert pool[:6] == [first, second, early, third, tied, late]      # a tie goes to the earlier NFL pick
+    assert rrd._as_adp((), 7.5) == 7.5                                # a class with no list: the place itself
+
+
 def test_the_draft_room_shows_the_order_and_the_adp_the_cpus_draft_by():
     new, drafting = rolled(DYNASTY)
     rookies = sorted(SECOND.rookie_adp, key=SECOND.rookie_adp.get)
@@ -130,7 +147,8 @@ def test_the_draft_room_shows_the_order_and_the_adp_the_cpus_draft_by():
     pool = [p.player_id for p in rrd.rookie_pool(drafting, data.as_of(0))]
     assert [row["player"]["id"] for row in board] == pool
     assert [row["pre_rank"] for row in board] == list(range(1, len(pool) + 1))
-    assert [row["adp"] for row in board] == [data.rookie_adp.get(pid, stand_ins.get(pid, (None,))[0]) for pid in pool]
+    assert [row["adp"] for row in board] == [rrd.board_adp(data.as_of(0), pid) for pid in pool]
+    assert [row["adp"] for row in board] == sorted(row["adp"] for row in board)          # the column is the order
     assert all(row["round"] == -(-int(row["adp"]) // new.teams) or row["round"] is None for row in board)
     assert [row["player"]["id"] for row in by_adp] == pool[::-1]
 

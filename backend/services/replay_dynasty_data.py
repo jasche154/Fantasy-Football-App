@@ -22,6 +22,7 @@ refused by its route). ENABLED is the tests' off switch (tests/conftest.py): no 
 Errors carry exception type names only.
 """
 import logging
+import time
 
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session
@@ -36,6 +37,8 @@ log = logging.getLogger(__name__)
 
 FIRST_DRAFT = 2000             # the oldest draft class a 2018 player came from (Tom Brady's): hand-set, a range bound
 ENABLED = True                 # `ensure`'s downloads; tests/conftest.py turns them off for every test
+RETRY_SECONDS = 600.0          # inside a request an nflverse download just made, or just failed, is not made again
+_tried: dict[tuple[int, str], float] = {}      # (season, step) -> time.monotonic() of the last try in this process
 QUICK_TIMEOUT_SECONDS = 10.0   # a list download inside a request (`ensure(quick=True)`); FFC answers in under a second
 
 
@@ -129,8 +132,21 @@ def ensure(session: Session, season: int, client: HistoryClient | None = None, q
     finally:
         if client is None:
             http.close()
-    for step, result in (("draft_picks", load_draft_picks(season)),
-                         ("birth_dates", replay_birth_dates.load_birth_dates(season))):
+    today = sim_draft_picks._today()
+    settled = today.year if today.month >= sim_draft_picks.SETTLED_MONTH else today.year - 1
+    # every class a download can settle today, so the league's next seasons find theirs in the cache
+    for step, work in (("draft_picks", lambda: load_draft_picks(max(season, settled))),
+                       ("birth_dates", lambda: replay_birth_dates.load_birth_dates(season))):
+        if quick and time.monotonic() - _tried.get((season, step), -RETRY_SECONDS) < RETRY_SECONDS:
+            out[step] = {"skipped": "tried a moment ago"}
+            continue
+        _tried[(season, step)] = time.monotonic()
+        try:
+            result = work()
+        except Exception as exc:                        # a cache that can't be written: by type, the rest goes on
+            log.warning("%s %s: failed (%s)", step, season, type(exc).__name__)
+            out["errors"][step] = type(exc).__name__
+            continue
         out["errors"].update(result.pop("errors", {}))
         out[step] = result
     return out

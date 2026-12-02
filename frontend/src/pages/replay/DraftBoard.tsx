@@ -72,7 +72,7 @@ export function DraftBoard({
             <thead>
               <tr>
                 <SortableHeader columnKey="rank" sort={sort} onSort={onSort}>Rank</SortableHeader>
-                <th scope="col" className="num" title="The round his rank puts him in">Rd</th>
+                <th scope="col" className="num" title={isRookieDraft ? 'The round his rookie-draft ADP puts him in' : 'The round his rank puts him in'}>Rd</th>
                 <th scope="col">Player</th>
                 <th scope="col">Pos rank</th>
                 <SortableHeader columnKey="adp" sort={sort} onSort={onSort} title={isRookieDraft ? 'Rookie-draft average draft position' : 'Preseason average draft position'}>ADP</SortableHeader>

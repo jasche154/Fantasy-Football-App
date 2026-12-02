@@ -220,6 +220,8 @@ def fit(session, seasons: Sequence[int]) -> dict:
         raise ValueError("No stored class has both a rookie list and cached draft picks: nothing written.")
     points = [Point(season, pos, pick, place) for season, _, pts in found for pos, pick, place in pts]
     report = evaluate(found)
+    if not report:
+        raise ValueError("No class has enough listed rookies to be scored held out: nothing written.")
     return {"seasons": [season for season, _, _ in found], "rookies": len(points),
             "leave_one_out_spearman": {str(s): r for s, r in report.items()},
             "mean": {name: round(sum(r[name] for r in report.values()) / len(report), 3)

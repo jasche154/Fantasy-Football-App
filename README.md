@@ -1586,7 +1586,7 @@ A Replay league is one season (**redraft**, the default) or a league that goes o
   rookie-list place against NFL overall pick on the listed classes, isotonic; leave-one-class-out Spearman against the real list 0.810, against 0.661 for raw
   NFL pick order and 0.764 for the redraft ADP the draft fell back on before, late-August information with QBs far
   too low); an undrafted rookie last, by redraft ADP. The draft room's Rank, ADP and Rd columns are that order and
-  that rookie-draft ADP (or the stand-in place), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
+  that rookie-draft ADP (a stand-in place is read as an ADP on that list: the ADP of the rookie at that place, one pick per place past its end, since a list's ADPs are average picks and its tail runs past its length), what the CPUs draft by. Its order comes from last season's final places: the teams that missed the
   playoffs worst first, or, with **lottery** order, a weighted draw among them (the worst team has weight n, the
   next n - 1 ... the best 1, so the odds fall linearly; each pick draws among the teams still in it, seeded per
   season); then the playoff teams by final place, the champion last. A CPU takes the best rookie by that order

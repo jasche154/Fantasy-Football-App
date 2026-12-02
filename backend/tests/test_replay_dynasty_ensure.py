@@ -31,6 +31,7 @@ def online(monkeypatch, tmp_path):
     """ensure switched on, with nflverse stubbed and both caches in tmp_path: the downloads made, by kind."""
     made: list[str] = []
     monkeypatch.setattr(replay_dynasty_data, "ENABLED", True)
+    monkeypatch.setattr(replay_dynasty_data, "_tried", {})
     monkeypatch.setattr(sim_draft_picks, "PICKS_CACHE", tmp_path / "draft_picks.json")
     monkeypatch.setattr(sim_draft_picks, "_today", lambda: date(SEASON, 12, 1))
     monkeypatch.setattr(sim_draft_picks, "_download", lambda seasons: made.append("picks") or picks(seasons))
@@ -105,6 +106,49 @@ def test_the_history_client_tries_as_often_and_waits_as_long_as_it_is_told():
         quick.get_json("list", "https://example.test/adp")
 
     assert seen == [10.0]
+
+
+def test_a_request_does_not_repeat_an_nflverse_download_that_just_failed_and_the_background_pass_does(db, online, monkeypatch):
+    tries: list[str] = []
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+    monkeypatch.setattr(replay_dynasty_data, "load_draft_picks",
+                        lambda season: tries.append("picks") or {"errors": {"draft_picks": "TimeoutError"}})
+    monkeypatch.setattr(replay_birth_dates, "load_birth_dates", lambda season: tries.append("births") or 1 / 0)
+
+    first = replay_dynasty_data.ensure(db, SEASON, client(Sites()), quick=True)
+    again = replay_dynasty_data.ensure(db, SEASON, client(Sites()), quick=True)
+    other = replay_dynasty_data.ensure(db, SEASON + 1, client(Sites()), quick=True)
+    patient = replay_dynasty_data.ensure(db, SEASON, client(Sites()))
+
+    assert first["errors"] == {"draft_picks": "TimeoutError", "birth_dates": "ZeroDivisionError"}   # by type, both ran
+    assert again["draft_picks"] == again["birth_dates"] == {"skipped": "tried a moment ago"} and again["errors"] == {}
+    assert other["errors"] == first["errors"] and patient["errors"] == first["errors"]
+    assert tries == ["picks", "births"] * 3
+
+
+def test_one_download_settles_every_class_so_the_next_season_asks_for_nothing(db, online, monkeypatch):
+    monkeypatch.setattr(sim_draft_picks, "draft_picks", real_draft_picks)       # the db fixture stubbed it
+    monkeypatch.setattr(replay_dynasty_data, "load_dynasty_adp", lambda *args: {})
+
+    replay_dynasty_data.ensure(db, SEASON - 3, client(Sites()))        # `_today` is December of SEASON
+    replay_dynasty_data.ensure(db, SEASON, client(Sites()))
+
+    assert online.count("picks") == 1
+
+
+def test_a_league_on_a_simulated_future_loads_the_season_it_is_built_from(monkeypatch):
+    from api import replay_routes
+    from services import sim_setup
+
+    asked: list[tuple[int, bool]] = []
+    monkeypatch.setattr(replay_dynasty_data, "ensure", lambda session, season, quick=False: asked.append((season, quick)))
+    monkeypatch.setattr(sim_setup, "source", lambda session: (SEASON - 1, 12))
+    replay_routes.ensure_dynasty(None, SEASON, sim_setup.FUTURE)
+    replay_routes.ensure_dynasty(None, SEASON - 1, sim_setup.LIVE)
+    monkeypatch.setattr(sim_setup, "source", lambda session: None)
+    replay_routes.ensure_dynasty(None, SEASON, sim_setup.FUTURE)
+
+    assert asked == [(SEASON - 1, True), (SEASON - 1, True)]           # the source season; nothing without one
 
 
 def test_league_seasons_are_the_real_seasons_dynasty_leagues_are_on(session):
