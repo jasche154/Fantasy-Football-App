@@ -308,12 +308,19 @@ produce an extreme matchup.
   - When the season already has 2+ games without him, each teammate's *measured* change in
     expected points in those games is used, shrunk toward the heuristic for small samples.
   - Example: with Breece Hall Questionable, Braelon Allen gets **+7.5 points if Hall sits**,
-    measured from his 3 games without Hall. Weighted by Hall's 22% chance of sitting, that
-    adds +1.7 to Allen's projection.
+    measured from his 3 games without Hall. Weighted by Hall's 22% chance of sitting it is
+    worth 1.7, and the model's 20% share of the blend adds it: about +0.3 to Allen's projection.
 - **What gets shown.** The projection is the if-active number times the chance to play.
-  Each "If <teammate> sits" scenario shows the full upside.
-- **Avoiding double counting.** If a teammate is already ruled Out, experts and Vegas have
-  priced it in, so only the model's share of the boost is added. The model's share is cut
+  Each "If <teammate> sits" scenario shows the full upside (for a teammate not yet ruled out,
+  every source would add his work once he is).
+- **Avoiding double counting.** Experts, ESPN and Vegas already lean on the teammate's status
+  (Out, Doubtful, Questionable, or inactive last week), so only the model's share of the boost
+  is added, whatever the status. Adding the other sources' share for a Questionable or
+  inactive-last-week teammate overshot: in 2026 weeks 1-12 the 362 projections raised more than
+  6% above the source blend ran 1.7 points high. Held out on 2018-2025 (ESPN and Sleeper's
+  pre-game numbers standing in for the outside sources), the model's share alone beat it in
+  7 of 8 seasons on RMSE and all 8 on rank correlation; on 2026 it took rank correlation
+  0.353 -> 0.371 and start/sit pair accuracy 54.9% -> 56.1%. The model's share is cut
   again by the part of the player's rate built in games without that teammate (recency
   weights, shrunk like the rate): a fill-in with four straight games without the starter
   already has most of the bigger role in his rate. In the point-in-time backtest this cut
@@ -521,15 +528,20 @@ and the scoreboard for every regular-season week so far and to come), cached for
 
 **Ranges** (`services/score_ranges.py`). A player's floor and ceiling are the 10th and 90th
 percentiles of how players with his projection actually scored, if he plays:
-- Fit on every active game of 2021-2025 (low-snap games and zeros included, so busts count),
+- Fit on every active game of 2021-2025 (low-snap games and zeros included, so busts count;
+  a game with offensive snaps but no stat line, usually a blocking tight end, is a 0: the box
+  scores leave it out, and fitting without it put 18% of 2026 tight-end games below the floor),
   as quantiles of actual ÷ projection by position and projection tier (under 4, 4-8, 8-12,
   12-16, 16+ points), scaled 5% toward the median because the blend misses less than the
   model alone.
 - **Shape:** running backs and pass catchers who score mostly on touchdowns (last four games)
   get a lower floor; deep targets (high aDOT) a higher ceiling and a lower floor.
-- On 2026 (data the fit never saw), 7% of players finished below their floor and 11% above
-  their ceiling, against a 10% target. The old ranges, fit only on full-role games, had 31%
-  below the floor.
+- A projection above the top tier with enough games (60) uses that tier, not all games.
+- On 2026 weeks 1-12 (data the fit never saw; fantasy-relevant players who played, 1,302
+  games), 9.8% finished below their floor and 11.4% above their ceiling, against a 10% target.
+  Tight ends: 7.5% below and 15.5% at or below the floor (more than 10% of games for a tight end
+  projected 4-8 points are scoreless, so his floor is 0); before snap-only games counted, 18%.
+  The older ranges, fit only on full-role games, had 31% below the floor.
 - The Accuracy view scores this season's saved projections against today's ranges (without
   the shape adjustment, which isn't saved): weeks saved before a refit carry the old floors.
 

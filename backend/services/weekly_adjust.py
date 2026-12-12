@@ -1,17 +1,18 @@
 """Turn a player's blended projection into the final number, range, scenarios and explanation.
 
 1. **If-active projection:** the source blend times the schedule tilt, plus teammate boosts.
-   - When a teammate's status is uncertain (Questionable), outside sources usually assume he
-     plays, so the expected boost is added in full.
-   - When he is already ruled Out or Doubtful, experts and lines have priced it in, so only the
-     model's share of the boost is added.
+   - Only the model's share of the blend gets the expected boost, whatever the teammate's
+     status: experts, ESPN and props already lean toward the likely outcome (Out, Doubtful,
+     Questionable or inactive last week). Adding their share too overshot: on 2018-2025 held out
+     it lost to the model's share alone in 7 of 8 seasons on RMSE and all 8 on rank correlation.
    - The model's share is cut by the part of its rate already built in games without that
      teammate (Boost.in_rate), so a fill-in's recent role isn't counted twice.
 2. **Projection:** the if-active number times the player's own chance of playing.
 3. **Floor and ceiling:** the if-active number times the 10th and 90th percentile of
    actual-over-projected points from the backtest, by position. The floor is 0 if he may sit.
 4. **Scenarios:** "if <teammate> sits", the projection with that teammate's full vacated
-   work instead of its probability-weighted share.
+   work instead of its probability-weighted share: for a teammate not yet ruled out, every
+   source would add it once he is (a ruled-out one is priced in already, so he has none).
 """
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from services import score_ranges
 from services.weight_learning import source_shares
 from services.weekly_model import USAGE_TREND_WEIGHT, Matchup, range_for
 
-PRICED_IN = 0.1            # teammates below this chance to play are already priced in by outside sources
+PRICED_IN = 0.1            # teammates below this chance to play are priced in: no "if he sits" scenario
 
 
 
@@ -52,6 +53,12 @@ class Adjusted:
     quantiles: tuple[float, ...] | None = None       # points if he plays, at score_ranges.LEVELS
 
 
+def boost_share(model_share: float, boost: Boost) -> float:
+    """Share of a boost's expected points added: the model's share of the blend, less the part of its
+    rate already built in games without the teammate (Boost.in_rate)."""
+    return model_share * (1.0 - boost.in_rate)
+
+
 def adjust(position: str, blended: float, tilt: float, matchup: Matchup, model_share: float,
            player_id: int, context: InjuryContext,
            shape: tuple[float | None, float | None] = (None, None)) -> Adjusted:
@@ -59,11 +66,11 @@ def adjust(position: str, blended: float, tilt: float, matchup: Matchup, model_s
     base = blended * tilt
     contributions = []
     for boost in context.boosts.get(player_id, ()):
-        teammate_prob = context.of(boost.from_player_id).play_prob
-        # The model's rate already holds boost.in_rate of it (games he played without the teammate).
-        outside = 0.0 if teammate_prob < PRICED_IN else 1.0 - model_share
-        share = outside + model_share * (1.0 - boost.in_rate)
-        contributions.append((boost, boost.expected_points * matchup.multiplier * share, share))
+        model_part = boost_share(model_share, boost)
+        # If he sits for sure, the outside sources add his work too, unless they priced it in already.
+        outside = 0.0 if context.of(boost.from_player_id).play_prob < PRICED_IN else 1.0 - model_share
+        contributions.append((boost, boost.expected_points * matchup.multiplier * model_part,
+                              boost.full_points * matchup.multiplier * (outside + model_part)))
     boost_total = sum(c for _, c, _ in contributions)
     # A starter coming back takes work from his fill-in. Experts and lines already price that
     # in, but the model's recency-weighted rate was built while the starter was out.
@@ -71,9 +78,8 @@ def adjust(position: str, blended: float, tilt: float, matchup: Matchup, model_s
     boost_total -= give_back
     if_active = max(0.0, base + boost_total)
     scenarios = tuple(
-        Scenario(b.from_name, b.from_status, round(b.full_points * matchup.multiplier * share - c, 2),
-                 round((if_active - c + b.full_points * matchup.multiplier * share) * availability.play_prob, 2))
-        for b, c, share in contributions if b.full_points * matchup.multiplier * share - c >= 0.5)
+        Scenario(b.from_name, b.from_status, round(sits - c, 2), round((if_active - c + sits) * availability.play_prob, 2))
+        for b, c, sits in contributions if sits - c >= 0.5)
     # Floor and ceiling are the 10th / 90th percentile if he plays; the chance he sits is
     # separate (play_prob), so it isn't counted twice in the matchup simulation.
     quantiles = score_ranges.player_quantiles(position, if_active, *shape)
@@ -112,6 +118,7 @@ def explain(name: str, position: str, rate: float | None, prior: float | None, m
                       + (f"Vegas implies {matchup.implied_total:.1f} team points vs a {matchup.team_ppg:.1f} average."
                          if matchup.implied_total and matchup.team_ppg else "No Vegas line yet.")))
     shares = source_shares(list(sources), weights)
+    model_share = shares.get("model", 0.0)
     parts = []
     for key, value in sources.items():
         points = getattr(value, "points", 0.0)
@@ -130,11 +137,15 @@ def explain(name: str, position: str, rate: float | None, prior: float | None, m
                               f"{back.expected_loss:.1f} expected pts/game; with {back.name} back, the model "
                               "takes that back out of its share of the blend."))
     for boost in boosts:
+        added = boost.expected_points * matchup.multiplier * boost_share(model_share, boost)
         steps.append(Step(f"If {boost.from_name} sits", f"+{boost.full_points:.1f} pts",
                           f"{boost.from_name}: {boost.from_status}. His vacated work is estimated by {boost.method}; "
-                          f"weighted by his chance of sitting it adds {boost.expected_points:.1f}"
-                          + (f"; the model's rate already holds {boost.in_rate:.0%} of it (games without him)."
-                             if boost.in_rate >= 0.005 else ".")))
+                          f"weighted by his chance of sitting it is worth {boost.expected_points:.1f}. The other sources "
+                          "already lean on his status, so only the model's "
+                          f"{model_share:.0%} share of the blend adds it"
+                          + (f", less the {boost.in_rate:.0%} its rate already holds (games without him)"
+                             if boost.in_rate >= 0.005 else "")
+                          + f": +{added:.1f} to the projection."))
     availability = adjusted.availability
     if availability.play_prob < 1:
         steps.append(Step("Availability", f"{availability.play_prob:.0%} to play",
