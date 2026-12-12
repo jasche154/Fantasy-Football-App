@@ -44,7 +44,7 @@ ol {
 }
 
 a {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }

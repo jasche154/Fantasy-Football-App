@@ -72,7 +72,7 @@ function Strategy({ data }: { data: MatchupResponse }) {
 export function MatchupPage() {
   useDocumentTitle('Matchup');
   const { leagues, league, choose } = useMyLeague();
-  const matchup = useAsync((signal) => (league ? getMatchup(league.id, signal) : Promise.resolve(null)), [league?.id]);
+  const matchup = useAsync(league ? (signal) => getMatchup(league.id, signal) : null, [league?.id]);
   const options = (leagues.data?.leagues ?? []).map((l) => ({ value: l.id, label: l.name }));
   return (
     <>
@@ -82,9 +82,8 @@ export function MatchupPage() {
         isEmpty={(d) => d.leagues.length === 0}
         empty={<EmptyState title="No Yahoo league imported yet.">Connect Yahoo and import a league in <a href={buildHash(paths.settings)}>Settings</a>.</EmptyState>}>
         {() => (
-          <AsyncView state={matchup} loading={<TableSkeleton rows={10} columns={5} label="Simulating your matchup…" />}
-            isEmpty={(d) => !d} empty={<EmptyState title="No matchup this week." />}>
-            {(d) => d && (
+          <AsyncView state={matchup} loading={<TableSkeleton rows={10} columns={5} label="Simulating your matchup…" />}>
+            {(d) => (
               <>
                 <p className="matchup-headline"><strong>{d.me.team}</strong> {formatNumber(d.me.projected)} vs {formatNumber(d.opponent.projected)} <strong>{d.opponent.team}</strong></p>
                 <Strategy data={d} />

@@ -63,7 +63,7 @@ describe('GameHub between seasons', () => {
     expect(await screen.findByText('draft screen')).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Rookie draft' });
     expect(within(nav).getByRole('link', { name: 'Draft room' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: /^Trades1 ?offers to answer$/ })).toHaveAttribute('href', `#/play?game=${GAME_ID}&view=trades`);
+    expect(within(nav).getByRole('link', { name: /^Trades1 ?offer to answer$/ })).toHaveAttribute('href', `#/play?game=${GAME_ID}&view=trades`);
     expect(screen.queryByRole('navigation', { name: 'League sections' })).not.toBeInTheDocument();
   });
 

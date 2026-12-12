@@ -96,6 +96,11 @@
   min-width: 11rem;
 }
 
+/* Badges after the name wrap to a new line instead of running into the next cell. */
+.data-table td.td--player {
+  white-space: normal;
+}
+
 .data-table--compact .td--player {
   min-width: 9rem;
 }
@@ -158,7 +163,7 @@
 }
 
 .th-sortable.is-sorted {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .th-sortable.is-sorted .th-sortable__arrow {
@@ -171,6 +176,6 @@
   padding: 1px 7px;
   border-radius: var(--radius-pill);
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   font-weight: 750;
 }

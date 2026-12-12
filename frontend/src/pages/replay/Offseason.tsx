@@ -30,7 +30,7 @@ export function DraftNav({ game, view }: { game: ReplaySummary; view: ReplayView
         <li>
           <a className="game-nav__tab" href={viewHash(game.id, 'trades')} aria-current={isTrades ? 'page' : undefined}>
             <Icon name="trade" /><span className="game-nav__label">Trades</span>
-            {offers > 0 && <span className="game-nav__badge">{offers}<span className="sr-only"> offers to answer</span></span>}
+            {offers > 0 && <span className="game-nav__badge">{offers}<span className="sr-only"> {offers === 1 ? 'offer to answer' : 'offers to answer'}</span></span>}
           </a>
         </li>
       </ul>

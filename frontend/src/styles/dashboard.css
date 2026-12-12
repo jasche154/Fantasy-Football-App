@@ -158,10 +158,12 @@
 }
 
 .trending__count {
+  /* The bar gets its own track beside the number, so a long bar never runs under the count. */
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7ch; /* one width for every row's count, so bars compare */
   align-items: center;
-  justify-content: flex-end;
+  gap: var(--space-2);
   height: 24px;
   padding-inline-end: var(--space-2);
   font-size: var(--text-xs);
@@ -169,16 +171,14 @@
 }
 
 .trending__bar {
-  position: absolute;
-  inset-block: 3px;
-  inset-inline-start: 0;
+  height: 18px;
   border-radius: var(--radius-xs);
   background: linear-gradient(90deg, var(--color-accent-soft), var(--color-accent-glow));
   border-inline-end: 2px solid var(--color-accent);
 }
 
 .trending__count .num {
-  position: relative;
+  text-align: end;
 }
 
 /* ---------- Stats ---------- */

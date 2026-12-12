@@ -41,6 +41,28 @@ describe('MyTeamPage', () => {
     expect(within(screen.getByRole('table', { name: 'Bench and injured reserve' })).getByText('Start')).toBeInTheDocument();
   });
 
+  it('shows the loading state, not the empty one, while the roster is on its way', async () => {
+    let release: (reply: ReturnType<typeof json>) => void = () => {};
+    const roster = new Promise<ReturnType<typeof json>>((resolve) => { release = resolve; });
+    mockFetch([META_ROUTE, { path: '/api/my-team/leagues', reply: json({ leagues: [LEAGUE] }) },
+      { path: '/api/my-team/1', reply: () => roster }]);
+    renderWithProviders(<MyTeamPage />);
+    expect(await screen.findByText('Loading your roster…')).toBeInTheDocument();
+    expect(screen.queryByText('Roster not imported yet.')).not.toBeInTheDocument();
+    release(json({ ...TEAM, roster: [] }));
+    expect(await screen.findByText('Roster not imported yet.')).toBeInTheDocument();
+  });
+
+  it('signs a lineup change that loses points with a minus, never "+−"', async () => {
+    const team = { ...TEAM, lineup: { ...TEAM.lineup, changes: [{ ...TEAM.lineup.changes[0], gain: -3.1 }] } };
+    mockFetch([META_ROUTE, { path: '/api/my-team/leagues', reply: json({ leagues: [LEAGUE] }) },
+      { path: '/api/my-team/1', reply: json(team) }]);
+    renderWithProviders(<MyTeamPage />);
+    const advice = await screen.findByRole('region', { name: 'Lineup advice' });
+    expect(within(advice).getByText('−3.1')).toBeInTheDocument();
+    expect(advice.textContent).not.toContain('+−');
+  });
+
   it('shows game-day warnings, locked players and how close each lineup call is', async () => {
     const team = { ...TEAM, alerts: ['Bijan Robinson (Questionable, 70% to play) kicks off Sun 4:25 PM ET'],
       roster: [{ ...TEAM.roster[0], locked: true }, TEAM.roster[1]],
