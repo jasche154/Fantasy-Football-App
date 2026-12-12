@@ -268,6 +268,8 @@ def _run_cases(args: argparse.Namespace, llm: Any, chain: str) -> int:
                      "" if outcome["passed"] else f": {outcome['problems']}")
     summary = eval_report.summarize(results)
     log.info("%s passed (%s), report: %s", summary["pass_rate"], summary["splits"], out)
+    for line in summary["unstable"]:
+        log.info("UNSTABLE %s", line)
     return 0 if all(r["passed"] for r in results) else 1
 
 

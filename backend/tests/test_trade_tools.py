@@ -28,6 +28,19 @@ def test_league_trade_scores_both_lineups(session, league):
     assert result["their_lineup_gain"] == calculator["their_gain"]
 
 
+def test_league_trade_names_the_partners_needs(session, league):
+    from services import my_team as mt
+    from services.valuation import build_valuation
+
+    row, _ = league
+    settings = mt.league_settings(row)
+    rival = session.query(Team).filter_by(league_id=row.id, name="Rival").one()
+    needs = mt.team_needs(build_valuation(session, settings), settings, mt.rosters(session, row)).get(rival.id)
+    assert needs                                      # two teams: the weaker one needs every position it trails at
+    result = TOOLS.call(session, "evaluate_trade", {"give": ["WR Player 05"], "get": ["WR Player 02"]})
+    assert result["their_needs"] == list(needs)
+
+
 def test_league_balance_players_come_from_the_two_rosters_only(session, league):
     sides = set()
     for give, get in ((["QB Player 01"], ["RB Player 03"]), (["RB Player 01"], ["QB Player 02"]),

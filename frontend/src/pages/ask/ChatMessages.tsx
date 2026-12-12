@@ -6,7 +6,12 @@ import { MessageText } from './MessageText';
 /** After this long, the pending row also shows how long the assistant has been working. */
 const SHOW_ELAPSED_AFTER_S = 5;
 
-function MessageBubble({ entry }: { entry: ChatEntry }) {
+interface AskAgainProps {
+  onAskAgain?: () => void;
+  isAskAgainDisabled?: boolean;
+}
+
+function MessageBubble({ entry, onAskAgain, isAskAgainDisabled }: { entry: ChatEntry } & AskAgainProps) {
   const isUser = entry.role === 'user';
   return (
     <li className={isUser ? 'message message--user' : 'message message--assistant'}>
@@ -14,7 +19,7 @@ function MessageBubble({ entry }: { entry: ChatEntry }) {
       <div className="message__bubble">
         {isUser ? <p className="message__text">{entry.content}</p> : <MessageText text={entry.content} />}
       </div>
-      {!isUser && <MessageFooter entry={entry} />}
+      {!isUser && <MessageFooter entry={entry} onAskAgain={onAskAgain} isAskAgainDisabled={isAskAgainDisabled} />}
     </li>
   );
 }
@@ -34,7 +39,7 @@ function lastAssistant(entries: readonly ChatEntry[]): ChatEntry | undefined {
   return [...entries].reverse().find((entry) => entry.role === 'assistant');
 }
 
-interface ChatMessagesProps {
+interface ChatMessagesProps extends AskAgainProps {
   entries: readonly ChatEntry[];
   isPending: boolean;
 }
@@ -43,7 +48,7 @@ interface ChatMessagesProps {
  * The log itself is silent (aria-live="off"); one hidden status announces each new reply, so
  * nothing is read twice. Replies restored from storage aren't announced.
  */
-export function ChatMessages({ entries, isPending }: ChatMessagesProps) {
+export function ChatMessages({ entries, isPending, onAskAgain, isAskAgainDisabled }: ChatMessagesProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const [restoredId] = useState(() => lastAssistant(entries)?.id);
   const elapsed = useElapsedSeconds(isPending);
@@ -58,8 +63,9 @@ export function ChatMessages({ entries, isPending }: ChatMessagesProps) {
     <>
       <div className="chat-log" role="log" aria-live="off" aria-label="Conversation">
         <ol className="chat-log__list">
-          {entries.map((entry) => (
-            <MessageBubble key={entry.id} entry={entry} />
+          {entries.map((entry, index) => (
+            <MessageBubble key={entry.id} entry={entry} isAskAgainDisabled={isAskAgainDisabled}
+              onAskAgain={index === entries.length - 1 && entry.cached ? onAskAgain : undefined} />
           ))}
         </ol>
       </div>

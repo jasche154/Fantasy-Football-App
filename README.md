@@ -2625,7 +2625,8 @@ through week M", so it never asks which players you have and doesn't mix PPR and
 numbers. The general tools (`get_weekly_rankings`, `get_fantasy_rankings`, `explain_projection`,
 `compare_players`, `evaluate_trade`, `get_player_profile`) take an optional `league` and then use
 that league's scoring; every ranking result says which scoring and week it is. `evaluate_trade` in
-a league also scores both real lineups (`your_lineup_gain`, `their_lineup_gain`) and only suggests
+a league also scores both real lineups (`your_lineup_gain`, `their_lineup_gain`), names the other
+team's weak positions (`their_needs`, starters in the league's bottom third) and only suggests
 balancing players from the two rosters involved. Players to receive from different teams ("Bijan
 or Walker?") come back as one trade per team instead of an error, and `find_league_trades` says
 why when it finds no offer. Pick a league above the chat box (shown with 2+
@@ -2671,7 +2672,22 @@ or a tool error; if Yahoo itself is down, the app says so at once instead of let
 through the same timeout again. The reply has the normal shape plus `answered_by: "app"`, and the chat
 shows "Answered instantly from the app's data, without AI."
 
-**Evaluation set** (`services/eval_cases.py`, runner `services/agent_eval.py`): 69 saved
+**Saved answers** (`services/agent_cache.py`): asking the same conversation again (case, spacing and
+punctuation ignored) in the same league, with the same remembered facts, on unchanged data returns
+the earlier answer with no LLM call and `cached: true`; the chat shows "Saved answer from earlier"
+with an **Ask again** button (sends `fresh: true`, which skips and replaces the saved answer). The
+data stamp is a few indexed max/count reads (stats loads, weekly source rows, player status, injury
+news and reports, learned weights, game forecasts, Yahoo rosters and leagues) plus the model files'
+hash; an entry also expires after 15 minutes, since kickoffs and locks pass without any table
+changing. Only finished answers with every name and number verified and no `remember` call are
+kept, at most 48, in memory (a restart empties them).
+
+**Trade pitch:** after a trade is evaluated, the follow-up "Write a message I can send to pitch this
+trade" drafts 2-4 sentences to the other manager about what their team gains (their lineup gain,
+their needs, the players they get), using only numbers from the trade result; grounding checks it
+like any answer.
+
+**Evaluation set** (`services/eval_cases.py`, runner `services/agent_eval.py`): 70 saved
 questions across 18 intents, including multi-turn follow-ups and out-of-scope questions; 25 are
 held out for scoring only. The test suite checks offline that routing sends every case's tools,
 plus the loop, grounding, truncation, fallback and injection cases with a scripted fake model.
@@ -2680,7 +2696,10 @@ tools (required, allowed and forbidden), grounded players and numbers, that a de
 gets a decision, banned phrases, and that it never asks for your roster. It writes a JSON report
 (git SHA, prompt and schema hashes, tokens, rounds) to `backend/eval_runs/`; `--compare a.json
 b.json` shows the changes and fails on a holdout regression, `--provider`, `--split`, `--repeat`
-and `--resume` (after a daily limit) are available. Live runs are manual, never in CI.
+and `--resume` (after a daily limit) are available. With `--repeat N` the summary (and the run log
+and `--compare` output) lists unstable cases: passed in one repeat and failed in another, or made a
+different call (the first start/sit/accept/decline... and the two words after it). Live runs are
+manual, never in CI.
 
 The same general tools are exposed three ways: `search_players`, `get_player_profile`,
 `get_player_game_log`, `compare_players`, `get_fantasy_rankings`,
@@ -2762,7 +2781,8 @@ countdown, and the page names it as the daily limit.
 2. **Built-in chat:** `POST /api/agent/chat` runs a multi-round tool-calling loop on the
    providers in `LLM_CHAIN` (set `GROQ_API_KEY` for the default). Rate limits return 429 with
    `Retry-After`; the reply includes `stop_reason`, `unverified`, `provider`, `answered_by`
-   (`"ai"`, or `"app"` for an instant answer), `data_as_of` and `suggestions`. Try it from the command line:
+   (`"ai"`, or `"app"` for an instant answer), `cached` (a saved answer; send `fresh: true` to skip it),
+   `data_as_of` and `suggestions`. Try it from the command line:
    `python -m testing.groq_test "Is trading Bijan Robinson for Ja'Marr Chase fair?"`
 3. **MCP server** for Claude Desktop, Claude Code, or any MCP client:
    ```bash
@@ -2782,6 +2802,11 @@ countdown, and the page names it as the daily limit.
    }
    ```
    Claude Code: `claude mcp add fantasy-football -- <venv python> <path>/backend/mcp_server.py`
+
+   It also serves three prompts (`mcp_prompts.py`) that run the heavy analysis on your own Claude
+   plan instead of the free tiers: `weekly_lineup_review`, `waiver_plan` (optional `position`) and
+   `evaluate_trade` (`give`, `get`, comma separated), each with an optional `league`. Each names
+   this server's tools in order and asks for a decision, the numbers behind it and what is uncertain.
 
 Snap counts come from Pro Football Reference, whose terms restrict using its content to
 prompt AI models, so they're withheld from tool results unless `AGENT_SHARE_PFR_DATA=true`.

@@ -28,4 +28,14 @@ describe('MessageFooter', () => {
     rerender(<MessageFooter entry={entry()} />);
     expect(screen.queryByText(INSTANT)).not.toBeInTheDocument();
   });
+
+  it('marks a saved answer and offers Ask again only when given the handler', () => {
+    const { rerender } = render(<MessageFooter entry={entry({ cached: true })} />);
+    expect(screen.getByText(/Saved answer from earlier/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask again' })).not.toBeInTheDocument();
+    rerender(<MessageFooter entry={entry({ cached: true })} onAskAgain={() => {}} isAskAgainDisabled />);
+    expect(screen.getByRole('button', { name: 'Ask again' })).toBeDisabled();
+    rerender(<MessageFooter entry={entry()} onAskAgain={() => {}} />);
+    expect(screen.queryByText(/Saved answer from earlier/)).not.toBeInTheDocument();
+  });
 });

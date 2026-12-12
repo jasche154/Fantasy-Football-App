@@ -274,6 +274,8 @@ export interface ChatResponse {
   provider?: string | null;
   /** "app": answered instantly from the app's own data with no AI call (e.g. "show my roster"). */
   answered_by?: 'ai' | 'app';
+  /** True: the same question on unchanged data was answered earlier; this is that saved answer (no AI call). */
+  cached?: boolean;
   data_as_of?: { season: number | null; week: number | null };
   /** Follow-up questions built from fixed templates on the server. */
   suggestions?: string[];
@@ -284,6 +286,8 @@ export interface ChatRequest {
   memory: readonly string[];
   /** Optional league focus for the whole chat; omitted means all imported leagues. */
   league_id?: number;
+  /** Skip the saved answer and ask the AI again. */
+  fresh?: boolean;
 }
 
 export interface SystemStatus {

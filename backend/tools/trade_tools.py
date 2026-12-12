@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from database.models import Team
+from services import my_team as mt
 from services import serialize
 from services.labels import label
 from services.players import resolve_player
@@ -27,7 +28,8 @@ SPLIT_NOTE = ("The players you'd receive are on different teams in this league (
 SPLIT_DROPS = ("give", "balance_suggestions", "summary", "league")
 LINEUP_NOTE = ("your_lineup_gain / their_lineup_gain: points each team's best starting lineup gains over the rest "
                "of the season (this app's projections). acceptable_to_them = their lineup doesn't lose much; it is "
-               "not a promise the other manager accepts.")
+               "not a promise the other manager accepts. their_needs = positions where the other team's starters "
+               "rank in the league's bottom third.")
 
 
 def _checked(call, *args):
@@ -95,7 +97,9 @@ def _league_part(session: Session, scorer, row, evaluation, give: list, get: lis
     side = partner_ids if evaluation.percent_difference < 0 else my_ids
     pool = [valuation.by_id[pid] for pid in side if pid in valuation.by_id]
     suggestions = suggest_balance(give, get, pool, evaluation.percent_difference)
+    needs = mt.team_needs(valuation, scorer.settings, scorer.rosters).get(partner_id) if partner_id else None
     fields = {"league": label(row.name), "partner": label(partner) if partner else None,
+              "their_needs": list(needs) if needs else None,
               **_lineup_fields(scorer, give, get, partner_id, my_ids)}
     return {k: v for k, v in fields.items() if v is not None}, replace(evaluation, balance_suggestions=suggestions)
 

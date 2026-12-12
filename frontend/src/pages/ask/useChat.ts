@@ -28,6 +28,8 @@ export interface ChatController {
   /** Seconds left before the free-tier limit allows another question (0 = ready). */
   waitSeconds: number;
   send: (text: string) => Promise<SendOutcome>;
+  /** Replaces the latest answer, a saved one, with a fresh AI answer to the same question. */
+  askAgain: () => Promise<SendOutcome>;
   setLeagueId: (id: number | null) => void;
   reset: () => void;
   dismissError: () => void;
@@ -57,6 +59,7 @@ function replyFields(response: ChatResponse): Omit<ChatEntry, 'id' | 'role' | 'c
     stopReason: response.stop_reason,
     provider: response.provider ?? null,
     answeredBy: response.answered_by,
+    cached: response.cached === true ? true : undefined,
   };
 }
 
@@ -84,12 +87,11 @@ export function useChat(): ChatController {
     return { id: `msg-${nextId.current}`, role, content, toolCalls: [], ...extra };
   };
 
-  const send = async (text: string): Promise<SendOutcome> => {
-    const content = text.trim();
-    if (!content || isPending || (retryAt !== null && Date.now() < retryAt)) return 'skipped';
-    const userEntry = makeEntry('user', content);
-    const history = [...entries, userEntry];
-    const withoutQuestion = (current: readonly ChatEntry[]) => current.filter((entry) => entry.id !== userEntry.id);
+  type Restore = (current: readonly ChatEntry[]) => readonly ChatEntry[];
+
+  /** Shows `history` while asking; on failure or abort puts `restore` back. A failed new question is kept for Retry. */
+  const ask = async (history: readonly ChatEntry[], restore: Restore, failedQuestion: string | null,
+    fresh: boolean): Promise<SendOutcome> => {
     const controller = new AbortController();
     controllerRef.current = controller;
     setEntries(history);
@@ -99,25 +101,43 @@ export function useChat(): ChatController {
     try {
       const messages = history.slice(-MAX_HISTORY).map(toMessage);
       const request = leagueId === null ? { messages, memory } : { messages, memory, league_id: leagueId };
-      const response = await sendChat(request, controller.signal);
+      const response = await sendChat(fresh ? { ...request, fresh } : request, controller.signal);
       if (controller.signal.aborted) {
-        setEntries(withoutQuestion);
+        setEntries(restore);
         return 'aborted';
       }
       if (response.memory) setMemory(response.memory);
       setEntries((current) => [...current, makeEntry('assistant', response.reply, replyFields(response))]);
       return 'ok';
     } catch (caught) {
-      setEntries(withoutQuestion);
+      setEntries(restore);
       if (isAbortError(caught)) return 'aborted';
       const failure = toError(caught);
       setError(failure);
-      setLastFailed(content);
+      setLastFailed(failedQuestion);
       setRetryAt(retryDeadline(failure));
       return 'failed';
     } finally {
       if (!controller.signal.aborted) setIsPending(false);
     }
+  };
+
+  const isBlocked = () => isPending || (retryAt !== null && Date.now() < retryAt);
+
+  const send = async (text: string): Promise<SendOutcome> => {
+    const content = text.trim();
+    if (!content || isBlocked()) return 'skipped';
+    const userEntry = makeEntry('user', content);
+    const withoutQuestion: Restore = (current) => current.filter((entry) => entry.id !== userEntry.id);
+    return ask([...entries, userEntry], withoutQuestion, content, false);
+  };
+
+  const askAgain = async (): Promise<SendOutcome> => {
+    const saved = entries[entries.length - 1];
+    if (isBlocked() || saved?.role !== 'assistant' || entries[entries.length - 2]?.role !== 'user') return 'skipped';
+    // After New chat (empty log) nothing comes back.
+    const withSaved: Restore = (current) => (current.length > 0 ? [...current, saved] : current);
+    return ask(entries.slice(0, -1), withSaved, null, true);
   };
 
   const reset = useCallback(() => {
@@ -130,5 +150,7 @@ export function useChat(): ChatController {
   }, []);
 
   const dismissError = useCallback(() => setError(null), []);
-  return { entries, memory, leagueId, isPending, error, lastFailed, waitSeconds, send, setLeagueId, reset, dismissError };
+  return {
+    entries, memory, leagueId, isPending, error, lastFailed, waitSeconds, send, askAgain, setLeagueId, reset, dismissError,
+  };
 }

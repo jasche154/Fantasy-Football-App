@@ -4,7 +4,7 @@ Run from backend/ (stdio transport):  python mcp_server.py
 Requires the optional `mcp` package:  pip install -r requirements-mcp.txt
 
 It serves the same tool registry as the REST API (/api/agent/tools), with the same
-argument validation and the same PFR-data withholding.
+argument validation and the same PFR-data withholding, plus three workflow prompts (mcp_prompts.py).
 """
 import asyncio
 import json
@@ -14,6 +14,9 @@ from typing import Any
 import mcp_types as types
 from mcp.server.lowlevel.server import Server
 from mcp.server.stdio import stdio_server
+from mcp.shared.exceptions import MCPError
+
+import mcp_prompts
 
 from database.db import SessionLocal
 from tools.definitions import TOOL_ERRORS, TOOLS, sanitize_for_agent
@@ -54,9 +57,26 @@ async def call_tool(_ctx, params: types.CallToolRequestParams) -> types.CallTool
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], is_error=is_error)
 
 
+async def list_prompts(_ctx, _params) -> types.ListPromptsResult:
+    return types.ListPromptsResult(prompts=[
+        types.Prompt(name=p.name, description=p.description, arguments=[
+            types.PromptArgument(name=name, description=description, required=required)
+            for name, description, required in p.arguments]) for p in mcp_prompts.PROMPTS.values()])
+
+
+async def get_prompt(_ctx, params: types.GetPromptRequestParams) -> types.GetPromptResult:
+    try:
+        description, text = mcp_prompts.render(params.name, params.arguments)
+    except ValueError as exc:
+        raise MCPError(types.INVALID_PARAMS, str(exc)) from exc
+    return types.GetPromptResult(description=description, messages=[
+        types.PromptMessage(role="user", content=types.TextContent(type="text", text=text))])
+
+
 def build_server() -> Server:
     return Server("fantasy-football-toolkit", instructions=INSTRUCTIONS,
-                  on_list_tools=list_tools, on_call_tool=call_tool)
+                  on_list_tools=list_tools, on_call_tool=call_tool,
+                  on_list_prompts=list_prompts, on_get_prompt=get_prompt)
 
 
 async def main() -> None:

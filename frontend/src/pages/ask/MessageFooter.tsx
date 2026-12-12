@@ -59,8 +59,15 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+interface MessageFooterProps {
+  entry: ChatEntry;
+  /** Offered on the latest reply only, when it is a saved answer. */
+  onAskAgain?: () => void;
+  isAskAgainDisabled?: boolean;
+}
+
 /** Under each assistant reply: notes about trust, the data used, and Copy. */
-export function MessageFooter({ entry }: { entry: ChatEntry }) {
+export function MessageFooter({ entry, onAskAgain, isAskAgainDisabled = false }: MessageFooterProps) {
   const unverified = entry.unverified ?? [];
   return (
     <div className="message__footer">
@@ -74,6 +81,16 @@ export function MessageFooter({ entry }: { entry: ChatEntry }) {
       )}
       {entry.answeredBy === 'app' && (
         <p className="message__note">Answered instantly from the app’s data, without AI.</p>
+      )}
+      {entry.cached && (
+        <p className="message__note message__note--saved">
+          Saved answer from earlier (same question, no new data).
+          {onAskAgain && (
+            <button type="button" className="btn btn--ghost btn--sm" onClick={onAskAgain} disabled={isAskAgainDisabled}>
+              Ask again
+            </button>
+          )}
+        </p>
       )}
       <div className="message__actions">
         <Sources calls={entry.toolCalls} week={entry.dataAsOf?.week} />

@@ -8,13 +8,18 @@ import hashlib
 import inspect
 import json
 import os
+import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from services.eval_cases import DECISION
+
 SCHEMA = 1
+# The first call in an answer and the two words after it: "start bijan robinson", "decline the trade".
+_CALL = re.compile(DECISION + r"((?:\s+[\w'-]+){0,2})")
 BACKEND = Path(__file__).resolve().parents[1]
 
 
@@ -80,7 +85,33 @@ def summarize(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "mean_seconds": _mean([r["seconds"] for r in results]),
         "unverified_rate": _rate([bool(r["unverified"]) for r in results]),
         "errors": dict(errors),
+        "unstable": unstable(results),
     }
+
+
+def decision_of(reply: str) -> str | None:
+    match = _CALL.search(reply.lower())
+    return f"{match.group(1)}{match.group(2)}" if match else None
+
+
+def unstable(results: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Cases that changed across repeats: passed in one and failed in another, or made a different call
+    (a different started player, accept vs decline). Decisions are compared only for decision cases with
+    answer text (a --redact run has none)."""
+    runs: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for r in results:
+        runs[r["id"]].append(r)
+    lines = []
+    for case_id, case_runs in runs.items():
+        if len(case_runs) < 2:
+            continue
+        passed = sum(r["passed"] for r in case_runs)
+        calls = sorted({d for r in case_runs if r["checks"].get("decision") is not None
+                        and (d := decision_of(r.get("reply") or ""))})
+        reasons = ([f"passed {passed} of {len(case_runs)}"] if 0 < passed < len(case_runs) else []) +             ([f"calls differ: {' | '.join(calls)}"] if len(calls) > 1 else [])
+        if reasons:
+            lines.append(f"{case_id}: {'; '.join(reasons)}")
+    return lines
 
 
 def case_status(results: Sequence[Mapping[str, Any]]) -> dict[str, bool]:
@@ -108,6 +139,7 @@ def compare(before: Mapping[str, Any], after: Mapping[str, Any]) -> tuple[list[s
     old, new = case_status(before["cases"]), case_status(after["cases"])
     lines += [f"FAIL now  {k}" for k in sorted(k for k in old if k in new and old[k] and not new[k])]
     lines += [f"PASS now  {k}" for k in sorted(k for k in old if k in new and not old[k] and new[k])]
+    lines += [f"UNSTABLE  {line}" for line in a.get("unstable", ())]
     old_holdout, new_holdout = b["splits"].get("holdout"), a["splits"].get("holdout")
     regressed = old_holdout is not None and new_holdout is not None and new_holdout < old_holdout
     return lines, regressed
