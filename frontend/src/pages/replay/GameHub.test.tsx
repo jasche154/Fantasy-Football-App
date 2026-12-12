@@ -281,7 +281,7 @@ describe('GameHub tabs', () => {
     const { user } = renderHub(summary({ pending: { claims: 2, offers: 1 } }), [], 'matchup');
     const tabs = within(await screen.findByRole('navigation', { name: 'League sections' }));
     expect(tabs.getAllByRole('link').map((tab) => tab.textContent)).toEqual(
-      ['My Team', 'Matchup', 'Players2 pending claims', 'Trades1 offers to answer', 'League']);
+      ['My Team', 'Matchup', 'Players2 pending claims', 'Trades1 offer to answer', 'League']);
     expect(tabs.getByRole('link', { name: 'Matchup' })).toHaveAttribute('aria-current', 'page');
     expect(tabs.getByRole('link', { name: 'My Team' })).not.toHaveAttribute('aria-current');
     expect(tabs.getByRole('link', { name: /Players/ })).toHaveAttribute('href', `#/play?game=${GAME_ID}&view=players`);

@@ -72,3 +72,11 @@
 
 .change-flag--up { background: var(--color-pos-soft); color: var(--color-pos); }
 .change-flag--down { background: var(--color-neg-soft); color: var(--color-neg); }
+
+/* Phones: the four columns' minimums no longer fit, so the label wraps instead of pushing the number out of the card. */
+@media (max-width: 600px) {
+  .percentile-row {
+    grid-template-columns: minmax(0, 1.2fr) auto minmax(3rem, 1fr) 2rem;
+    gap: var(--space-2);
+  }
+}

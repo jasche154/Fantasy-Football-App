@@ -22,6 +22,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .weekly-sources {
@@ -180,7 +182,6 @@
 
 .matchup-grade__rank {
   font-weight: 600;
-  opacity: 0.8;
 }
 
 .matchup-grade--easy,
@@ -237,9 +238,12 @@
 .flag-chip--regression.flag-chip--down, .flag-chip--risk { color: var(--color-neg); background: var(--color-neg-soft); }
 .flag-chip--regression.flag-chip--up { color: var(--color-pos); background: var(--color-pos-soft); }
 
-.why-btn { margin-inline-start: var(--space-2); padding: 0 var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-pill); font-size: var(--text-2xs); font-weight: 700; color: var(--color-text-muted); }
+.why-btn { margin-inline-start: var(--space-2); padding: 0 var(--space-2); border: 1px solid var(--color-border-strong); background: transparent; border-radius: var(--radius-pill); font-size: var(--text-2xs); font-weight: 700; color: var(--color-text-muted); }
 .why-btn:hover, .why-btn[aria-expanded='true'] { color: var(--color-accent-strong); border-color: var(--color-accent); }
 .explain-row td { background: var(--color-surface-2); }
+/* The explanation spans every column of a table wider than a phone: keep it to the visible width and pinned while the table scrolls. */
+.table-wrap:has(.explain-row) { container-type: inline-size; }
+.explain-row td > * { position: sticky; inset-inline-start: 0.7rem; max-inline-size: calc(100cqi - 1.4rem); }
 .explain-steps { display: grid; gap: var(--space-2); padding: var(--space-2) 0; counter-reset: step; }
 .explain-step { display: grid; grid-template-columns: 11rem 9rem 1fr; gap: var(--space-3); align-items: baseline; font-size: var(--text-sm); white-space: normal; }
 .explain-step__label { font-weight: 700; }

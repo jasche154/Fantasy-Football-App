@@ -9,8 +9,8 @@ const ICONS: Record<ReplayView, IconName> = { team: 'team', matchup: 'stats', pl
 /** The game's sections: a tab strip under the scorebug on wide screens, a bottom dock on phones. Pending counts as badges. */
 export function GameNav({ game, view }: { game: ReplaySummary; view: ReplayView }) {
   const badges: Partial<Record<ReplayView, { count: number; noun: string }>> = {
-    players: { count: game.pending.claims, noun: 'pending claims' },
-    trades: { count: game.pending.offers, noun: 'offers to answer' },
+    players: { count: game.pending.claims, noun: game.pending.claims === 1 ? 'pending claim' : 'pending claims' },
+    trades: { count: game.pending.offers, noun: game.pending.offers === 1 ? 'offer to answer' : 'offers to answer' },
   };
   const hasUnread = useChatUnread(game);
   return (
