@@ -13,7 +13,9 @@ Every CHECK_HOURS (first check shortly after startup) a background thread:
    then builds the default league's rankings, which records each player's pre-kickoff
    projection in projection_history. That's what the next weight update learns from, so
    learning keeps going even in weeks you never open the Week X page.
-5. **Fills in what dynasty Replay leagues read** for the real seasons they are on (FFC's dynasty and rookie lists,
+5. **Rebuilds each Yahoo league's weekly briefing** (services/briefing.py) when its data stamp changed,
+   with the optional one-call LLM headline when a provider is configured.
+6. **Fills in what dynasty Replay leagues read** for the real seasons they are on (FFC's dynasty and rookie lists,
    the draft picks and birth dates caches: services/replay_dynasty_data.ensure), so a league started on a season
    prepared before dynasty leagues existed gets them; skipped while a season import or stats load runs.
 
@@ -48,6 +50,7 @@ class UpdateResult:
     synced_leagues: int = 0                  # Yahoo leagues re-imported
     failed_leagues: int = 0                  # Yahoo leagues whose re-import failed
     snapshot_week: int | None = None         # pre-game projections saved for this week
+    briefings: int = 0                       # weekly league briefings rebuilt (services/briefing.py)
     ok: bool = True                          # False when any step failed (see notes)
     notes: list[str] = field(default_factory=list)
 
@@ -86,7 +89,8 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
              load_stats: Callable[[list[int]], None] | None = None,
              refresh: Callable[[Session, int, int], object] | None = None,
              sync_leagues: Callable[[Session, int], tuple[int, int]] | None = None,
-             season_now: Callable[[], int] | None = None) -> UpdateResult:
+             season_now: Callable[[], int] | None = None,
+             briefings: Callable[[Session, int], int] | None = None) -> UpdateResult:
     """One check. Each step fails on its own (noted in the result), so one bad feed can't stop
     the rest. The loaders are injectable so tests don't touch the network."""
     from database.populate_stats import load_data
@@ -120,6 +124,12 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
         log.exception("Pre-game snapshot failed")
         result.fail(f"saving this week's projections failed ({type(exc).__name__})")
     try:
+        with session_factory() as session:
+            result.briefings = (briefings or _briefings)(session, season)
+    except Exception as exc:
+        log.exception("Weekly briefings failed")
+        result.fail(f"building the weekly briefings failed ({type(exc).__name__})")
+    try:
         _dynasty_data(session_factory, result)
     except Exception as exc:
         log.exception("Dynasty league data check failed")
@@ -127,8 +137,15 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
     return result
 
 
+def _briefings(session: Session, season: int) -> int:
+    """Step 5 (module docstring): each current league's briefing, rebuilt only when its data stamp changed."""
+    from services import briefing
+
+    return briefing.refresh_all(session, season)
+
+
 def _dynasty_data(session_factory: Callable[[], Session], result: UpdateResult) -> None:
-    """Step 5 (module docstring): best-effort, a failed download is noted and retried at the next check."""
+    """Step 6 (module docstring): best-effort, a failed download is noted and retried at the next check."""
     from services import replay_data, replay_dynasty_data
 
     with session_factory() as session:
@@ -234,7 +251,8 @@ def check(session_factory: Callable[[], Session]) -> dict:
     try:
         result = run_once(session_factory)
         status.update(ok=result.ok, loaded_week=result.loaded_week, synced_leagues=result.synced_leagues,
-                      failed_leagues=result.failed_leagues, snapshot_week=result.snapshot_week, notes=result.notes)
+                      failed_leagues=result.failed_leagues, snapshot_week=result.snapshot_week,
+                      briefings=result.briefings, notes=result.notes)
         if result.loaded_week or result.snapshot_week or result.synced_leagues:
             log.info("Auto-update: loaded week %s stats, synced %s Yahoo leagues, saved week %s projections",
                      result.loaded_week, result.synced_leagues, result.snapshot_week)

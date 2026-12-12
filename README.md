@@ -570,6 +570,26 @@ best ten free agents over the next three weeks, with a plan that only switches f
 **This week** (Dashboard): lineup changes and toss-ups, game-day warnings, the best pickup and
 the next lock.
 
+### Weekly league briefing
+
+**This week** card at the top of My Team: one league's advice for the week, prepared ahead of time
+so opening it is instant and costs no AI quota. Nothing new is computed; each item comes from an
+engine above and is written from a fixed template (no AI): the matchup (opponent, win probability,
+both projections; left out when Yahoo's scoreboard can't be read), each change to your best lineup
+(locked players never move), alerts for active, unlocked roster players with an injury tag or under
+90% to play, up to three waiver adds worth at least 1 lineup point with the named drop and the
+bid / claim / wait call for your league type, and the single best league trade that clears the trade
+list's own bar (none after the deadline). Each item links to the view that acts on it.
+
+The briefing is stored (app_state table, per league and week) with a data stamp: the week's ranking
+inputs and model code, the league's rules and rosters, the games already kicked off and whether the
+trade deadline passed. `GET /api/my-team/{league_id}/briefing` returns the stored briefing while its
+stamp is current, else builds the template-only one and stores it; it never calls the AI. The
+background update (step 5) rebuilds stale briefings and, when an AI provider is configured, makes one
+tool-free call for a 2-3 sentence headline over the items. The headline is kept only when the
+grounding check finds every player and number in the items; if there's no provider, the call fails
+or is rate limited, or the check rejects it, the briefing simply has no headline.
+
 ### Kicker and defense projections
 `python -m services.kdst_model --fit` refits these. Both use team profiles (rates shrunk
 toward the league with four games of league-average evidence) built only from games before
@@ -2532,6 +2552,7 @@ League parameters accepted by every valuation endpoint: `scoring=ppr|half|std`,
 | GET | `/api/my-team/{league_id}` | Your roster with projections and the best-lineup advice |
 | GET | `/api/my-team/{league_id}/waivers?position=` | Waiver targets on no roster in that league |
 | GET | `/api/my-team/{league_id}/trades?want_position=` | Trade offers with each real team, scored by both lineups (named drop/add, `helps_both`, `lineup_label`, `accept_chance`); empty after the deadline |
+| GET | `/api/my-team/{league_id}/briefing` | This week's stored briefing (matchup, lineup, alerts, waivers, trade, optional headline); built without AI when missing or stale |
 | GET | `/api/my-team/{league_id}/matchup` | This week's opponent, both lineups, win probability, expected/upside/safe lineups, the updated lineup and the bench |
 | GET | `/api/my-team/{league_id}/playoffs` | Each player's playoff weeks (opponent, bye, projection), the best lineup per week, and planner fixes |
 | GET | `/api/my-team/{league_id}/streaming` | DEF (and one-QB-league QB) streaming grid for 3 weeks with a suggested path |

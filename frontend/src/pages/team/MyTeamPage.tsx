@@ -15,6 +15,7 @@ import { EMPTY_VALUE, formatNumber } from '../../lib/format';
 import { loadSeen, markSeen, newsState, type SeenNews } from '../../lib/newsSeen';
 import { buildHash, paths } from '../../router/routes';
 import { useMyLeague } from '../../state/useMyLeague';
+import { BriefingCard } from './BriefingCard';
 import { LeagueView } from './LeagueView';
 import { PlayoffsView } from './PlayoffsView';
 import { StreamingView } from './StreamingView';
@@ -234,16 +235,17 @@ export function MyTeamPage() {
       <AsyncView state={leagues} loading={<TableSkeleton rows={4} columns={3} label="Loading your leagues…" />}
         isEmpty={(d) => d.leagues.length === 0}
         empty={<EmptyState title="No Yahoo league imported yet.">Connect Yahoo and import a league in <a href={buildHash(paths.settings)}>Settings</a>.</EmptyState>}>
-        {() => league && (
-          view === 'lineup' ? (
+        {() => league && (<>
+          <BriefingCard leagueId={league.id} onOpen={setView} />
+          {view === 'lineup' ? (
             <AsyncView state={team} loading={<TableSkeleton rows={10} columns={6} label="Loading your roster…" />}
               isEmpty={(d) => !d || d.roster.length === 0} empty={<EmptyState title="Roster not imported yet." />}>
               {(data) => data && <LineupView data={data} />}
             </AsyncView>
           ) : view === 'waivers' ? <WaiversView league={league} /> : view === 'playoffs' ? <PlayoffsView league={league} />
             : view === 'league' ? <LeagueView league={league} /> : view === 'streaming' ? <StreamingView league={league} />
-            : <TradesView league={league} />
-        )}
+            : <TradesView league={league} />}
+        </>)}
       </AsyncView>
       {league && <p className="hint attribution">Fantasy data provided by Yahoo Fantasy.</p>}
     </>

@@ -22,6 +22,7 @@ import type {
   LeagueTradesResponse,
   LeagueWaiversResponse,
   MyLeaguesResponse,
+  BriefingResponse,
   MyTeamResponse,
   PlayoffsResponse,
   LeagueOverview,
@@ -316,4 +317,8 @@ export function getComparison(
 
 export function getStreaming(leagueId: number, signal?: AbortSignal): Promise<StreamingResponse> {
   return apiRequest(`/api/my-team/${leagueId}/streaming`, { signal });
+}
+
+export function getBriefing(leagueId: number, signal?: AbortSignal): Promise<BriefingResponse> {
+  return apiRequest(`/api/my-team/${leagueId}/briefing`, { signal });
 }
