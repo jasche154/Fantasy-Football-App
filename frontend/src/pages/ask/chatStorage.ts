@@ -12,6 +12,8 @@ export interface ChatEntry {
   stopReason?: ChatResponse['stop_reason'];
   provider?: string | null;
   answeredBy?: ChatResponse['answered_by'];
+  /** A saved answer from earlier (same question, unchanged data). */
+  cached?: boolean;
 }
 
 export interface StoredChat {
@@ -67,6 +69,7 @@ function toEntry(value: unknown, index: number): ChatEntry | null {
     stopReason: value.stopReason === 'out_of_rounds' ? 'out_of_rounds' : undefined,
     provider: typeof value.provider === 'string' ? value.provider : null,
     answeredBy: value.answeredBy === 'app' ? 'app' : undefined,
+    cached: value.cached === true ? true : undefined,
   };
 }
 

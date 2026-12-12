@@ -1,163 +1,163 @@
 {
   "season": 2025,
-  "settings": "half-life 4, sos^0.5, implied^0.5, injuries on, factors on, snap trend 0.1",
+  "settings": "half-life 4, sos^by position, implied^0.5, injuries on, factors on, snap trend 0.1",
   "metrics": {
     "n": 3641,
-    "mae": 4.965293993947849,
-    "rmse": 6.6512860819253055,
-    "rank_corr": 0.6465457954882352
+    "mae": 4.959897778681091,
+    "rmse": 6.64465849893567,
+    "rank_corr": 0.6461432266642435
   },
   "positions": {
     "QB": {
-      "floor": 0.385,
-      "median": 1.086,
-      "ceiling": 1.784,
-      "bust_rate": 0.133,
+      "floor": 0.373,
+      "median": 1.067,
+      "ceiling": 1.804,
+      "bust_rate": 0.138,
       "n": 412,
       "tiers": [
         {
           "min": 8.0,
           "max": 12.0,
-          "floor": 0.256,
-          "median": 1.232,
-          "ceiling": 2.084,
-          "bust_rate": 0.161,
-          "n": 62
+          "floor": 0.27,
+          "median": 1.27,
+          "ceiling": 2.117,
+          "bust_rate": 0.173,
+          "n": 52
         },
         {
           "min": 12.0,
           "max": 16.0,
-          "floor": 0.479,
-          "median": 1.13,
-          "ceiling": 1.73,
-          "bust_rate": 0.116,
-          "n": 164
+          "floor": 0.453,
+          "median": 1.071,
+          "ceiling": 1.773,
+          "bust_rate": 0.129,
+          "n": 163
         },
         {
           "min": 16.0,
           "max": 999.0,
-          "floor": 0.38,
-          "median": 1.011,
-          "ceiling": 1.566,
-          "bust_rate": 0.13,
-          "n": 169
+          "floor": 0.37,
+          "median": 1.024,
+          "ceiling": 1.548,
+          "bust_rate": 0.128,
+          "n": 179
         }
       ]
     },
     "RB": {
-      "floor": 0.479,
-      "median": 1.039,
-      "ceiling": 2.143,
-      "bust_rate": 0.11,
+      "floor": 0.477,
+      "median": 1.051,
+      "ceiling": 2.096,
+      "bust_rate": 0.107,
       "n": 383,
       "tiers": [
         {
           "min": 8.0,
           "max": 12.0,
-          "floor": 0.582,
-          "median": 1.092,
-          "ceiling": 2.188,
-          "bust_rate": 0.054,
-          "n": 112
+          "floor": 0.546,
+          "median": 1.05,
+          "ceiling": 2.127,
+          "bust_rate": 0.074,
+          "n": 108
         },
         {
           "min": 12.0,
           "max": 16.0,
-          "floor": 0.413,
-          "median": 0.976,
-          "ceiling": 1.79,
-          "bust_rate": 0.142,
-          "n": 141
+          "floor": 0.435,
+          "median": 0.966,
+          "ceiling": 1.91,
+          "bust_rate": 0.146,
+          "n": 151
         },
         {
           "min": 16.0,
           "max": 999.0,
-          "floor": 0.461,
-          "median": 0.986,
-          "ceiling": 1.864,
-          "bust_rate": 0.135,
-          "n": 104
+          "floor": 0.507,
+          "median": 1.032,
+          "ceiling": 1.828,
+          "bust_rate": 0.099,
+          "n": 101
         }
       ]
     },
     "WR": {
-      "floor": 0.275,
-      "median": 0.911,
-      "ceiling": 1.996,
-      "bust_rate": 0.237,
+      "floor": 0.272,
+      "median": 0.903,
+      "ceiling": 2.009,
+      "bust_rate": 0.238,
       "n": 920,
       "tiers": [
         {
           "min": 0.0,
           "max": 8.0,
-          "floor": 0.226,
-          "median": 0.888,
-          "ceiling": 2.259,
-          "bust_rate": 0.285,
+          "floor": 0.211,
+          "median": 0.852,
+          "ceiling": 2.23,
+          "bust_rate": 0.288,
           "n": 267
         },
         {
           "min": 8.0,
           "max": 12.0,
-          "floor": 0.241,
-          "median": 0.886,
-          "ceiling": 2.041,
-          "bust_rate": 0.245,
-          "n": 359
+          "floor": 0.283,
+          "median": 0.873,
+          "ceiling": 2.038,
+          "bust_rate": 0.244,
+          "n": 352
         },
         {
           "min": 12.0,
           "max": 16.0,
-          "floor": 0.382,
-          "median": 0.904,
-          "ceiling": 1.755,
-          "bust_rate": 0.191,
-          "n": 220
+          "floor": 0.342,
+          "median": 0.915,
+          "ceiling": 1.731,
+          "bust_rate": 0.198,
+          "n": 217
         },
         {
           "min": 16.0,
           "max": 999.0,
-          "floor": 0.389,
-          "median": 1.032,
-          "ceiling": 1.609,
-          "bust_rate": 0.162,
-          "n": 74
+          "floor": 0.438,
+          "median": 1.023,
+          "ceiling": 1.66,
+          "bust_rate": 0.155,
+          "n": 84
         }
       ]
     },
     "TE": {
-      "floor": 0.279,
-      "median": 0.976,
-      "ceiling": 2.13,
-      "bust_rate": 0.209,
+      "floor": 0.283,
+      "median": 0.981,
+      "ceiling": 2.082,
+      "bust_rate": 0.215,
       "n": 382,
       "tiers": [
         {
           "min": 0.0,
           "max": 8.0,
-          "floor": 0.252,
-          "median": 1.116,
-          "ceiling": 2.375,
-          "bust_rate": 0.227,
-          "n": 150
+          "floor": 0.23,
+          "median": 1.073,
+          "ceiling": 2.33,
+          "bust_rate": 0.24,
+          "n": 146
         },
         {
           "min": 8.0,
           "max": 12.0,
-          "floor": 0.296,
-          "median": 0.992,
-          "ceiling": 2.131,
-          "bust_rate": 0.205,
-          "n": 171
+          "floor": 0.311,
+          "median": 0.98,
+          "ceiling": 2.06,
+          "bust_rate": 0.212,
+          "n": 179
         },
         {
           "min": 12.0,
           "max": 16.0,
-          "floor": 0.344,
-          "median": 0.825,
-          "ceiling": 1.671,
-          "bust_rate": 0.204,
-          "n": 49
+          "floor": 0.341,
+          "median": 0.917,
+          "ceiling": 1.708,
+          "bust_rate": 0.174,
+          "n": 46
         }
       ]
     }

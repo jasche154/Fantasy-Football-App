@@ -221,12 +221,13 @@ def test_adjust_applies_availability_boosts_scenarios_and_range(monkeypatch):
                                           3: Availability(3, 0.0, "Out", None, None, "report")},
                             boosts={2: (boost, out_boost)})
     result = adjust("RB", blended=10.0, tilt=1.0, matchup=_matchup(), model_share=0.25, player_id=2, context=context)
-    assert result.boost_points == pytest.approx(4.0 + 4.0 * 0.25)        # Out teammate: only the model's share
-    assert result.if_active == result.projection == pytest.approx(15.0)
-    assert (result.floor, result.ceiling) == (4.5, 30.0)
+    assert result.boost_points == pytest.approx(4.0 * 0.25 + 4.0 * 0.25)  # either status: only the model's share
+    assert result.if_active == result.projection == pytest.approx(12.0)
+    assert (result.floor, result.ceiling) == (3.6, 24.0)
     (scenario,) = result.scenarios                                        # Out teammate is already priced in
-    assert (scenario.teammate, scenario.extra_points, scenario.projection) == ("Starter", 4.0, 19.0)
-    assert result.quantiles[3] == pytest.approx(15.0)
+    # If the Questionable starter sits, every source adds his full 8 points (1 of them is already in).
+    assert (scenario.teammate, scenario.extra_points, scenario.projection) == ("Starter", 7.0, 19.0)
+    assert result.quantiles[3] == pytest.approx(12.0)
     hurt = adjust("RB", 10.0, 1.0, _matchup(), 0.25, 1, context)
     # The floor is "if he plays"; the chance he sits is play_prob, kept separate (not counted twice).
     assert hurt.projection == 5.0 and hurt.floor == 3.0 and hurt.availability.play_prob == 0.5

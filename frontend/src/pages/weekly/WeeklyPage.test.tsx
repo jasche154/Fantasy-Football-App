@@ -46,7 +46,7 @@ function weekly(week: number, overrides: Partial<WeeklyRankingsResponse> = {}): 
       { key: 'yahoo_consensus', label: 'Yahoo expert consensus', weight: 0.1, players: 0 },
       { key: 'espn', label: 'ESPN', weight: 0.1, players: 0 },
     ],
-    sos_tilt: 0.25,
+    sos_tilt: { QB: 0, RB: 0.1, WR: 0, TE: 0.1 },
     refresh: {
       yahoo_experts: { state: 'fresh', rows: null, message: null },
       espn: { state: 'error', rows: null, message: 'ESPN projections returned HTTP 503.' },
@@ -250,6 +250,23 @@ describe('WeeklyPage', () => {
     renderWithProviders(<WeeklyPage />);
     await screen.findByRole('table');
     expect(screen.queryByText(/\+ pts:/)).not.toBeInTheDocument();
+  });
+
+  it('shows Sleeper as its own column and warns when only the model covers the week', async () => {
+    const sleeperRow = weeklyPlayer(1, { sources: { sleeper: { points: 17.3, rank: null }, model: { points: 16.1, rank: null } } });
+    const quiet = weekly(7).weights.map((w) => ({ ...w, players: w.key === 'model' ? 2 : 0 }));
+    mockFetch([META_ROUTE, { path: '/api/rankings/weekly', reply: json(weekly(7, { weights: quiet, results: [sleeperRow] })) }]);
+    renderWithProviders(<WeeklyPage />);
+    expect(await screen.findByText(/No outside source is loaded/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Sleeper/ })).toBeInTheDocument();
+    expect(screen.getByText('17.3')).toBeInTheDocument();
+  });
+
+  it('stays quiet about the model when an outside source covers the week', async () => {
+    mockFetch(routes());
+    renderWithProviders(<WeeklyPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Week 7 Rankings' });
+    expect(screen.queryByText(/No outside source is loaded/)).not.toBeInTheDocument();
   });
 
   it('shows an empty state when nothing is projected', async () => {

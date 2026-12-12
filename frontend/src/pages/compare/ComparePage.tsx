@@ -126,8 +126,8 @@ export function ComparePage({ query }: { query: Readonly<Record<string, string>>
   const [stat, setStat] = useState<Stat>('fantasy_points');
   const [smooth, setSmooth] = useState(false);
   const chosenSeasons = seasons.length > 0 ? seasons : allSeasons.slice(0, 1);
-  const data = useAsync((signal) => (ids.length > 0 && chosenSeasons.length > 0
-    ? getComparison(ids, chosenSeasons, settings, signal) : Promise.resolve(null)),
+  const data = useAsync(ids.length > 0 && chosenSeasons.length > 0
+    ? (signal) => getComparison(ids, chosenSeasons, settings, signal) : null,
   [ids.join(','), chosenSeasons.join(','), settings]);
 
   const add = (player: PlayerSummary) => {
@@ -176,8 +176,8 @@ export function ComparePage({ query }: { query: Readonly<Record<string, string>>
         <EmptyState title="Add players to compare.">Search above; up to {MAX_PLAYERS} players.</EmptyState>
       ) : (
         <AsyncView state={data} loading={<Skeleton lines={6} label="Loading game logs…" />}
-          isEmpty={(d) => !d || d.players.length === 0} empty={<EmptyState title="No games for these players and seasons." />}>
-          {(d) => d && (
+          isEmpty={(d) => d.players.length === 0} empty={<EmptyState title="No games for these players and seasons." />}>
+          {(d) => (
             <>
               <Card title="Game by game"><CompareChart data={d} stat={stat} smooth={smooth} /></Card>
               <Card title="By season"><SummaryTable data={d} /></Card>

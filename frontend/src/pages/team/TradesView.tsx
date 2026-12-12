@@ -5,7 +5,7 @@ import { AsyncView } from '../../components/AsyncView';
 import { PositionFilter } from '../../components/PositionFilter';
 import { EmptyState, TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
-import { formatNumber } from '../../lib/format';
+import { formatNumber, formatSigned } from '../../lib/format';
 import { filterToPosition, type PositionFilterValue } from '../../lib/positions';
 import { offerHash, offerTitle } from '../trade/TradeFinder';
 import { LineupLabel, VERDICT_COPY } from '../trade/TradeResultView';
@@ -27,7 +27,7 @@ function OfferLine({ offer, leagueId }: { offer: LeagueOffer; leagueId: number }
   return (
     <li>
       Give {offer.give.map((p) => p.name).join(' + ')} for <strong>{offer.get.name}</strong> ({offer.get.position})
-      {offer.your_gain != null && <> · you +{formatNumber(offer.your_gain)} lineup pts</>}
+      {offer.your_gain != null && <> · you {formatSigned(offer.your_gain)} lineup pts</>}
       {offer.their_gain != null && <>, them {offer.their_gain >= 0 ? '+' : ''}{formatNumber(offer.their_gain)}</>}
       {' '}· <span className={`verdict--${verdict.tone}`}>{verdict.label.toLowerCase()} by value</span>
       {offer.lineup_label

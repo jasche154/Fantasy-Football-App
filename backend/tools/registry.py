@@ -50,6 +50,8 @@ def _check_type(name: str, value: Any, spec: Mapping[str, Any]) -> None:
     if "enum" in spec and value not in spec["enum"]:
         raise ToolError(f"'{name}' must be one of {spec['enum']}.")
     if expected in ("integer", "number"):
+        if value != value:                                   # NaN passes every comparison below
+            raise ToolError(f"'{name}' must be a number.")
         if "minimum" in spec and value < spec["minimum"]:
             raise ToolError(f"'{name}' must be >= {spec['minimum']}.")
         if "maximum" in spec and value > spec["maximum"]:

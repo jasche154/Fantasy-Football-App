@@ -125,4 +125,43 @@ describe('AskPage features', () => {
     expect(await screen.findByText('Start Bijan Robinson.')).toBeInTheDocument();
     expect(api.callsTo(CHAT, 'POST')[1].body).toMatchObject({ messages: [{ role: 'user', content: 'Who?' }] });
   });
+
+  it('asks again with fresh: true and replaces a saved answer', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const api = mockFetch([META_ROUTE, leaguesRoute([]), { method: 'POST', path: CHAT, reply: () => {
+      calls += 1;
+      return json(calls === 1 ? chatReply({ reply: 'Old answer.', cached: true }) : chatReply({ reply: 'New answer.' }));
+    } }]);
+    renderWithProviders(<AskPage />);
+
+    await user.type(composer(), 'Who should I start?{Enter}');
+    expect(await screen.findByText(/Saved answer from earlier/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ask again' }));
+
+    expect(await screen.findByText('New answer.')).toBeInTheDocument();
+    expect(screen.queryByText('Old answer.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Saved answer from earlier/)).not.toBeInTheDocument();
+    expect(api.callsTo(CHAT, 'POST')[1].body).toEqual({
+      messages: [{ role: 'user', content: 'Who should I start?' }], memory: [], fresh: true });
+    expect(api.callsTo(CHAT, 'POST')[0].body).not.toHaveProperty('fresh');
+  });
+
+  it('puts the saved answer back when asking again fails', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    mockFetch([META_ROUTE, leaguesRoute([]), { method: 'POST', path: CHAT, reply: () => {
+      calls += 1;
+      return calls === 1 ? json(chatReply({ reply: 'Old answer.', cached: true })) : json({ detail: 'Upstream timeout' }, 504);
+    } }]);
+    renderWithProviders(<AskPage />);
+
+    await user.type(composer(), 'Who should I start?{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Ask again' }));
+
+    await waitFor(() => expect(calls).toBe(2));
+    expect(await screen.findByText('Old answer.')).toBeInTheDocument();
+    expect(screen.getByText(/Saved answer from earlier/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();   // nothing typed to retry
+  });
 });

@@ -55,12 +55,15 @@ def test_model_only_projection_adds_only_the_part_of_the_boost_its_rate_lacks():
     assert blended.boost_points == pytest.approx(9.0 * 0.2 * 0.25)       # outside sources priced the Out tag in
 
 
-def test_questionable_teammate_keeps_the_outside_share_and_trims_the_models():
+def test_questionable_teammate_adds_only_the_models_trimmed_share():
+    # Experts, ESPN and props already lean toward the likely outcome: only the model adds the boost.
     boost = Boost(2, 1, "Starter", "Questionable", full_points=8.0, expected_points=4.0, method="x", in_rate=0.5)
     context = InjuryContext(availability={1: Availability(1, 0.5, "Questionable", "LP", None, "sleeper")},
                             boosts={2: (boost,)})
     result = adjust("RB", 10.0, 1.0, _matchup(), model_share=0.25, player_id=2, context=context)
-    assert result.boost_points == pytest.approx(4.0 * (0.75 + 0.25 * 0.5))
+    assert result.boost_points == pytest.approx(4.0 * 0.25 * 0.5)
+    (scenario,) = result.scenarios                     # if he sits, the other sources add his work too
+    assert scenario.extra_points == pytest.approx(8.0 * (0.75 + 0.25 * 0.5) - 0.5)
 
 
 def test_a_backup_qb_sitting_gives_the_starter_nothing():
@@ -102,3 +105,19 @@ def test_the_depth_chart_decides_the_backup_qb_when_it_has_both():
     assert boosts[2][0].from_name == "Starter"
     sits = {2: Availability(2, 0.02, "Backup QB (QB2)", None, None, "depth chart")}
     assert 1 not in injuries.vacated_boosts([starter, backup], {1: 20.0, 2: 8.0}, sits, depth, aaa_schedule(), 7)
+
+
+def test_why_says_only_the_models_share_of_a_boost_is_added():
+    from services.weekly_adjust import explain
+    from types import SimpleNamespace
+
+    boost = Boost(2, 1, "Starter", "Questionable", full_points=8.0, expected_points=4.0, method="x", in_rate=0.5)
+    context = InjuryContext(availability={1: Availability(1, 0.5, "Questionable", "LP", None, "sleeper")},
+                            boosts={2: (boost,)})
+    adjusted = adjust("RB", 10.0, 1.0, _matchup(), model_share=0.25, player_id=2, context=context)
+    sources = {"model": SimpleNamespace(points=10.0), "espn": SimpleNamespace(points=10.0)}
+    steps = explain("P", "RB", None, None, _matchup(), sources, {"model": 0.25, "espn": 0.75},
+                    {"model": "Model", "espn": "ESPN"}, 10.0, 1.0, adjusted, (boost,))
+    (step,) = [s for s in steps if s.label == "If Starter sits"]
+    assert "model's 25% share" in step.detail and "+0.5 to the projection" in step.detail
+    assert adjusted.boost_points == pytest.approx(0.5)

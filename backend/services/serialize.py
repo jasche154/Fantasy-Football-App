@@ -128,6 +128,7 @@ def weekly_player(player: WeeklyPlayer, flags: Sequence = ()) -> dict:
         "sources": {key: {"points": round(v.points, 2), "rank": v.rank} for key, v in player.sources.items()},
         "expert_ranks": dict(player.expert_ranks),
         "actual": player.actual,
+        "weather": player.weather,
         "flags": [flag(f) for f in flags],
     }
 

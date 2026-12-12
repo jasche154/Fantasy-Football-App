@@ -40,6 +40,7 @@ def test_validate_arguments_accepts_good_input_and_drops_nulls():
     ({"name": "x", "items": ["a", "b", "c"]}, "at most 2"),
     ({"name": "x", "items": [1]}, r"items\[0\]"),
     ({"name": "x", "short": "abcd"}, "at most 3 characters"),
+    ({"name": "x", "ratio": float("nan")}, "must be a number"),
 ])
 def test_validate_arguments_rejects_bad_input(arguments, message):
     with pytest.raises(ToolError, match=message):

@@ -25,8 +25,9 @@ def _ensure_table(session: Session) -> None:
     Base.metadata.create_all(session.get_bind(), tables=[AppState.__table__])
 
 
-def record(session: Session, key: str, value: dict) -> None:
-    """Save one value (best-effort: status bookkeeping never breaks the work it describes)."""
+def record(session: Session, key: str, value: dict) -> bool:
+    """Save one value (best-effort: status bookkeeping never breaks the work it describes). False when
+    the write failed."""
     try:
         _ensure_table(session)
         session.merge(AppState(key=key, value=json.dumps(value, default=str), updated_at=utc_now()))
@@ -34,6 +35,8 @@ def record(session: Session, key: str, value: dict) -> None:
     except SQLAlchemyError:
         log.warning("Could not record %s status", key, exc_info=True)
         session.rollback()
+        return False
+    return True
 
 
 def read(session: Session, key: str) -> dict | None:

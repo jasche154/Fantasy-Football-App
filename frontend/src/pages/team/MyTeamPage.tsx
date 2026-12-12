@@ -11,10 +11,11 @@ import { SelectField } from '../../components/SelectField';
 import { EmptyState, TableSkeleton } from '../../components/StatusViews';
 import { useAsync, type AsyncResult } from '../../hooks/useAsync';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { EMPTY_VALUE, formatNumber } from '../../lib/format';
+import { EMPTY_VALUE, formatNumber, formatSigned } from '../../lib/format';
 import { loadSeen, markSeen, newsState, type SeenNews } from '../../lib/newsSeen';
 import { buildHash, paths } from '../../router/routes';
 import { useMyLeague } from '../../state/useMyLeague';
+import { BriefingCard } from './BriefingCard';
 import { LeagueView } from './LeagueView';
 import { PlayoffsView } from './PlayoffsView';
 import { StreamingView } from './StreamingView';
@@ -140,7 +141,7 @@ function LineupView({ data }: { data: MyTeamResponse }) {
                 <li key={change.start.id}>
                   Start <strong>{change.start.name}</strong> ({formatNumber(change.start_projection)}) at {change.slot}
                   {change.bench ? <> over <strong>{change.bench.name}</strong> ({formatNumber(change.bench_projection ?? 0)})</> : ' in the empty slot'}
-                  {' '}<span className="lineup-advice__gain">+{formatNumber(change.gain)}</span>
+                  {' '}<span className="lineup-advice__gain">{formatSigned(change.gain)}</span>
                   {change.confidence === 'toss_up' && (
                     <span className="status-badge status-badge--missing" title="Under 1.5 points apart: the higher projection wins only about half the time">Toss-up</span>
                   )}
@@ -202,7 +203,7 @@ export function MyTeamPage() {
   const [view, setView] = useState<View>('lineup');
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState<string | null>(null);
-  const team = useAsync((signal) => (league ? getMyTeam(league.id, signal) : Promise.resolve(null)), [league?.id, reload]);
+  const team = useAsync(league ? (signal) => getMyTeam(league.id, signal) : null, [league?.id, reload]);
 
   const sync = async () => {
     if (!league) return;
@@ -234,16 +235,17 @@ export function MyTeamPage() {
       <AsyncView state={leagues} loading={<TableSkeleton rows={4} columns={3} label="Loading your leagues…" />}
         isEmpty={(d) => d.leagues.length === 0}
         empty={<EmptyState title="No Yahoo league imported yet.">Connect Yahoo and import a league in <a href={buildHash(paths.settings)}>Settings</a>.</EmptyState>}>
-        {() => league && (
-          view === 'lineup' ? (
+        {() => league && (<>
+          <BriefingCard key={`${league.id}-${reload}`} leagueId={league.id} onOpen={setView} />
+          {view === 'lineup' ? (
             <AsyncView state={team} loading={<TableSkeleton rows={10} columns={6} label="Loading your roster…" />}
-              isEmpty={(d) => !d || d.roster.length === 0} empty={<EmptyState title="Roster not imported yet." />}>
-              {(data) => data && <LineupView data={data} />}
+              isEmpty={(d) => d.roster.length === 0} empty={<EmptyState title="Roster not imported yet." />}>
+              {(data) => <LineupView data={data} />}
             </AsyncView>
           ) : view === 'waivers' ? <WaiversView league={league} /> : view === 'playoffs' ? <PlayoffsView league={league} />
             : view === 'league' ? <LeagueView league={league} /> : view === 'streaming' ? <StreamingView league={league} />
-            : <TradesView league={league} />
-        )}
+            : <TradesView league={league} />}
+        </>)}
       </AsyncView>
       {league && <p className="hint attribution">Fantasy data provided by Yahoo Fantasy.</p>}
     </>

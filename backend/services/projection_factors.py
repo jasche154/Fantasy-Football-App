@@ -7,8 +7,12 @@ x, per player-week (all known before the game):
 - opp_pass_epa, opp_rush_epa: the opponent defense's EPA per dropback / per run allowed,
   minus the league average (x10), from team_game_stats before the week
 - opp_sack: the opponent's sacks per dropback minus the league average (x20)
-- wind: mph above 10, outdoors (/10); cold: degrees below 40 F, outdoors (/20); indoors: 1 for a dome
-  or closed roof
+- wind: mph above 10 outdoors, capped at 20 (/10; a forecast counts 70%, game_features.Conditions);
+  cold: degrees below 40 F, outdoors (/20); indoors: 1 for a dome or closed roof
+- wind is one passing-game coefficient shared by QB, WR and TE, times the position's PASS_SHARE
+  (RB none). Held out (2019-2025, each season left out), that shared, capped term was the only wind
+  form better than no wind term at all; separate per-position terms, a 15 mph threshold or a step
+  at 20 mph were worse, and the per-position coefficients swung by season (QB -0.32 to +0.15).
 
 How it was chosen (python -m services.projection_factors --fit, the leave-season-out report):
 fit by least squares on backtest player-weeks from earlier seasons only, then scored on a
@@ -22,8 +26,8 @@ The EPA terms come out slightly negative: schedule strength and the Vegas implie
 already tilt the model toward easy matchups, and the data says that tilt overshoots a
 little, so EPA allowed pulls it back. Hence "matchup fine-tune" in explanations.
 
-The factor applies to the model source only. Props and experts already price matchups and
-weather, and their levels aren't biased the same way.
+The factor applies to the model source only. Props and experts already price matchups and their
+levels aren't biased the same way; wind on ESPN, Sleeper and the experts is services/blend_weather.py.
 """
 import sys
 from pathlib import Path
@@ -48,6 +52,9 @@ FEATURES = ("calibration", "opp_pass_epa", "opp_rush_epa", "opp_sack", "wind", "
 FACTOR_LIMITS = (0.75, 1.20)
 RIDGE = 20.0
 POSITIONS = ("QB", "RB", "WR", "TE")
+# Share of each position's PPR points from the passing game (passing + receiving), 2019-2025. Wind
+# hurts throwing: RBs' weak and unstable wind effect (receiving share 0.41) left them out of the term.
+PASS_SHARE = {"QB": 0.83, "WR": 0.98, "TE": 0.99}
 
 
 @dataclass(frozen=True)
@@ -111,7 +118,7 @@ def collect_rows(session, seasons) -> list[dict]:
 
     from database.models import NflGame
     from services import backtest as bt
-    from services.game_features import conditions_for, team_profiles
+    from services.game_features import conditions_for, team_profiles, weather_unknown
     from services.weekly_model import WeeklyModelSettings
 
     rows = []
@@ -127,23 +134,36 @@ def collect_rows(session, seasons) -> list[dict]:
             profiles = team_profiles(session, season, week)
             for t in targets:
                 game, opponent = games.get((week, before[t.player_id].team), (None, None))
-                if game is None:
-                    continue
+                if game is None or weather_unknown(conditions := conditions_for(game)):
+                    continue                    # no wind on record is not a calm game
                 rows.append({"season": season, "pos": t.position, "actual": t.actual, "projected": t.projected,
                              "if_active": t.if_active, "played": t.played, "week": week,
-                             "x": inputs_for(profiles, opponent, conditions_for(game)).vector()})
+                             "x": inputs_for(profiles, opponent, conditions).vector()})
     return rows
 
 
 def fit(rows: list[dict]) -> dict[str, list[float]]:
+    """One least-squares fit over all positions: each position its own terms, except one shared
+    passing-game wind term scaled by the position's PASS_SHARE (stored per position as that product)."""
+    positions = [p for p in POSITIONS if sum(1 for r in rows if r["pos"] == p and r["played"]) >= 200]
+    train = [r for r in rows if r["pos"] in positions and r["played"] and r["if_active"] > 0]
+    if not train:
+        return {}
+    own, wind = [i for i, f in enumerate(FEATURES) if f != "wind"], FEATURES.index("wind")
+    width = len(own) * len(positions) + 1
+    x = np.zeros((len(train), width))
+    for row, r in zip(x, train):
+        k = positions.index(r["pos"]) * len(own)
+        row[k:k + len(own)] = [r["x"][i] for i in own]
+        row[-1] = PASS_SHARE.get(r["pos"], 0.0) * r["x"][wind]
+        row *= r["if_active"]
+    y = np.array([r["actual"] - r["if_active"] for r in train])
+    beta = np.linalg.solve(x.T @ x + RIDGE * np.eye(width), x.T @ y)
     out = {}
-    for pos in POSITIONS:
-        train = [r for r in rows if r["pos"] == pos and r["played"] and r["if_active"] > 0]
-        if len(train) < 200:
-            continue
-        x = np.array([[r["if_active"] * v for v in r["x"]] for r in train])
-        y = np.array([r["actual"] - r["if_active"] for r in train])
-        out[pos] = [float(b) for b in np.linalg.solve(x.T @ x + RIDGE * np.eye(x.shape[1]), x.T @ y)]
+    for n, pos in enumerate(positions):
+        terms = iter(beta[n * len(own):(n + 1) * len(own)])
+        out[pos] = [(float(beta[-1]) * PASS_SHARE[pos] if pos in PASS_SHARE else 0.0) if i == wind else float(next(terms))
+                    for i in range(len(FEATURES))]
     return out
 
 

@@ -20,7 +20,7 @@ import { describeSettings } from '../../state/leagueSettings';
 import { useLeagueSettings } from '../../state/SettingsContext';
 import { ScheduleStrengthView } from './ScheduleStrengthView';
 import { StartSit } from './StartSit';
-import { RefreshNotes, SourceWeights } from './SourceWeights';
+import { ModelOnlyNote, RefreshNotes, SourceWeights } from './SourceWeights';
 import { WeeklyTable } from './WeeklyTable';
 
 const WEEKLY_LIMIT = 200;
@@ -56,14 +56,23 @@ function ViewToggle({ value, onChange }: { value: View; onChange: (view: View) =
   );
 }
 
-function Legend({ sosTilt }: { sosTilt: number }) {
+function Legend({ sosTilt }: { sosTilt: Record<string, number> }) {
+  const tilted = Object.entries(sosTilt).filter(([, power]) => power > 0);
   return (
     <p className="legend">
       <span><strong>Proj</strong> = weighted blend of every source covering the player (weights above, re-balanced when one is missing), plus teammate-injury boosts, times the chance to play. The small range is the 10th–90th percentile outcome. Click <strong>Why?</strong> for the full reasoning.</span>
       <span><strong>Expert ranks</strong> become points: rank N gets the Nth best numeric projection at the position.</span>
       <span>
-        <strong>Matchup</strong> = opponent-adjusted defense strength (#1 = easiest); it drives the model and adds a
-        final tilt (strength<sup>{sosTilt}</sup>).
+        <strong>Matchup</strong> = opponent-adjusted defense strength (#1 = easiest); it drives the model
+        {tilted.length > 0 && (
+          <>
+            {' '}and adds a final tilt at{' '}
+            {tilted.map(([position, power], i) => (
+              <span key={position}>{i > 0 && ', '}{position} (strength<sup>{power}</sup>)</span>
+            ))}
+          </>
+        )}
+        .
       </span>
     </p>
   );
@@ -151,6 +160,7 @@ export function WeeklyPage() {
                   <SourceWeights weights={data.weights} learnedThrough={data.weights_learned_through ?? null} />
                   <RefreshButton week={data.week} onRefreshed={rankings.reload} />
                 </div>
+                <ModelOnlyNote weights={data.weights} />
                 <RefreshNotes statuses={data.refresh} />
                 <Legend sosTilt={data.sos_tilt} />
                 <WeeklyTable rows={data.results} week={data.week} caption={`${label} projections for ${weekContext(data)}.`} />

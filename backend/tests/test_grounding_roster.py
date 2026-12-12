@@ -137,3 +137,26 @@ def test_several_leagues_and_no_league_named_skip_the_check(session, league):
     assert work is not None and "qb player 02" in work.mine
     family = grounding_roster.in_scope(session, _row.id)
     assert "qb player 01" in family.mine and family.owners["qb player 02"] == "Rival"
+
+
+PITCH_ASK = [{"role": "user", "content": "Write a message I can send to pitch WR Player 05 for WR Player 02"}]
+TRADE = {"give": ["WR Player 05"], "get": ["WR Player 02"]}
+
+
+def _pitch(gain: object) -> str:
+    return f"Hey Rival, WR Player 05 would add {gain} points to your starting lineup over the rest of the season."
+
+
+def test_a_trade_pitch_built_from_the_tool_result_passes(session, league):
+    from tools.definitions import TOOLS
+
+    gain = TOOLS.call(session, "evaluate_trade", TRADE)["their_lineup_gain"]
+    client = ScriptedLLM([call("evaluate_trade", TRADE), answer(_pitch(gain))])
+    reply = agent.run_agent(session, client, PITCH_ASK)
+    assert len(client.requests) == 2 and reply.unverified == ()
+
+
+def test_a_trade_pitch_with_an_invented_number_is_flagged(session, league):
+    client = ScriptedLLM([call("evaluate_trade", TRADE), answer(_pitch(987.6)), answer(_pitch(987.6))])
+    reply = agent.run_agent(session, client, PITCH_ASK)
+    assert len(client.requests) == 3 and reply.unverified == ("987.6 points",)

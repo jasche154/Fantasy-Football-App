@@ -44,9 +44,9 @@ class Settings(BaseSettings):
     # While the API runs, load each finished week's stats (which updates the learned source
     # weights) and save the next week's pre-game projections. See services/auto_update.py.
     auto_update: bool = True
-    # Outside sources to fetch. Yahoo's and ESPN's endpoints are unofficial (see
-    # docs/DATA_SOURCES.md); drop either here to stop contacting it.
-    weekly_sources: list[str] = ["sleeper_status", "yahoo_experts", "espn", "vegas_props"]
+    # Outside sources to fetch. Yahoo's, ESPN's and Sleeper's projection endpoints are unofficial
+    # (see docs/DATA_SOURCES.md); drop any here to stop contacting it.
+    weekly_sources: list[str] = ["sleeper_status", "yahoo_experts", "espn", "sleeper", "vegas_props"]
 
     yahoo_client_id: str | None = None
     yahoo_client_secret: str | None = None

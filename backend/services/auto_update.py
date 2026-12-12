@@ -13,12 +13,17 @@ Every CHECK_HOURS (first check shortly after startup) a background thread:
    then builds the default league's rankings, which records each player's pre-kickoff
    projection in projection_history. That's what the next weight update learns from, so
    learning keeps going even in weeks you never open the Week X page.
-5. **Fills in what dynasty Replay leagues read** for the real seasons they are on (FFC's dynasty and rookie lists,
+5. **Rebuilds each Yahoo league's weekly briefing** (services/briefing.py) when its data stamp changed,
+   with the optional one-call LLM headline when a provider is configured.
+6. **Fills in what dynasty Replay leagues read** for the real seasons they are on (FFC's dynasty and rookie lists,
    the draft picks and birth dates caches: services/replay_dynasty_data.ensure), so a league started on a season
    prepared before dynasty leagues existed gets them; skipped while a season import or stats load runs.
 
 Every PROPS_TICK_MINUTES on game days it also buys Vegas props for games kicking off within
-two hours (integrations/odds_api.py).
+two hours (integrations/odds_api.py), and when a game kicks off within KICKOFF_LEAD_MINUTES it
+re-reads the free sources (Sleeper status and projections, Yahoo weekly ranks, ESPN; never props:
+weekly_refresh.refresh_before_kickoff, at most once per kickoff window) and rebuilds the week, so
+the projections saved before kickoff use the latest numbers and inactives.
 
 Turn it off with AUTO_UPDATE=false in backend/.env. It only runs while the API is running.
 """
@@ -37,6 +42,7 @@ log = logging.getLogger(__name__)
 
 CHECK_HOURS = 6
 PROPS_TICK_MINUTES = 15     # game days: props are bought within 2 hours of each kickoff
+KICKOFF_LEAD_MINUTES = 60   # free sources are re-read in the hour before a kickoff (inactives come ~90 min before)
 FIRST_CHECK_SECONDS = 90       # let startup finish (and the value cache warm) first
 STATS_LAG_DAYS = 1
 _started = threading.Event()
@@ -48,6 +54,7 @@ class UpdateResult:
     synced_leagues: int = 0                  # Yahoo leagues re-imported
     failed_leagues: int = 0                  # Yahoo leagues whose re-import failed
     snapshot_week: int | None = None         # pre-game projections saved for this week
+    briefings: int = 0                       # weekly league briefings rebuilt (services/briefing.py)
     ok: bool = True                          # False when any step failed (see notes)
     notes: list[str] = field(default_factory=list)
 
@@ -86,7 +93,8 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
              load_stats: Callable[[list[int]], None] | None = None,
              refresh: Callable[[Session, int, int], object] | None = None,
              sync_leagues: Callable[[Session, int], tuple[int, int]] | None = None,
-             season_now: Callable[[], int] | None = None) -> UpdateResult:
+             season_now: Callable[[], int] | None = None,
+             briefings: Callable[[Session, int], int] | None = None) -> UpdateResult:
     """One check. Each step fails on its own (noted in the result), so one bad feed can't stop
     the rest. The loaders are injectable so tests don't touch the network."""
     from database.populate_stats import load_data
@@ -120,6 +128,12 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
         log.exception("Pre-game snapshot failed")
         result.fail(f"saving this week's projections failed ({type(exc).__name__})")
     try:
+        with session_factory() as session:
+            result.briefings = (briefings or _briefings)(session, season)
+    except Exception as exc:
+        log.exception("Weekly briefings failed")
+        result.fail(f"building the weekly briefings failed ({type(exc).__name__})")
+    try:
         _dynasty_data(session_factory, result)
     except Exception as exc:
         log.exception("Dynasty league data check failed")
@@ -127,8 +141,15 @@ def run_once(session_factory: Callable[[], Session], today: date | None = None,
     return result
 
 
+def _briefings(session: Session, season: int) -> int:
+    """Step 5 (module docstring): each current league's briefing, rebuilt only when its data stamp changed."""
+    from services import briefing
+
+    return briefing.refresh_all(session, season)
+
+
 def _dynasty_data(session_factory: Callable[[], Session], result: UpdateResult) -> None:
-    """Step 5 (module docstring): best-effort, a failed download is noted and retried at the next check."""
+    """Step 6 (module docstring): best-effort, a failed download is noted and retried at the next check."""
     from services import replay_data, replay_dynasty_data
 
     with session_factory() as session:
@@ -234,7 +255,8 @@ def check(session_factory: Callable[[], Session]) -> dict:
     try:
         result = run_once(session_factory)
         status.update(ok=result.ok, loaded_week=result.loaded_week, synced_leagues=result.synced_leagues,
-                      failed_leagues=result.failed_leagues, snapshot_week=result.snapshot_week, notes=result.notes)
+                      failed_leagues=result.failed_leagues, snapshot_week=result.snapshot_week,
+                      briefings=result.briefings, notes=result.notes)
         if result.loaded_week or result.snapshot_week or result.synced_leagues:
             log.info("Auto-update: loaded week %s stats, synced %s Yahoo leagues, saved week %s projections",
                      result.loaded_week, result.synced_leagues, result.snapshot_week)
@@ -249,15 +271,14 @@ def check(session_factory: Callable[[], Session]) -> dict:
     return status
 
 
-def props_due_soon(schedule: Schedule, now) -> int | None:
-    """The week of any unplayed game kicking off within the props window, else None."""
-    from datetime import timedelta
-
+def props_due_soon(schedule: Schedule, now, window: timedelta | None = None) -> int | None:
+    """The week of any unplayed game kicking off within `window` (default: the props window), else None."""
     from integrations.odds_api import PROPS_WINDOW_HOURS
 
+    window = window or timedelta(hours=PROPS_WINDOW_HOURS)
     for game in schedule.games:
         kickoff = game.kickoff
-        if not game.is_final and kickoff and now < kickoff <= now + timedelta(hours=PROPS_WINDOW_HOURS):
+        if not game.is_final and kickoff and now < kickoff <= now + window:
             return game.week
     return None
 
@@ -278,6 +299,35 @@ def props_tick(session_factory: Callable[[], Session]) -> dict | None:
         return refresh_props_only(session, season, week) if week else None
 
 
+def kickoff_tick(session_factory: Callable[[], Session], now=None,
+                 refresh: Callable[[Session, int, int], object] | None = None) -> dict | None:
+    """In the hour before a kickoff: re-read the free sources, then rebuild the week (which saves the
+    pre-kickoff projections of the games still to come). None when no game is that close."""
+    from datetime import datetime, timezone
+
+    from config import get_settings
+    from services.league import LeagueSettings
+    from services.projections import latest_season
+    from services.schedule_strength import load_schedule
+    from services.weekly_rankings import build_weekly_rankings
+    from services.weekly_refresh import refresh_before_kickoff
+
+    if not get_settings().weekly_auto_refresh:
+        return None
+    with session_factory() as session:
+        season = latest_season(session)       # the Week X page's season, as in props_tick
+        week = props_due_soon(load_schedule(session, season), now or datetime.now(timezone.utc),
+                              timedelta(minutes=KICKOFF_LEAD_MINUTES)) if season else None
+        if week is None:
+            return None
+        statuses = (refresh or refresh_before_kickoff)(session, season, week)
+        stale = sorted(s for s, status in statuses.items() if status.get("state") in ("error", "busy"))
+        if stale:
+            log.warning("Week %s pre-kickoff refresh: %s not refreshed", week, ", ".join(stale))
+        build_weekly_rankings(session, LeagueSettings(), week)
+        return statuses
+
+
 def _loop(session_factory: Callable[[], Session]) -> None:
     import time
 
@@ -289,6 +339,10 @@ def _loop(session_factory: Callable[[], Session]) -> None:
             props_tick(session_factory)
         except Exception:          # a props failure must not stop the stats/Yahoo checks
             log.exception("Game-day props check failed")
+        try:
+            kickoff_tick(session_factory)
+        except Exception:          # nor a free-source refresh
+            log.exception("Pre-kickoff source refresh failed")
         if time.monotonic() < next_check:
             continue
         try:

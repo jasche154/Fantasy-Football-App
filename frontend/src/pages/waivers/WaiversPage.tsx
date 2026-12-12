@@ -10,7 +10,7 @@ import { SelectField } from '../../components/SelectField';
 import { EmptyState, TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
-import { formatNumber } from '../../lib/format';
+import { formatNumber, formatSigned } from '../../lib/format';
 import { filterToPosition, type PositionFilterValue } from '../../lib/positions';
 import { describeSettings } from '../../state/leagueSettings';
 import { useLeagueSettings } from '../../state/SettingsContext';
@@ -50,7 +50,7 @@ export function WaiverRow({ row }: { row: WaiverCandidate | LeagueWaiverCandidat
       </div>
       {league?.advice && (
         <p className="waiver__advice">
-          <strong>+{formatNumber(league.lineup_gain ?? 0)} lineup points</strong> rest of season
+          <strong>{formatSigned(league.lineup_gain ?? 0)} lineup points</strong> rest of season
           {league.drop && <> · drop <PlayerLink player={league.drop} /></>}
           {' · '}{league.advice.note}
         </p>

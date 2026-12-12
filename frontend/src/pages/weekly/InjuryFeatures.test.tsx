@@ -46,7 +46,7 @@ describe('StartSit', () => {
       META_ROUTE,
       { path: '/api/players/search', reply: ({ url }) => json({ results: url.searchParams.get('q')?.startsWith('Bra')
         ? [BRAELON.player] : [HALL.player] }) },
-      { path: '/api/rankings/weekly', reply: ({ url }) => json({ season: 2026, week: 7, scoring: 'ppr', weights: [], sos_tilt: 0.25,
+      { path: '/api/rankings/weekly', reply: ({ url }) => json({ season: 2026, week: 7, scoring: 'ppr', weights: [], sos_tilt: { QB: 0, RB: 0.1, WR: 0, TE: 0.1 },
         refresh: null, results: [BRAELON, HALL].filter((p) => url.searchParams.get('ids')?.split(',').includes(String(p.player.id))) }) },
       { path: '/api/rankings/weekly/9/explain', reply: json({ ...BRAELON, season: 2026, week: 7, steps: [
         { label: 'If Breece Hall sits', value: '+7.5 pts', detail: 'Measured from 3 games without him.' }] }) },

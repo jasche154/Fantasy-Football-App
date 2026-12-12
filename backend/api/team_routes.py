@@ -84,6 +84,19 @@ def my_team(league_id: DbId, session: Session = Depends(get_session)) -> dict:
     }
 
 
+@router.get("/{league_id}/briefing")
+def briefing(league_id: DbId, session: Session = Depends(get_session)) -> dict:
+    """This week's briefing (lineup, matchup, waivers, trade, alerts): the stored one while its data stamp is
+    current, else a template-only one built now. Never calls the LLM; the headline is made in the background."""
+    from services import briefing as br
+
+    _league_or_404(session, league_id)
+    try:
+        return br.current(session, league_id)
+    except NoDataError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
 @router.get("/{league_id}/waivers")
 def waivers(league_id: DbId, position: Position | None = None, limit: int = Query(25, ge=1, le=30),
             session: Session = Depends(get_session)) -> dict:

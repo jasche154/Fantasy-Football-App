@@ -4,7 +4,7 @@ import { AsyncView } from '../../components/AsyncView';
 import { PlayerLink } from '../../components/PlayerLink';
 import { EmptyState, TableSkeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
-import { formatNumber } from '../../lib/format';
+import { formatNumber, formatSigned } from '../../lib/format';
 import { factorTone } from '../../lib/matchup';
 
 function FixOptions({ title, options }: { title: string; options: readonly PlayoffFixOption[] }) {
@@ -15,7 +15,7 @@ function FixOptions({ title, options }: { title: string; options: readonly Playo
       {options.map((o, index) => (
         <span key={o.player.id}>
           {index > 0 && ', '}
-          <PlayerLink player={o.player} /> {formatNumber(o.playoff_total)} (+{formatNumber(o.gain)}){o.owner && ` on ${o.owner}`}
+          <PlayerLink player={o.player} /> {formatNumber(o.playoff_total)} ({formatSigned(o.gain)}){o.owner && ` on ${o.owner}`}
         </span>
       ))}
     </p>

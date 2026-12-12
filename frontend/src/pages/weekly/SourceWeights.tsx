@@ -8,6 +8,7 @@ const REFRESH_LABELS: Readonly<Record<string, string>> = {
   vegas_props: 'Vegas player props',
   yahoo_experts: 'Yahoo experts',
   espn: 'ESPN',
+  sleeper: 'Sleeper projections',
 };
 
 interface SourceWeightsProps {
@@ -49,6 +50,21 @@ export function SourceWeights({ weights, learnedThrough = null }: SourceWeightsP
         ))}
       </ul>
     </figure>
+  );
+}
+
+/** Warns when no outside source covers the week, so the numbers are the app's model alone. */
+export function ModelOnlyNote({ weights }: { weights: readonly WeeklySourceWeight[] }) {
+  const outside = weights.filter((source) => source.key !== 'model');
+  if (outside.length === 0 || outside.some((source) => source.players > 0)) return null;
+  return (
+    <p className="refresh-note refresh-note--error" role="status">
+      <Icon name="alert" size={14} />
+      <span>
+        <strong>No outside source is loaded for this week.</strong> These are the app’s model alone, which ranks
+        players worse than any outside source. Use Refresh sources, or wait for the background refresh.
+      </span>
+    </p>
   );
 }
 

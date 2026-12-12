@@ -38,7 +38,7 @@ button.replay-player__name:hover { color: var(--color-accent); text-decoration: 
 .replay-saved__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
 /* The way into a league's full-screen game: the row's primary button. */
 .replay-saved__play { min-width: 6rem; min-height: 40px; }
-.replay-setup__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); align-items: end; }
+.replay-setup__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); align-items: end; }
 .replay-setup__narrow { max-width: 280px; }
 .replay-prepare { display: grid; gap: var(--space-2); }
 /* League format: one compact stepper per lineup slot (light and dark through the theme tokens). */

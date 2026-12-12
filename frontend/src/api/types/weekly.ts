@@ -4,7 +4,7 @@ import type { TradeResult } from './trade';
 
 /* ---------- Week X rankings & schedule strength ---------- */
 
-export type WeeklySourceKey = 'vegas_props' | 'josh_hayden' | 'model' | 'yahoo_consensus' | 'espn' | 'experts';
+export type WeeklySourceKey = 'vegas_props' | 'josh_hayden' | 'model' | 'yahoo_consensus' | 'espn' | 'sleeper' | 'experts';
 
 export interface WeeklySourceWeight {
   key: WeeklySourceKey;
@@ -76,6 +76,8 @@ export interface WeeklyPlayer {
   expert_ranks: Record<string, number>;
   /** Points scored that week in your scoring, once his game is final; null before (or if he sat). */
   actual?: number | null;
+  /** Notable kickoff wind / cold, e.g. '22 mph wind, 31°F'; null indoors or in mild weather. */
+  weather?: string | null;
   flags: PlayerFlag[];
 }
 
@@ -142,7 +144,8 @@ export interface WeeklyRankingsResponse {
   weights: WeeklySourceWeight[];
   /** The last completed week the weights were nudged by (null = the starting weights). */
   weights_learned_through?: number | null;
-  sos_tilt: number;
+  /** Final tilt power on the defense factor, by position (0 = none). */
+  sos_tilt: Record<string, number>;
   /** null when the backend skipped refreshing outside sources. */
   refresh: Record<string, SourceRefreshStatus> | null;
   results: WeeklyPlayer[];

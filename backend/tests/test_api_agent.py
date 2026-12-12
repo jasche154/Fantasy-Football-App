@@ -113,5 +113,5 @@ def test_chat_closes_the_llm_client_even_on_failure(client, monkeypatch):
 
     for steps in ([{"content": "ok", "tool_calls": []}], [agent_module.AgentUnavailable("down")]):
         monkeypatch.setattr("api.agent_routes.build_llm_client", lambda _s, steps=steps: Closing(steps))
-        client.post("/api/agent/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+        client.post("/api/agent/chat", json={"messages": [{"role": "user", "content": "hi"}], "fresh": True})
     assert closed == [True, True]

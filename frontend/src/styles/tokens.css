@@ -18,31 +18,33 @@
   /* Text */
   --color-text: light-dark(#161618, #f2f1ee);
   --color-text-muted: light-dark(#4f4d4a, #b4b1ab);
-  --color-text-subtle: light-dark(#6b6863, #8d8a84);
+  --color-text-subtle: light-dark(#6b6863, #9c9993);
 
   /* One vivid accent */
   --color-accent: light-dark(#b8322a, #e4513f);
   --color-accent-strong: light-dark(#9c2820, #f26b5a);
+  /* The accent as small text (links, active tabs, value pills): 4.5:1 even on tinted rows. */
+  --color-accent-text: light-dark(#a52b23, #ff7f6e);
   --color-accent-contrast: light-dark(#ffffff, #160807);
   --color-accent-soft: light-dark(rgb(184 50 42 / 0.1), rgb(228 81 63 / 0.16));
   --color-accent-glow: light-dark(rgb(184 50 42 / 0.07), rgb(228 81 63 / 0.12));
 
   /* Semantic (always paired with text or symbols, never colour alone) */
-  --color-pos: light-dark(#047857, #34d399);
+  --color-pos: light-dark(#036b4e, #34d399);
   --color-pos-soft: light-dark(rgb(4 120 87 / 0.1), rgb(52 211 153 / 0.14));
-  --color-neg: light-dark(#be123c, #fb7185);
+  --color-neg: light-dark(#b0103a, #ff8597);
   --color-neg-soft: light-dark(rgb(190 18 60 / 0.09), rgb(251 113 133 / 0.14));
-  --color-warn: light-dark(#a16207, #fbbf24);
+  --color-warn: light-dark(#8a5306, #fbbf24);
   --color-warn-soft: light-dark(rgb(161 98 7 / 0.1), rgb(251 191 36 / 0.13));
 
   /* FantasyPros-style position colours */
-  --pos-qb: light-dark(#d1234d, #ff6f8e);
+  --pos-qb: light-dark(#ab1b3f, #ff8aa3);
   --pos-qb-soft: light-dark(rgb(209 35 77 / 0.1), rgb(255 111 142 / 0.15));
-  --pos-rb: light-dark(#0b8a78, #2dd4bf);
+  --pos-rb: light-dark(#076b5b, #2dd4bf);
   --pos-rb-soft: light-dark(rgb(11 138 120 / 0.1), rgb(45 212 191 / 0.14));
-  --pos-wr: light-dark(#1b5fd0, #63a9ff);
+  --pos-wr: light-dark(#1a58c4, #6cafff);
   --pos-wr-soft: light-dark(rgb(27 95 208 / 0.1), rgb(99 169 255 / 0.15));
-  --pos-te: light-dark(#bf530a, #fb923c);
+  --pos-te: light-dark(#9a4208, #fb923c);
   --pos-te-soft: light-dark(rgb(191 83 10 / 0.1), rgb(251 146 60 / 0.15));
   --pos-other: var(--color-text-muted);
   --pos-other-soft: var(--color-surface-3);

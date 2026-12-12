@@ -77,6 +77,7 @@ def weekly_row(player: Any, *, flags: Iterable[Any] = (), kickoff: datetime | No
            "status": player.status, "opp": opponent_str(matchup) if matchup.opponent else None,
            "matchup": matchup_words(matchup.sos_factor, player.position) if matchup.opponent else None,
            "implied_total": matchup.implied_total, "kickoff_et": kickoff_str(kickoff),
+           "weather": getattr(player, "weather", None),
            "flags": [f.label for f in flags] or None,
            "sources": sources_str(player.sources) if sources else None,
            "actual": player.actual}

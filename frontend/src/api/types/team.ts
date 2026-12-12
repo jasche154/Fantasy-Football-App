@@ -56,6 +56,27 @@ export interface MyTeamResponse {
   lineup: { current_total: number; best_total: number; changes: LineupChange[] };
 }
 
+/** One briefing item: rendered `text` from a template, with the players and numbers behind it. */
+export interface BriefingItem {
+  kind: 'matchup' | 'lineup' | 'alert' | 'waiver' | 'trade';
+  text: string;
+  players: { id: number; name: string }[];
+  numbers: Record<string, number | string | null>;
+}
+
+/** GET /api/my-team/{id}/briefing: this week's advice, built ahead of time (no LLM call per view). */
+export interface BriefingResponse {
+  league_id: number;
+  league: string;
+  team: string;
+  season: number;
+  week: number;
+  items: BriefingItem[];
+  /** 2-3 sentence summary checked against the items; null when no AI provider or it didn't pass the check. */
+  headline: string | null;
+  built_at: string;
+}
+
 export interface WaiverAdvice {
   action: 'bid' | 'pass' | 'claim' | 'wait' | 'add';
   note: string;

@@ -1,10 +1,10 @@
 """Week-X rankings: one projected score per player, blended from every source that covers them.
 
     projection = sum(weight * group points) / sum(weights of the groups that cover the player)
-                 * sos_factor ** FINAL_SOS_TILT
+                 * sos_factor ** FINAL_SOS_TILT[position]
 
-Sources blend in four groups (services/weight_learning.py): Vegas props, the experts (Josh &
-Hayden and Yahoo's consensus, averaged), ESPN and the app's model; their weights are learned.
+Sources blend in five groups (services/weight_learning.py): Vegas props, the experts (Josh &
+Hayden and Yahoo's consensus, averaged), ESPN, Sleeper and the app's model; their weights are learned.
 Expert sources publish ranks, not points; each expert's rank N is converted to the points of
 the Nth best numeric projection (props / ESPN / model blend) at that position before any
 averaging, so a ranker's opinion moves a player exactly as far as their rank implies. Sources are read from the
@@ -12,6 +12,7 @@ weekly_source_projections snapshot (see services.weekly_refresh), so this module
 touches the network.
 """
 import json
+import logging
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -23,9 +24,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database.models import DataLoad, GameForecast, InjuryReport, NflGame, PlayerStatus, WeeklySourceProjection
-from integrations import espn, odds_api, yahoo_experts
-from services import projection_factors, props_calibration, rankings_store, score_ranges
-from services.game_features import conditions_for, team_profiles
+from integrations import espn, odds_api, sleeper_projections, yahoo_experts
+from services import blend_weather, projection_factors, props_calibration, rankings_store, score_ranges
+from services.game_features import UNKNOWN, Conditions, conditions_for, team_profiles
 from services.projection_factors import inputs_for
 from services.weather import forecasts
 from services.build_locks import key_lock
@@ -40,17 +41,22 @@ from services.weekly_model import (
     Matchup, matchup_for, model_stats, points_from_stats, props_line, snap_trend, weekly_rate,
 )
 
+log = logging.getLogger(__name__)
+
 # The starting weights. Each completed week nudges them toward what actually predicted best
 # (services/weight_learning.py); WeeklyRankings.weights holds the ones a build used.
 WEIGHTS = DEFAULT_WEIGHTS
 ANCHOR_SOURCES = ("vegas_props", "espn", "model")
-# Extra matchup tilt on the final blend. Props and experts already price in the matchup;
-# this deliberately leans further on opponent-adjusted schedule strength.
-FINAL_SOS_TILT = 0.25
+# Extra matchup tilt on the final blend, by position (0 = none). Props and experts already price the
+# matchup. Tested on ESPN and Sleeper pre-game projections, 2018-2025 (43k player-weeks, defense factors
+# from earlier games only): defense^0.1 lowered RMSE for RB and TE in 7 of 8 seasons (by ~0.1%), and
+# did nothing for QB and WR, whose defense factors are mostly noise (README, "Week X rankings").
+FINAL_SOS_TILT = {"QB": 0.0, "RB": 0.1, "WR": 0.0, "TE": 0.1}
 FIRST_WEEK, LAST_WEEK = 1, 18
 SOURCE_LABELS = {"vegas_props": "Vegas player props", "josh_hayden": "Josh & Hayden (Yahoo)",
                  "model": "Matchup model", "yahoo_consensus": "Yahoo expert consensus", "espn": "ESPN",
-                 "experts": "Experts (Yahoo consensus, Josh & Hayden)"}
+                 "sleeper": "Sleeper", "experts": "Experts (Yahoo consensus, Josh & Hayden)"}
+OUTSIDE_GROUPS = ("vegas_props", "experts", "espn", "sleeper")
 
 
 @dataclass(frozen=True)
@@ -83,6 +89,7 @@ class WeeklyPlayer:
     actual: float | None = None        # points scored that week (league scoring), once the game is final
     quantiles: tuple[float, ...] | None = None   # points if he plays, at score_ranges.LEVELS
     threshold_odds: tuple[tuple[float, float], ...] = ()   # (points, chance of at least that many); threshold_odds.py
+    weather: str | None = None         # notable kickoff wind / cold ("22 mph wind, 31°F"); blend_weather.describe
 
 
 @dataclass(frozen=True)
@@ -105,13 +112,19 @@ class _Candidate:
     team: str | None
     props: dict | None = None
     espn: dict | None = None
+    sleeper: dict | None = None
     expert_ranks: dict = field(default_factory=dict)
     pct_rostered: float | None = None
 
     @property
+    def covers_week(self) -> bool:
+        """Listed by a source that covers the whole week (props alone may be just Thursday's game)."""
+        return self.espn is not None or self.sleeper is not None or bool(self.expert_ranks)
+
+    @property
     def has_outside_row(self) -> bool:
         """Some outside source lists the player this week (evidence they're active)."""
-        return self.props is not None or self.espn is not None or bool(self.expert_ranks)
+        return self.props is not None or self.covers_week
 
 
 def _load_sources(session: Session, season: int, week: int, scoring: str) -> dict[int, _Candidate]:
@@ -132,6 +145,10 @@ def _load_sources(session: Session, season: int, week: int, scoring: str) -> dic
         elif row.source == espn.SOURCE:
             candidate.espn = json.loads(row.stats or "{}")
             candidate.pct_rostered = row.pct_rostered
+        elif row.source == sleeper_projections.SOURCE:
+            if candidate.props is None:                       # props know this week's team best
+                candidate.team = row.team or candidate.team   # Sleeper's row carries it too
+            candidate.sleeper = json.loads(row.stats or "{}")
         elif row.source == yahoo_experts.SOURCE and row.rank is not None:
             candidate.expert_ranks[row.expert] = row.rank
     return candidates
@@ -150,17 +167,20 @@ def _weighted(values: Mapping[str, float], weights: Mapping[str, float] = WEIGHT
     return sum(weights.get(k, 0.0) * v for k, v in groups.items()) / total if total else None
 
 
-def model_factors(session: Session, season: int, week: int) -> Callable[[str, str | None, str], tuple[float, str]]:
-    """(factor, reasons) for the model source: calibration, opponent EPA / pass rush, and kickoff weather."""
+def model_factors(session: Session, season: int, week: int,
+                  before_kickoff: bool = False) -> Callable[[str, str | None, str], tuple[float, str, Conditions]]:
+    """(factor, reasons, kickoff conditions) for the model source: calibration, opponent EPA / pass rush, weather.
+    `before_kickoff`: a rebuild of a played week reads its weather as a forecast (no game-day hindsight)."""
     profiles = team_profiles(session, season, week)
     games = {}
     for game in session.scalars(select(NflGame).where(NflGame.season == season, NflGame.week == week)):
         games[game.home_team] = games[game.away_team] = game
     forecast = forecasts(session, [g.game_id for g in games.values()])
 
-    def factor_for(position: str, team: str | None, opponent: str) -> tuple[float, str]:
-        inputs = inputs_for(profiles, opponent, conditions_for(games.get(team or ""), forecast))
-        return projection_factors.factor(position, inputs), projection_factors.describe(position, inputs)
+    def factor_for(position: str, team: str | None, opponent: str) -> tuple[float, str, Conditions]:
+        conditions = conditions_for(games.get(team or ""), forecast, before_kickoff)
+        inputs = inputs_for(profiles, opponent, conditions)
+        return projection_factors.factor(position, inputs), projection_factors.describe(position, inputs), conditions
 
     return factor_for
 
@@ -196,6 +216,8 @@ def _numeric_sources(candidate: _Candidate, matchup: Matchup, rate: float | None
         sources["vegas_props"] = SourceValue(points_from_stats(props, candidate.position, scoring))
     if candidate.espn:
         sources["espn"] = SourceValue(points_from_stats(candidate.espn, candidate.position, scoring))
+    if candidate.sleeper:
+        sources["sleeper"] = SourceValue(points_from_stats(candidate.sleeper, candidate.position, scoring))
     return sources
 
 
@@ -213,6 +235,12 @@ def _expert_sources(candidate: _Candidate, curve: list[float]) -> dict[str, Sour
     if consensus is not None:
         sources["yahoo_consensus"] = SourceValue(round(_rank_to_points(curve, consensus), 2), consensus)
     return sources
+
+
+def _labels(candidate: _Candidate) -> Mapping[str, str]:
+    """SOURCE_LABELS, with "Josh & Hayden" naming only the experts who actually ranked this player."""
+    names = [name for expert, name in yahoo_experts.JOSH_AND_HAYDEN.items() if expert in candidate.expert_ranks]
+    return {**SOURCE_LABELS, "josh_hayden": f"{' & '.join(names)} (Yahoo)"} if len(names) == 1 else SOURCE_LABELS
 
 
 def _ranked(players: list[WeeklyPlayer]) -> tuple[WeeklyPlayer, ...]:
@@ -235,7 +263,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
           league: LeagueSettings, require_outside_source: bool = False,
           context: InjuryContext | None = None, rates: Mapping[int, float] | None = None,
           weights: Mapping[str, float] = WEIGHTS,
-          factor_for: Callable[[str, str | None, str], tuple[float, str]] | None = None,
+          factor_for: Callable[[str, str | None, str], tuple[float, str, Conditions]] | None = None,
           weights_by_position: Mapping[str, Mapping[str, float]] | None = None,
           shapes: Mapping[int, tuple[float | None, float | None]] | None = None,
           prop_factors: Mapping[str, float] | None = None) -> tuple[WeeklyPlayer, ...]:
@@ -255,7 +283,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         matchup = matchup_for(candidate.team, candidate.position, week, valuation.schedule, valuation.defense)
         if matchup is None:
             continue                                   # bye week, or team unknown
-        model_factor = factor_for(candidate.position, candidate.team, matchup.opponent) if factor_for else (1.0, "")
+        model_factor = factor_for(candidate.position, candidate.team, matchup.opponent) if factor_for else (1.0, "", UNKNOWN)
         numeric = _numeric_sources(candidate, matchup, rates.get(candidate.player_id),
                                    seasons.get(candidate.player_id), league, model_factor[0], prop_factors)
         prepared.append((candidate, matchup, numeric, model_factor))
@@ -277,20 +305,22 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         if combined is None:
             continue
         expert_names = {**yahoo_experts.TRACKED_EXPERTS, yahoo_experts.CONSENSUS: "Yahoo consensus"}
-        tilt = matchup.sos_factor ** FINAL_SOS_TILT
+        tilt = matchup.sos_factor ** FINAL_SOS_TILT.get(candidate.position, 0.0)
         model_share = source_shares(list(sources), own_weights).get("model", 0.0)
-        adjusted: Adjusted = adjust(candidate.position, combined, tilt, matchup, model_share,
+        wind = blend_weather.applied(candidate.position, model_factor[2], source_shares(list(sources), own_weights))
+        adjusted: Adjusted = adjust(candidate.position, combined * wind, tilt, matchup, model_share,
                                     candidate.player_id, context, (shapes or {}).get(candidate.player_id, (None, None)))
         if adjusted.projection <= 0:
             continue                                   # ruled out
         steps = explain(candidate.name, candidate.position, rates.get(candidate.player_id),
-                        valuation.priors.get(candidate.player_id), matchup, sources, own_weights, SOURCE_LABELS,
+                        valuation.priors.get(candidate.player_id), matchup, sources, own_weights, _labels(candidate),
                         combined, tilt, adjusted, context.boosts.get(candidate.player_id, ()),
                         context.returning.get(candidate.player_id, ()),
                         snap_trend(seasons[candidate.player_id]) if candidate.player_id in seasons else 0.0)
         if "model" in sources and abs(model_factor[0] - 1.0) >= 0.01:
             steps = (*steps[:1], Step("Model adjustments", f"x{model_factor[0]:.2f}",
                                       f"Applied to the model's number only: {model_factor[1]}"), *steps[1:])
+        steps = blend_weather.with_step(steps, wind, model_factor[2])
         players.append(WeeklyPlayer(
             player_id=candidate.player_id, name=candidate.name, position=candidate.position,
             team=candidate.team, matchup=matchup, projection=adjusted.projection, sources=sources,
@@ -302,6 +332,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
             quantiles=adjusted.quantiles,
             threshold_odds=threshold_odds(candidate.position, adjusted.quantiles, adjusted.availability.play_prob),
             scenarios=adjusted.scenarios, explanation=steps, pct_rostered=candidate.pct_rostered,
+            weather=blend_weather.describe(model_factor[2]),
             actual=_actual(seasons.get(candidate.player_id), week)))
     return _ranked(players)
 
@@ -361,9 +392,9 @@ def build_weekly_rankings(session: Session, league: LeagueSettings, week: int | 
 
 def _build(session: Session, league: LeagueSettings, valuation: Valuation, week: int) -> WeeklyRankings:
     candidates = _load_sources(session, valuation.season, week, league.scoring)
-    # Only Yahoo/ESPN cover the whole week; props alone (e.g. just Thursday's game) don't
+    # Only Yahoo/ESPN/Sleeper cover the whole week; props alone (e.g. just Thursday's game) don't
     # say anything about who is active in the other games.
-    has_outside_sources = any(c.espn is not None or c.expert_ranks for c in candidates.values())
+    has_outside_sources = any(c.covers_week for c in candidates.values())
     _add_model_players(candidates, valuation)
     rates = player_rates(valuation)
     # Sleeper tags and today's depth chart describe now, so they only apply to the current week.
@@ -378,6 +409,9 @@ def _build(session: Session, league: LeagueSettings, valuation: Valuation, week:
                     prop_factors=props_calibration.factors_for(session, valuation.season, week))
     counts = {key: sum(1 for p in players if key in grouped({k: v.points for k, v in p.sources.items()}))
               for key in weights}
+    if players and not any(counts.get(key) for key in OUTSIDE_GROUPS):
+        log.warning("Week %s %s rankings use the model alone: no outside source is stored for that week",
+                    week, valuation.season)
     return WeeklyRankings(season=valuation.season, week=week, scoring=league.scoring,
                           players=players, source_counts=counts, context=context, weights=weights,
                           weights_learned_through=learned.week if learned else None)

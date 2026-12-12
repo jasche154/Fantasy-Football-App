@@ -40,7 +40,7 @@ _INSTRUCTION = re.compile(
 def label(text: str | None) -> str:
     """Printable, one line, at most MAX_LABEL characters: a label can't smuggle in instructions or layout."""
     cleaned = "".join(ch if ch.isprintable() else " " for ch in (text or ""))
-    return " ".join(cleaned.split())[:MAX_LABEL]
+    return " ".join(_SPECIAL_TOKENS.sub(" ", cleaned).split())[:MAX_LABEL]
 
 
 def untrusted(text: str | None, limit: int = MAX_UNTRUSTED) -> str:

@@ -3,7 +3,7 @@ import type { MyLeague } from '../../api/types';
 import { Card } from '../../components/Card';
 import { Skeleton } from '../../components/StatusViews';
 import { useAsync } from '../../hooks/useAsync';
-import { formatNumber } from '../../lib/format';
+import { formatSigned } from '../../lib/format';
 import { buildHash, paths } from '../../router/routes';
 import { useMyLeague } from '../../state/useMyLeague';
 
@@ -34,7 +34,7 @@ function Checklist({ league }: { league: MyLeague }) {
     <ul className="checklist">
       <li>
         {lineup.changes.length === 0 ? 'Lineup is set.' : (
-          <>{lineup.changes.length} lineup change{lineup.changes.length === 1 ? '' : 's'} (+{formatNumber(lineup.best_total - lineup.current_total)} pts)
+          <>{lineup.changes.length} lineup change{lineup.changes.length === 1 ? '' : 's'} ({formatSigned(lineup.best_total - lineup.current_total)} pts)
             {tossUps > 0 && <>, {tossUps} toss-up{tossUps === 1 ? '' : 's'}</>}.</>
         )}
       </li>
@@ -42,7 +42,7 @@ function Checklist({ league }: { league: MyLeague }) {
       {claim && (
         <li>
           Waivers: {claim.advice?.action === 'bid' ? `bid $${claim.advice.bid} on` : 'add'} {claim.player.name}
-          {' '}(+{formatNumber(claim.lineup_gain ?? 0)} pts{claim.drop ? `, drop ${claim.drop.name}` : ''}).
+          {' '}({formatSigned(claim.lineup_gain ?? 0)} pts{claim.drop ? `, drop ${claim.drop.name}` : ''}).
         </li>
       )}
       {lock && <li>Next lock: {lock}.</li>}
