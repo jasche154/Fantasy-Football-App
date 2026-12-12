@@ -69,6 +69,37 @@ def test_alerts_name_tagged_or_doubtful_roster_players_but_not_ir(session, leagu
     assert alerts[0]["text"] == "WR Player 01 (Questionable), starting: 55% to play this week."
 
 
+def test_a_starter_in_wind_gets_a_weather_alert_and_a_bench_player_does_not(session, league):
+    row, ids = league
+    team = mt.build_my_team(session, row.id)
+    weekly = team.weekly()
+    starter = next(s.player_id for s in team.spots if s.starting and s.player_id in weekly)
+    bench = next(s.player_id for s in team.spots
+                 if not s.starting and s.slot not in mt.INACTIVE_SLOTS and s.player_id in weekly)
+    players = tuple(replace(p, status=None, play_prob=1.0, weather="22 mph wind, 31°F" if p.player_id in (starter, bench)
+                            else None) for p in team.rankings.players)
+    alerts = br.alert_items(replace(team, rankings=replace(team.rankings, players=players)))
+    assert [a["players"][0]["id"] for a in alerts] == [starter]
+    assert alerts[0]["text"].endswith("starting: 22 mph wind, 31°F at kickoff.")
+
+
+def test_refresh_all_builds_the_other_leagues_when_one_fails(session, league, monkeypatch):
+    row, _ = league
+    monkeypatch.setattr(mt, "my_leagues", lambda session: [(row, None), (row, None)])
+    monkeypatch.setattr(llm_client, "build_llm_client", lambda settings: None)
+    calls = []
+
+    def refresh(session, league_id, llm=None):
+        calls.append(league_id)
+        if len(calls) == 1:
+            raise LookupError("gone")
+        return True
+    monkeypatch.setattr(br, "refresh", refresh)
+    with pytest.raises(LookupError):                     # still reported to auto_update
+        br.refresh_all(session, 2026)
+    assert len(calls) == 2                               # the league after the failure was still built
+
+
 def test_a_league_with_nothing_to_do_has_no_items(session, league, monkeypatch):
     _, ids = league
     starters = [("QB Player 05", "QB"), ("RB Player 06", "RB"), ("RB Player 07", "RB"), ("WR Player 06", "WR"),

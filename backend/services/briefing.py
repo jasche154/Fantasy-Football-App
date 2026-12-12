@@ -6,7 +6,8 @@ template (no LLM), like services/agent_direct.py renders tool results:
   Yahoo's scoreboard can't be read);
 - lineup: each change from your current lineup to the best one (services/my_team.py, which already
   keeps locked players where they are);
-- alert: an active, unlocked roster player with an injury tag or under game_locks.WARN_BELOW to play;
+- alert: an active, unlocked roster player with an injury tag or under game_locks.WARN_BELOW to play,
+  and a starter whose game has notable wind or cold (the rankings row's `weather`);
 - waiver: up to MAX_WAIVERS adds worth at least waiver_advice.MIN_USEFUL_GAIN lineup points, with the
   named drop and the bid / priority call for the league's waiver type (services/league_moves.py);
 - trade: the best offer that clears services/league_trades.score_trades' own bar, before the deadline.
@@ -78,6 +79,9 @@ def alert_items(team: mt.MyTeam) -> list[dict]:
         player = weekly.get(spot.player_id)
         if spot.slot in mt.INACTIVE_SLOTS or player is None or spot.player_id in team.locked:
             continue
+        if spot.starting and player.weather:
+            out.append(_item("alert", f"{player.name}, starting: {player.weather} at kickoff.",
+                             [_ref(player.player_id, player.name)]))
         if not player.status and player.play_prob >= game_locks.WARN_BELOW:
             continue
         chance = round(player.play_prob * 100)
@@ -295,10 +299,17 @@ def refresh_all(session: Session, season: int | None = None, llm=None) -> int:
         return 0
     client = llm if llm is not None else build_llm_client(get_settings())
     saved = 0
+    failed: Exception | None = None
     try:
         for league in leagues:
-            saved += refresh(session, league.id, client)
+            try:
+                saved += refresh(session, league.id, client)
+            except Exception as exc:      # one league's failure must not hold back the others
+                session.rollback()
+                failed = failed or exc
     finally:
         if llm is None and client is not None:
             client.close()
+    if failed is not None:
+        raise failed                      # auto_update notes it; the other leagues are already saved
     return saved
