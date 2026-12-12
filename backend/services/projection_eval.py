@@ -10,6 +10,11 @@ games that source covered (with the blend's error on the same games, for a fair 
 
 `suggested_weights` is inverse-MSE weighting across sources: a starting point for learning
 the blend from results as weeks accumulate. It is reported, never applied automatically.
+
+`compare_sources` (printed by the CLI after the JSON) scores each source against the blend on the
+same fantasy-relevant player-weeks (weight_learning.RELEVANT_RANKS), overall and by position:
+RMSE, bias, Spearman rank correlation within position-week and start/sit pair accuracy
+(services/projection_eval_metrics.py).
 """
 import sys
 from pathlib import Path
@@ -29,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from database.models import PlayerStatsWeekly, ProjectionHistory, PlayerSnapCountsWeekly
 from services import rankings_store, score_ranges
+from services.projection_eval_metrics import Scored, scorecard
 from services.scoring import POINTS_PER_RECEPTION
 
 log = logging.getLogger(__name__)
@@ -96,6 +102,59 @@ def evaluate(rows: Iterable[ProjectionHistory], actuals: Mapping[tuple[int, int]
     }
 
 
+def _relevant(rows: Iterable[ProjectionHistory], actuals: Mapping[tuple[int, int], float]
+              ) -> list[tuple[ProjectionHistory, dict[str, float], float]]:
+    """(row, sources, actual) for the top RELEVANT_RANKS projections of each position-week who played."""
+    from services.weight_learning import RELEVANT_RANKS   # imported here: weight_learning imports this module
+
+    by_week: dict[tuple[str, int], list[ProjectionHistory]] = defaultdict(list)
+    for row in rows:
+        by_week[(row.position, row.week)].append(row)
+    kept = []
+    for (position, _), group in sorted(by_week.items()):
+        for row in sorted(group, key=lambda r: -r.if_active)[:RELEVANT_RANKS.get(position, 0)]:
+            actual = actuals.get((row.player_id, row.week))
+            if actual is not None:
+                kept.append((row, json.loads(row.sources), actual))
+    return kept
+
+
+def _card(entries: list[tuple[ProjectionHistory, dict[str, float], float]], source: str | None) -> dict:
+    """Scorecard of one source (None: the blend's if-active projection) on these rows."""
+    return scorecard([Scored((row.position, row.week), row.if_active,
+                             row.if_active if source is None else sources[source], actual)
+                      for row, sources, actual in entries])
+
+
+def compare_sources(rows: Iterable[ProjectionHistory], actuals: Mapping[tuple[int, int], float]) -> dict:
+    """Each source next to the blend on the rows it covers, overall and by position."""
+    entries = _relevant(rows, actuals)
+    report: dict = {"n": len(entries), "blend": _card(entries, None), "sources": {}}
+    for name in sorted({s for _, sources, _ in entries for s in sources}):
+        mine = [e for e in entries if name in e[1]]
+        positions = {pos: [e for e in mine if e[0].position == pos] for pos in sorted({e[0].position for e in mine})}
+        report["sources"][name] = {
+            "source": _card(mine, name), "blend": _card(mine, None),
+            "by_position": {pos: {"source": _card(sub, name), "blend": _card(sub, None)} for pos, sub in positions.items()}}
+    return report
+
+
+def describe_comparison(report: dict) -> str:
+    """A plain table: source vs blend (in brackets) on the same rows."""
+    def line(label: str, source: dict, blend: dict) -> str:
+        return (f"{label:22} {source['n']:5}  RMSE {source.get('rmse')} ({blend.get('rmse')})  "
+                f"bias {source.get('bias')} ({blend.get('bias')})  "
+                f"rank corr {source.get('rank_corr')} ({blend.get('rank_corr')})  "
+                f"pairs {source.get('pair_accuracy')} ({blend.get('pair_accuracy')}, n={source.get('pairs')})")
+
+    lines = [f"Fantasy-relevant player-weeks: {report['n']} (source, then the blend on the same rows)",
+             line("blend", report["blend"], report["blend"])]
+    for name, entry in report["sources"].items():
+        lines.append(line(name, entry["source"], entry["blend"]))
+        lines += [line(f"  {pos}", cards["source"], cards["blend"]) for pos, cards in entry["by_position"].items()]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> None:
     from database.db import engine
 
@@ -105,12 +164,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--scoring", choices=sorted(POINTS_PER_RECEPTION), default="ppr")
     args = parser.parse_args(argv)
     with Session(engine) as session:
-        report = evaluate(rankings_store.history(session, args.season, args.scoring),
-                          actual_points(session, args.season, args.scoring))
+        rows = rankings_store.history(session, args.season, args.scoring)
+        actuals = actual_points(session, args.season, args.scoring)
+    report = evaluate(rows, actuals)
     if not report["n"]:
         log.info("No scored projections yet: build Week X rankings before kickoff, then load that week's stats.")
         return
     log.info(json.dumps(report, indent=2))
+    log.info(describe_comparison(compare_sources(rows, actuals)))
 
 
 if __name__ == "__main__":

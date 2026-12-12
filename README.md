@@ -683,7 +683,9 @@ the correction, on weeks the factors never saw.
   after a restart) takes about 0.1 s instead of several seconds.
 - **`projection_history`:** each player's last projection before kickoff, with every source's
   points. Once that week's stats are loaded, `python -m services.projection_eval --season 2026`
-  reports the blend's and each source's error.
+  reports the blend's and each source's error, then a table of each source next to the blend on
+  the same fantasy-relevant player-weeks, overall and by position: RMSE, bias, rank correlation
+  within position and week, and how often it wins start/sit calls the app sees as within 3 points.
 
 **Actual points.** Once a player's game is final, the Week X table shows what he scored, in
 your scoring, next to the projection. It's green if he beat the projection by 20%+, red if he
