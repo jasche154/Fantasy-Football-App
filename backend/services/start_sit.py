@@ -30,7 +30,7 @@ from services.weekly_rankings import WeeklyPlayer, build_weekly_rankings
 SIMULATIONS = 10_000
 SEED = 7
 USAGE_TREND_MIN = 1.0              # expected points/game change worth mentioning
-SLOT_ALIASES = {"W/R/T": "FLEX", "W/R": "FLEX", "W/T": "FLEX", "RB/WR/TE": "FLEX", "OP": "SUPERFLEX",
+SLOT_ALIASES = {"W/R/T": "FLEX", "W/R": "FLEX", "W/T": "FLEX", "R/T": "FLEX", "RB/WR/TE": "FLEX", "OP": "SUPERFLEX",
                 "Q/W/R/T": "SUPERFLEX", "DEF": "DST", "D/ST": "DST"}
 
 

@@ -221,26 +221,30 @@ def lineup_changes(spots: Sequence[RosterSpot], best: Mapping[str, list[int]],
     """Bench players who belong in the best lineup, each paired with a starter to sit.
 
     A starter with no projection (bye, ruled out, not covered) counts as 0. Each new starter is paired
-    with a sat starter from the slot he takes (a QB for a QB); the rest go best with best by projection,
-    the pairing with no negative gain whenever one exists.
+    with a sat starter from the slot he takes (a QB for a QB, Yahoo's W/R/T read as FLEX), the rest by
+    projection. If that leaves a pair reading "start the worse player", every pair goes best with best
+    by projection instead: the pairing with no negative gain whenever one exists.
     """
+    from services.start_sit import SLOT_ALIASES      # start_sit imports this module
     best_ids = {pid for ids in best.values() for pid in ids}
     slot_of = {pid: slot for slot, ids in best.items() for pid in ids}
     starting = {s.player_id for s in spots if s.starting}
     projection = {pid: by_id[pid].projection if pid in by_id else 0.0 for pid in starting}
     promote = sorted((by_id[pid] for pid in best_ids - starting if pid in by_id), key=lambda p: -p.projection)
     demote = sorted(starting - best_ids, key=lambda pid: -projection[pid])
-    left_slot = {s.player_id: s.slot for s in spots}
-    same_slot = {}
+    left_slot = {s.player_id: SLOT_ALIASES.get(s.slot, s.slot) for s in spots}
+    by_slot, free = {}, list(demote)
     for player in promote:
-        match = next((pid for pid in demote if left_slot[pid] == slot_of[player.player_id]), None)
+        match = next((pid for pid in free if left_slot[pid] == slot_of[player.player_id]), None)
         if match is not None:
-            same_slot[player.player_id] = match
-            demote.remove(match)
-    rest = iter(demote)
+            by_slot[player.player_id] = match
+            free.remove(match)
+    rest = iter(free)
+    pairs = [(player, by_slot.get(player.player_id) or next(rest, None)) for player in promote]
+    if any(bench is not None and projection[bench] > player.projection for player, bench in pairs):
+        pairs = [(player, demote[i] if i < len(demote) else None) for i, player in enumerate(promote)]
     changes = []
-    for player in promote:
-        bench = same_slot.get(player.player_id) or next(rest, None)
+    for player, bench in pairs:
         bench_points = projection[bench] if bench is not None else 0.0
         changes.append(LineupChange(player, bench, names.get(bench) if bench is not None else None, bench_points,
                                     slot_of[player.player_id], round(player.projection - bench_points, 1)))

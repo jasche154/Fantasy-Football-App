@@ -154,7 +154,7 @@ def test_kickoff_refresh_skips_ros_ranks_and_waits_for_a_running_refresh(session
     assert {s["state"] for s in statuses.values()} == {"busy"}
 
 
-def test_kickoff_tick_refreshes_and_rebuilds_only_in_the_hour_before_a_game(engine, seeded, monkeypatch):
+def test_kickoff_tick_refreshes_and_rebuilds_only_in_the_hour_before_a_game(engine, seeded, monkeypatch, caplog):
     sunday = Game(WEEK, "CIN", "BAL", None, None, None, None, "2026-10-25", "13:00")   # 17:00 UTC
     monkeypatch.setattr("services.schedule_strength.load_schedule", lambda session, season: Schedule(games=(sunday,)))
     monkeypatch.setattr("services.projections.latest_season", lambda session: SEASON)
@@ -175,5 +175,9 @@ def test_kickoff_tick_refreshes_and_rebuilds_only_in_the_hour_before_a_game(engi
     soon = early + timedelta(minutes=45)                      # 45 minutes before kickoff
     assert auto_update.kickoff_tick(factory, soon, refresh) == {"espn": {"state": "updated"}}
     assert refreshed == [(SEASON, WEEK)] and built == [WEEK]
+    with caplog.at_level("WARNING", logger="services.auto_update"):          # a source that didn't refresh is logged
+        auto_update.kickoff_tick(factory, soon, lambda session, season, week: {"espn": {"state": "error"},
+                                                                               "sleeper": {"state": "fresh"}})
+    assert "espn not refreshed" in caplog.text and built == [WEEK, WEEK]
     monkeypatch.setattr("config.get_settings", lambda: Settings(weekly_auto_refresh=False))
     assert auto_update.kickoff_tick(factory, soon, refresh) is None and len(refreshed) == 1

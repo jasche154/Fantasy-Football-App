@@ -138,7 +138,7 @@ def _game(**kw):
     return NflGame(**values)
 
 
-def test_due_games_skip_domes_played_games_far_dates_and_unknown_neutral_sites(session):
+def test_due_games_skip_domes_played_games_far_dates_and_unknown_neutral_sites(session, caplog):
     today = date.today()
     session.add_all([
         _game(),
@@ -157,8 +157,10 @@ def test_due_games_skip_domes_played_games_far_dates_and_unknown_neutral_sites(s
               gameday=(today - timedelta(days=16)).isoformat()),
     ])
     session.commit()
-    due = {g.game_id: site for g, site in weather.due_games(session, 2026, 8, today)}
+    with caplog.at_level("WARNING", logger="services.weather"):
+        due = {g.game_id: site for g, site in weather.due_games(session, 2026, 8, today)}
     assert due == {"2026_08_ATL_TB": weather.STADIUMS["TB"], "london": weather.VENUES["LON00"]}
+    assert "XYZ00" in caplog.text and "nowhere" in caplog.text              # the skipped venue leaves a trace
 
 
 def test_forecast_is_read_at_kickoff_hour_and_cached(session):

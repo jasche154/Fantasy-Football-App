@@ -191,6 +191,25 @@ def test_a_rate_limited_headline_is_put_off_and_asked_again_on_the_next_pass(ses
     assert br.headline(session, [], ScriptedLLM([])) is None                   # nothing to sum up: no call
 
 
+def test_a_provider_error_that_will_not_get_better_counts_as_the_attempt(session, league):
+    row, _ = league
+    week = br.current(session, row.id)["week"]
+    bad_key = ScriptedLLM([llm_client.AgentUnavailable("bad key", kind="provider")])
+    assert br.refresh(session, row.id, bad_key) is True
+    saved = br.stored(session, row.id, week)
+    assert saved["headline"] is None and saved["headline_tried"]                 # no call every pass after this
+
+
+def test_a_headline_that_cannot_be_stored_is_not_counted_as_saved(session, league, monkeypatch):
+    row, _ = league
+    briefing = br.current(session, row.id)                                       # the template briefing is stored
+    lineup = next(i for i in briefing["items"] if i["kind"] == "lineup")
+    text = f"Start RB Player 01: +{lineup['numbers']['gain']:.1f} projected points."
+    monkeypatch.setattr(br.system_status, "record", lambda session, key, value: False)
+    assert br.refresh(session, row.id, ScriptedLLM([answer(text)])) is False
+    assert br.stored(session, row.id, briefing["week"])["headline"] is None
+
+
 def test_a_waiver_row_the_advice_says_to_pass_on_is_left_out():
     from types import SimpleNamespace as NS
 

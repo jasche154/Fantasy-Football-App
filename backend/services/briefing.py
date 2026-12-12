@@ -312,6 +312,7 @@ def refresh(session: Session, league_id: int, llm=None) -> bool:
         if changed:
             briefing, saved = _rebuilt(session, league.id, now_stamp, briefing)   # saved before any LLM call
             if not saved:
+                log.warning("Briefing for league %s was built but not stored", league.id)
                 return False                                                 # nothing to hang a headline on
     if llm is None or briefing.get("headline_tried"):
         return changed
@@ -319,9 +320,12 @@ def refresh(session: Session, league_id: int, llm=None) -> bool:
 
     try:
         text = headline(session, briefing["items"], llm)  # outside the lock: a GET never waits for the model
-    except (AgentUnavailable, httpx.HTTPError) as exc:    # rate limit or outage: untried, the next pass asks again
-        log.info("Briefing headline for league %s put off (%s)", league.id, type(exc).__name__)
-        return changed
+    except (AgentUnavailable, httpx.HTTPError) as exc:
+        if isinstance(exc, httpx.HTTPError) or exc.kind == "rate_limit" or exc.retry_after:
+            # A rate limit or outage: untried, so the next pass asks again.
+            log.info("Briefing headline for league %s put off (%s)", league.id, type(exc).__name__)
+            return changed
+        text = None                                       # a bad key, model or request won't get better: tried
     with key_lock(("briefing", league.id)):
         latest = stored(session, league.id, week)
         if latest and latest.get("built_at") == briefing["built_at"]:        # not rebuilt meanwhile

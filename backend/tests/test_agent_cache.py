@@ -113,6 +113,27 @@ def test_cache_is_bounded_and_keeps_recently_used():
     assert len(agent_cache._cache) == agent_cache.MAX_ENTRIES
 
 
+def test_a_failed_stamp_query_leaves_the_session_usable(session, monkeypatch):
+    from sqlalchemy import select
+    from sqlalchemy.exc import OperationalError
+
+    from database.models import League
+
+    real, calls = session.execute, []
+
+    def execute(statement, *args, **kwargs):
+        if not calls:
+            calls.append(1)
+            real(select(League.id))                         # a transaction is open when the stamp query fails
+            raise OperationalError("select", {}, Exception("locked"))
+        return real(statement, *args, **kwargs)
+    monkeypatch.setattr(session, "execute", execute)
+    rolled_back = []
+    monkeypatch.setattr(session, "rollback", lambda: rolled_back.append(1))
+    assert agent_cache.data_version(session) is None and rolled_back == [1]
+    assert session.scalars(select(League.id)).all() == []    # later queries in the request still run
+
+
 def test_stamp_moves_on_source_refreshes_and_status_updates(session):
     from datetime import datetime
 

@@ -17,10 +17,26 @@ def test_lineup_pairs_go_best_with_best_so_no_pair_reads_start_the_worse_player(
     by_id = {i: NS(player_id=i, projection=p) for i, p in {1: 13.6, 2: 9.0, 3: 5.2, 4: 8.3, 5: 6.0, 6: 4.8}.items()}
     slots = {4: "WR", 5: "WR", 6: "TE"}                               # two sat receivers, neither in a slot taken
     spots = [NS(player_id=i, slot=slots.get(i, "BN"), starting=i in slots) for i in by_id]
-    best = {"RB": [1], "W/R/T": [2], "TE": [3]}
+    best = {"RB": [1], "FLEX": [2], "TE": [3]}
     changes = mt.lineup_changes(spots, best, by_id, {i: f"P{i}" for i in by_id})
     assert [(c.start.player_id, c.bench_id, c.gain) for c in changes] == [(1, 4, 5.3), (2, 5, 3.0), (3, 6, 0.4)]
     assert round(sum(c.gain for c in changes), 1) == 8.7
+    # The sat 8.3 sits in TE (Yahoo's slot, not his position): the new TE is not paired with him at a loss.
+    odd = [NS(player_id=i, slot={4: "TE", 5: "W/R/T"}.get(i, "BN"), starting=i in (4, 5)) for i in (1, 3, 4, 5)]
+    odd_best = {"FLEX": [1], "TE": [3]}
+    pairs = mt.lineup_changes(odd, odd_best, {**by_id, 5: NS(player_id=5, projection=4.8)}, {})
+    assert [(c.start.player_id, c.bench_id, c.gain) for c in pairs] == [(1, 4, 5.3), (3, 5, 0.4)]
+
+
+def test_yahoo_flex_and_defense_slots_pair_with_the_app_slot_names():
+    from types import SimpleNamespace as NS
+
+    # A flex RB and the defense both get replaced: each new starter pairs with the one leaving his slot.
+    by_id = {i: NS(player_id=i, projection=p) for i, p in {1: 11.0, 2: 9.0, 3: 6.0, 4: 7.5}.items()}
+    slots = {3: "DEF", 4: "W/R/T"}
+    spots = [NS(player_id=i, slot=slots.get(i, "BN"), starting=i in slots) for i in by_id]
+    changes = mt.lineup_changes(spots, {"FLEX": [1], "DST": [2]}, by_id, {})
+    assert [(c.start.player_id, c.bench_id, c.slot, c.gain) for c in changes] == [(1, 4, "FLEX", 3.5), (2, 3, "DST", 3.0)]
 
 
 def test_a_new_starter_is_paired_with_the_starter_who_leaves_his_slot():

@@ -628,7 +628,7 @@ engine above and is written from a fixed template (no AI): the matchup (opponent
 both projections; left out when Yahoo's scoreboard can't be read), each change to your best lineup
 (locked players never move), alerts for active, unlocked roster players with an injury tag or under
 90% to play and for starters whose game has notable wind or cold, up to three waiver adds worth at least 1 lineup point with the named drop and the
-bid / claim / wait call for your league type, and the single best league trade that clears the trade
+bid / claim / wait call for your league type (a player the advice says to pass on is left out), and the single best league trade that clears the trade
 list's own bar (none after the deadline). Each item links to the view that acts on it.
 
 The briefing is stored (app_state table, per league and week) with a data stamp: the week's ranking
@@ -637,8 +637,9 @@ trade deadline passed. `GET /api/my-team/{league_id}/briefing` returns the store
 stamp is current, else builds the template-only one and stores it; it never calls the AI. The
 background update (step 5) rebuilds stale briefings and, when an AI provider is configured, makes one
 tool-free call for a 2-3 sentence headline over the items. The headline is kept only when the
-grounding check finds every player and number in the items; if there's no provider, the call fails
-or is rate limited, or the check rejects it, the briefing simply has no headline.
+grounding check finds every player and number in the items; with no provider, or when the check
+rejects it, the briefing simply has no headline. A rate limit or an outage is not counted as the
+attempt: the next background pass asks again.
 
 ### Kicker and defense projections
 `python -m services.kdst_model --fit` refits these. Both use team profiles (rates shrunk
