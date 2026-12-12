@@ -232,7 +232,8 @@ def lineup_changes(spots: Sequence[RosterSpot], best: Mapping[str, list[int]],
     projection = {pid: by_id[pid].projection if pid in by_id else 0.0 for pid in starting}
     promote = sorted((by_id[pid] for pid in best_ids - starting if pid in by_id), key=lambda p: -p.projection)
     demote = sorted(starting - best_ids, key=lambda pid: -projection[pid])
-    left_slot = {s.player_id: SLOT_ALIASES.get(s.slot, s.slot) for s in spots}
+    aliases = {**SLOT_ALIASES, "R/T": "FLEX"}             # every Yahoo flex slot is the app's FLEX here
+    left_slot = {s.player_id: aliases.get(s.slot, s.slot) for s in spots}
     by_slot, free = {}, list(demote)
     for player in promote:
         match = next((pid for pid in free if left_slot[pid] == slot_of[player.player_id]), None)

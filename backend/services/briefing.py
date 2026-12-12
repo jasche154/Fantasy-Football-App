@@ -321,11 +321,13 @@ def refresh(session: Session, league_id: int, llm=None) -> bool:
     try:
         text = headline(session, briefing["items"], llm)  # outside the lock: a GET never waits for the model
     except (AgentUnavailable, httpx.HTTPError) as exc:
-        if isinstance(exc, httpx.HTTPError) or exc.kind == "rate_limit" or exc.retry_after:
-            # A rate limit or outage: untried, so the next pass asks again.
+        if not (isinstance(exc, AgentUnavailable) and exc.kind == "too_large"):
+            # A rate limit, timeout or provider error: untried, so the next pass asks again.
             log.info("Briefing headline for league %s put off (%s)", league.id, type(exc).__name__)
             return changed
-        text = None                                       # a bad key, model or request won't get better: tried
+        # The items don't fit the provider's request limit, and won't until they change: tried.
+        log.warning("Briefing headline for league %s given up (%s)", league.id, exc.kind)
+        text = None
     with key_lock(("briefing", league.id)):
         latest = stored(session, league.id, week)
         if latest and latest.get("built_at") == briefing["built_at"]:        # not rebuilt meanwhile

@@ -28,6 +28,18 @@ def test_lineup_pairs_go_best_with_best_so_no_pair_reads_start_the_worse_player(
     assert [(c.start.player_id, c.bench_id, c.gain) for c in pairs] == [(1, 4, 5.3), (3, 5, 0.4)]
 
 
+@pytest.mark.parametrize("flex_slot", ["W/R/T", "R/T", "W/R"])
+def test_a_yahoo_flex_slot_is_matched_where_projection_order_would_pair_differently(flex_slot):
+    from types import SimpleNamespace as NS
+
+    # Sat: the flex player 4.0 and a WR 8.0. New: FLEX 12.0 and WR 9.0. By projection alone 12.0 would pair with 8.0.
+    by_id = {i: NS(player_id=i, projection=p) for i, p in {1: 12.0, 2: 9.0, 3: 4.0, 4: 8.0}.items()}
+    slots = {3: flex_slot, 4: "WR"}
+    spots = [NS(player_id=i, slot=slots.get(i, "BN"), starting=i in slots) for i in by_id]
+    changes = mt.lineup_changes(spots, {"FLEX": [1], "WR": [2]}, by_id, {})
+    assert [(c.start.player_id, c.bench_id, c.gain) for c in changes] == [(1, 3, 8.0), (2, 4, 1.0)]
+
+
 def test_yahoo_flex_and_defense_slots_pair_with_the_app_slot_names():
     from types import SimpleNamespace as NS
 

@@ -638,8 +638,9 @@ stamp is current, else builds the template-only one and stores it; it never call
 background update (step 5) rebuilds stale briefings and, when an AI provider is configured, makes one
 tool-free call for a 2-3 sentence headline over the items. The headline is kept only when the
 grounding check finds every player and number in the items; with no provider, or when the check
-rejects it, the briefing simply has no headline. A rate limit or an outage is not counted as the
-attempt: the next background pass asks again.
+rejects it, the briefing simply has no headline. A rate limit, a timeout or a provider error is not
+counted as the attempt: the next background pass asks again. Only items too long for the provider's
+request limit count as tried (no retry until the briefing is rebuilt).
 
 ### Kicker and defense projections
 `python -m services.kdst_model --fit` refits these. Both use team profiles (rates shrunk

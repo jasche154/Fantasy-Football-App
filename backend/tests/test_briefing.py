@@ -2,6 +2,7 @@
 from dataclasses import replace
 from datetime import date
 
+import httpx
 import pytest
 from sqlalchemy.orm import sessionmaker
 
@@ -191,13 +192,39 @@ def test_a_rate_limited_headline_is_put_off_and_asked_again_on_the_next_pass(ses
     assert br.headline(session, [], ScriptedLLM([])) is None                   # nothing to sum up: no call
 
 
-def test_a_provider_error_that_will_not_get_better_counts_as_the_attempt(session, league):
+def test_a_request_too_large_for_the_provider_counts_as_the_attempt(session, league, caplog):
     row, _ = league
     week = br.current(session, row.id)["week"]
-    bad_key = ScriptedLLM([llm_client.AgentUnavailable("bad key", kind="provider")])
-    assert br.refresh(session, row.id, bad_key) is True
+    too_large = ScriptedLLM([llm_client.AgentUnavailable("too big", kind="too_large")])
+    with caplog.at_level("WARNING", logger="services.briefing"):
+        assert br.refresh(session, row.id, too_large) is True
     saved = br.stored(session, row.id, week)
     assert saved["headline"] is None and saved["headline_tried"]                 # no call every pass after this
+    assert "given up" in caplog.text
+
+
+@pytest.mark.parametrize("error", [
+    llm_client.AgentUnavailable("timed out", kind="provider"),                   # how the client wraps a timeout or 5xx
+    llm_client.AgentUnavailable("cooling down", kind="provider", retry_after=30),
+    httpx.ConnectError("refused"),
+])
+def test_an_outage_is_not_the_headline_attempt(session, league, error):
+    row, _ = league
+    week = br.current(session, row.id)["week"]
+    assert br.refresh(session, row.id, ScriptedLLM([error])) is False
+    saved = br.stored(session, row.id, week)
+    assert saved["headline"] is None and not saved["headline_tried"]
+
+
+def test_a_real_client_timeout_leaves_the_headline_untried(session, league):
+    row, _ = league
+    week = br.current(session, row.id)["week"]
+
+    def timeout(request):
+        raise httpx.ConnectTimeout("slow", request=request)
+    client = llm_client.GroqClient("key", "model", transport=httpx.MockTransport(timeout))
+    assert br.refresh(session, row.id, client) is False
+    assert not br.stored(session, row.id, week)["headline_tried"]
 
 
 def test_a_headline_that_cannot_be_stored_is_not_counted_as_saved(session, league, monkeypatch):
@@ -220,10 +247,12 @@ def test_a_waiver_row_the_advice_says_to_pass_on_is_left_out():
     assert [i["players"][0]["name"] for i in items] == ["Worth It"]
 
 
-def test_a_briefing_that_could_not_be_stored_is_not_counted_as_saved(session, league, monkeypatch):
+def test_a_briefing_that_could_not_be_stored_is_not_counted_as_saved(session, league, monkeypatch, caplog):
     row, _ = league
     monkeypatch.setattr(br.system_status, "record", lambda session, key, value: False)
-    assert br.refresh(session, row.id, ScriptedLLM([])) is False                # and no headline call was made
+    with caplog.at_level("WARNING", logger="services.briefing"):
+        assert br.refresh(session, row.id, ScriptedLLM([])) is False            # and no headline call was made
+    assert "built but not stored" in caplog.text
     assert br.current(session, row.id)["items"]                                  # a GET still answers
 
 
