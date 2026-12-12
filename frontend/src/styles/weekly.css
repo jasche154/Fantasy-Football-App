@@ -6,6 +6,7 @@
   --source-consensus: light-dark(#a78bfa, #7c6bd6);
   --source-espn: light-dark(#c8102e, #ff6b81);
   --source-model: light-dark(#0f766e, #2dd4bf);
+  --source-sleeper: light-dark(#4338ca, #a5b4fc);
 }
 
 .source--vegas_props { --source-color: var(--source-props); }
@@ -14,6 +15,7 @@
 .source--experts { --source-color: var(--source-consensus); }
 .source--espn { --source-color: var(--source-espn); }
 .source--model { --source-color: var(--source-model); }
+.source--sleeper { --source-color: var(--source-sleeper); }
 
 .weekly-controls {
   display: flex;

@@ -27,7 +27,7 @@ already tilt the model toward easy matchups, and the data says that tilt oversho
 little, so EPA allowed pulls it back. Hence "matchup fine-tune" in explanations.
 
 The factor applies to the model source only. Props and experts already price matchups and their
-levels aren't biased the same way; wind on ESPN and the experts is services/blend_weather.py.
+levels aren't biased the same way; wind on ESPN, Sleeper and the experts is services/blend_weather.py.
 """
 import sys
 from pathlib import Path

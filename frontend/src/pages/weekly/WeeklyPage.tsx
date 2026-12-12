@@ -20,7 +20,7 @@ import { describeSettings } from '../../state/leagueSettings';
 import { useLeagueSettings } from '../../state/SettingsContext';
 import { ScheduleStrengthView } from './ScheduleStrengthView';
 import { StartSit } from './StartSit';
-import { RefreshNotes, SourceWeights } from './SourceWeights';
+import { ModelOnlyNote, RefreshNotes, SourceWeights } from './SourceWeights';
 import { WeeklyTable } from './WeeklyTable';
 
 const WEEKLY_LIMIT = 200;
@@ -160,6 +160,7 @@ export function WeeklyPage() {
                   <SourceWeights weights={data.weights} learnedThrough={data.weights_learned_through ?? null} />
                   <RefreshButton week={data.week} onRefreshed={rankings.reload} />
                 </div>
+                <ModelOnlyNote weights={data.weights} />
                 <RefreshNotes statuses={data.refresh} />
                 <Legend sosTilt={data.sos_tilt} />
                 <WeeklyTable rows={data.results} week={data.week} caption={`${label} projections for ${weekContext(data)}.`} />

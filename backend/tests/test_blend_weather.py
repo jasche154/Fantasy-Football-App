@@ -32,8 +32,8 @@ def test_the_factor_is_bounded_and_never_raises(monkeypatch):
     assert bw.factor("TE", WINDY) == 1.0
 
 
-def test_only_the_espn_and_expert_share_moves(fitted):
-    shares = {"vegas_props": 0.4, "espn": 0.3, "yahoo_consensus": 0.1, "josh_hayden": 0.1, "model": 0.1}
+def test_only_the_espn_sleeper_and_expert_share_moves(fitted):
+    shares = {"vegas_props": 0.4, "espn": 0.2, "sleeper": 0.1, "yahoo_consensus": 0.1, "josh_hayden": 0.1, "model": 0.1}
     f = bw.factor("WR", WINDY)
     assert bw.applied("WR", WINDY, shares) == pytest.approx(1 + 0.5 * (f - 1))
     assert bw.applied("WR", WINDY, {"vegas_props": 0.6, "model": 0.4}) == 1.0

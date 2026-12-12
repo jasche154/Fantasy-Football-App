@@ -1,8 +1,8 @@
-"""Wind on the outside projections in the weekly blend (ESPN and the experts).
+"""Wind on the outside projections in the weekly blend (ESPN, Sleeper and the experts).
 
     blend x (1 + share x (factor - 1)),   factor = 1 + WIND x PASS_SHARE[pos] x wind_over / 10
 
-share is the ESPN and expert groups' part of the player's blend. Vegas props are bought within
+share is the ESPN, Sleeper and expert groups' part of the player's blend. Vegas props are bought within
 two hours of kickoff, when the wind is known, and the model has its own wind term
 (projection_factors), so neither is touched. wind_over is game_features.Conditions.wind_over: mph
 above 10 outdoors, capped at 20, a forecast counting 70%. PASS_SHARE (projection_factors) puts
@@ -39,7 +39,7 @@ from services.weight_learning import group_of
 
 log = logging.getLogger(__name__)
 PATH = Path(__file__).with_name("blend_weather.json")
-OUTSIDE_GROUPS = ("espn", "experts")
+OUTSIDE_GROUPS = ("espn", "sleeper", "experts")    # the fit is on ESPN and Sleeper; the experts lean the same way
 FACTOR_FLOOR = 0.85             # never more than -15% on the outside sources; wind never raises a projection
 POSITIONS = ("QB", "RB", "WR", "TE")
 MIN_POINTS = 3.0                # projections below this are mostly noise in the fit
@@ -73,7 +73,7 @@ def with_step(steps: Sequence[Step], multiplier: float, conditions: Conditions) 
         return tuple(steps)
     kind = "forecast" if conditions.forecast else "game-day"
     step = Step("Wind", f"x{multiplier:.2f}",
-                f"{conditions.wind:.0f} mph {kind} wind at kickoff. ESPN and the experts under-price wind "
+                f"{conditions.wind:.0f} mph {kind} wind at kickoff. ESPN, Sleeper and the experts under-price wind "
                 "in passing games (2018-2025), so their share of the blend is lowered; Vegas props already "
                 "have it and the model has its own wind term.")
     at = next((i + 1 for i, s in enumerate(steps) if s.label == "Source blend"), len(steps))

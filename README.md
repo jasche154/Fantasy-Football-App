@@ -22,8 +22,8 @@ only *explains* numbers that came back from a tool call. Every output is labeled
 - **Data pipeline:** six seasons of weekly stats, Next Gen Stats, expected fantasy points,
   snap counts, cross-platform player IDs, and FantasyPros weekly ECR, loaded into SQLite by one command
 - **Week X rankings:** projected points for the current (or any) week, blended from Vegas
-  player props (highest weight), Yahoo's Josh Norris & Hayden Winks, Yahoo's 40+ expert
-  consensus, ESPN, and a matchup model, with each source's number side by side. Click any
+  player props, Yahoo's Josh Norris & Hayden Winks, Yahoo's 40+ expert consensus, ESPN,
+  Sleeper, and a matchup model, with each source's number side by side. Click any
   column to sort by it. The nav shows the real week (e.g. "Week 8 Rankings"). The first build
   of a week is saved to the local database, so later loads (even after a restart) are instant
 - **Injury-aware projections:**
@@ -206,7 +206,7 @@ Open <http://localhost:5173>. The UI talks to `http://localhost:8000` by default
 | **Dashboard** | Top buy-low and sell-high players with the reason behind each, Sleeper's most-added players, data freshness |
 | **Matchup** | This week's Yahoo opponent. Both starting lineups with projections and ranges, live points as games finish, and your win probability (with Yahoo's for comparison). **Lineup strategy** compares three versions of your lineup: most points, upside (favoring ceilings) and safe (favoring floors). Each is simulated against the opponent, and the one that wins most often is recommended, with the swaps to make. **Updated lineup** at the bottom shows that lineup's projected total and win chance, then your **bench** with each player's projection |
 | **My Team** | Your imported Yahoo team (pick the league if you have several). **Lineup:** starters and bench with this week's projection, range, flags and rest-of-season value; the best lineup under your league's slots, with "Start X over Y (+points)" advice and Start/Sit tags. **Waivers:** players on no roster in your league. **Trades:** fair offers with each real team, built from their roster, teams that need what you'd send first. **Playoffs:** each player's projection for every playoff week (your league's weeks from Yahoo, else 16–18), byes marked, the best lineup per week, your weakest week, and the **Playoff planner**: free agents and players on other teams who beat your weakest starter at each position by 3+ playoff points. **League:** power rankings by lineup strength, record, points for, remaining opponents, simulated playoff odds and projected wins, luck and all-play record, each manager's tendencies (also shown next to each team's trade offers) and tags with their evidence, and **Past trades** graded on the points scored since. **Player news** works like Yahoo's: a news icon next to each player with news, highlighted (with a dot) when there's news from the last 48 hours you haven't opened. Click it for a side panel with his latest notes (headline, summary, analysis, source link); opening it marks the news read (remembered in this browser). The **News feed** below the lineup lists the newest notes across your roster, new ones tagged, and clicking a name opens his panel. **Sync from Yahoo** re-imports now (the app also re-syncs every 6 hours) |
-| **Week X Rankings** | This week's projections by position; pick any week. Each row shows the matchup grade (opponent-adjusted, #1 = easiest), the Vegas implied team total, the blended projection, and every source's number (props, Josh & Hayden, Yahoo, ESPN, model). For finished games, **Actual** shows what each player scored (green beat the projection by 20%+, red missed by 20%+, DNP sat). Click a column header (Proj, Actual, Team total, or any source) to sort by it. **Schedule strength** switches to defenses ranked by adjusted points allowed and each team's upcoming opponents. **Refresh sources** re-pulls Yahoo and ESPN (Vegas props follow their credit budget) |
+| **Week X Rankings** | This week's projections by position; pick any week. Each row shows the matchup grade (opponent-adjusted, #1 = easiest), the Vegas implied team total, the blended projection, and every source's number (props, Josh & Hayden, Yahoo, ESPN, Sleeper, model). For finished games, **Actual** shows what each player scored (green beat the projection by 20%+, red missed by 20%+, DNP sat). Click a column header (Proj, Actual, Team total, or any source) to sort by it. **Schedule strength** switches to defenses ranked by adjusted points allowed and each team's upcoming opponents. **Refresh sources** re-pulls Yahoo, ESPN and Sleeper (Vegas props follow their credit budget). A red note says when no outside source covers the week (the numbers are then the model alone) |
 | **Rankings** | Rest-of-season rankings by position; sort by actual, expected, or projected points, schedule strength, **Playoff SOS** (your league's playoff weeks, else the last three), trade value, or ECR |
 | **Week X → Start / Sit** | Add up to four players. Each shows its projection, floor–ceiling range, injury status, "if <teammate> sits" scenarios, flags, and a **Why?** breakdown. A tiebreaker (most points / safe / upside) decides close calls |
 | **Waiver Wire** | Players rostered in under 10–75% of ESPN leagues, ranked by rest-of-season value, this week's projection, next three matchups, and injury-driven opportunity, with a suggested FAAB bid |
@@ -414,7 +414,7 @@ usage shares know. FTN route participation isn't loaded, so it wasn't tested.
 ### Model adjustments: calibration, EPA matchup, weather
 `python -m services.projection_factors --fit` refits these and prints how they do on held-out seasons.
 - **What it does:** multiplies the model's number, and only the model's (props and experts
-  already price matchups; wind on ESPN and the experts is the next section), by `1 + b . x` per position:
+  already price matchups; wind on ESPN, Sleeper and the experts is the next section), by `1 + b . x` per position:
   - **Calibration:** the raw model runs 3–12% high depending on position.
   - **EPA matchup:** the opponent's EPA allowed per dropback and per run, and its sack rate,
     from data before the week.
@@ -455,13 +455,13 @@ left for the factors to fix.)
 Most of the gain is calibration (getting the level right). The matchup and weather terms add
 a little to ranking; Vegas totals already price in most of what they know.
 
-### Wind on ESPN and the experts
+### Wind on ESPN, Sleeper and the experts
 `python -m services.blend_weather --fit` (`services/blend_weather.py`, `blend_weather.json`).
-- **What it does:** in wind, the ESPN and expert part of a QB's, WR's or TE's blend is lowered by
+- **What it does:** in wind, the ESPN, Sleeper and expert part of a QB's, WR's or TE's blend is lowered by
   `-0.148 x passing share x (mph over 10, capped at 20) / 10`, never more than 15% (a 20+ mph
   game-day wind: QB -12%, WR / TE -14.5%; a forecast counts 70%). Props (bought within 2 hours of
   kickoff, wind known) and the model (its own wind term) are untouched, so the final number moves
-  by that times ESPN's and the experts' share. RBs and kickers get nothing here. "Why?" shows a
+  by that times the share of ESPN, Sleeper and the experts. RBs and kickers get nothing here. "Why?" shows a
   **Wind** step, and the Week X row, the matchup and the Ask AI rows show the kickoff wind and
   temperature when it's windy (15+ mph) or freezing (32°F or colder).
 - **Why:** ESPN's and Sleeper's pre-game projections, 2018-2025, ran high in windy games: actual
@@ -691,20 +691,34 @@ score kickers and defenses with each league's own rules, imported from Yahoo.
 | Injury risk | His own chance to play is under 90% |
 
 ### Week X rankings
-Each player's week projection is a weighted blend of four source groups. These are the
+Each player's week projection is a weighted blend of five source groups. These are the
 starting weights; they're refit after every completed week (see **Learning the weights**).
 
 | Source | Starting weight | How it becomes points |
 |---|---|---|
-| Vegas player props | 30% (never under 15%) | Yardage lines and over/under prices → expected yards; receptions, pass TDs, INTs → Poisson means; anytime-TD price → expected TDs. Scored with your league settings. Missing markets (e.g. an RB's receiving line) are filled from the model |
-| Experts (Yahoo) | 35% | Yahoo's 40+ ranker consensus and Josh Norris & Hayden Winks, each rank converted to points, then averaged. They're correlated Yahoo opinions, so they blend as one source (both still show) |
-| Matchup model | 20% | `base × defense factor^w × (Vegas implied team total ÷ team's scoring average)^0.5`, w = 0.25 at TE and 0 at QB, RB and WR (see Backtest and tuning), keeping the shape of the player's stat line |
-| ESPN | 15% | ESPN's projected stat line, scored with your league settings |
+| Vegas player props | 24% (never under 15%) | Yardage lines and over/under prices → expected yards; receptions, pass TDs, INTs → Poisson means; anytime-TD price → expected TDs. Scored with your league settings. Missing markets (e.g. an RB's receiving line) are filled from the model |
+| Experts (Yahoo) | 28% | Yahoo's 40+ ranker consensus and Josh Norris & Hayden Winks, each rank converted to points, then averaged. They're correlated Yahoo opinions, so they blend as one source (both still show). In 2026 Josh Norris has no weekly ranks at all and Hayden only some weeks, so **Why?** names whoever actually ranked the player ("Hayden Winks (Yahoo)") |
+| Sleeper | 20% | Sleeper's projected stat line (RotoWire numbers, one free request a week), scored with your league settings |
+| Matchup model | 16% | `base × defense factor^w × (Vegas implied team total ÷ team's scoring average)^0.5`, w = 0.25 at TE and 0 at QB, RB and WR (see Backtest and tuning), keeping the shape of the player's stat line |
+| ESPN | 12% | ESPN's projected stat line, scored with your league settings |
+
+- **Why Sleeper, at 20%.** On 2026 weeks 1-12 (1,432 fantasy-relevant player-weeks; Sleeper's numbers
+  are its final pre-game ones from the Replay table, so slightly flattering) adding it at 20%, the others
+  keeping their ratios: RMSE 7.59 -> 7.53, rank correlation within position-week 0.383 -> 0.396, start/sit
+  pairs 57.0% -> 57.9%; refit week by week from earlier weeks only, 7.51 / 0.403 / 58.5%. Over 2020-2025
+  (14,088 player-weeks; ESPN, Sleeper and FantasyPros ranks standing in for the blend, no Yahoo or model
+  history exists): rank correlation 0.346 -> 0.351 at 20%; weights chosen leave-season-out land between
+  0-5% (by RMSE, which barely moves) and 50% (by rank), so 20% is a middle pick, not a fitted one.
+- **FantasyPros weekly ranks were tested and left out.** They are free in the nflverse archive, but on
+  top of Sleeper they added nothing on held-out data: 2026 rank correlation 0.396 -> 0.397 (refit
+  week by week 0.403 -> 0.405, start/sit 58.5% -> 58.4%), better in weeks 7-12 and worse in weeks 1-6;
+  2020-2025 at their best weight +0.001.
 
 - Weights re-balance over the sources a player has (a backup with no props line is
   blended from the rest).
 - **Ranks to points:** rank N at a position gets the Nth best numeric projection (props,
-  ESPN, and model blended) at that position, so "RB3" means RB3-level points. Each expert's
+  ESPN, and model blended; not Sleeper, which made the converted points slightly worse in the
+  2020-2025 check) at that position, so "RB3" means RB3-level points. Each expert's
   rank is converted first and the points averaged (averaging ranks first would understate a
   player two experts disagree on).
 - **Extra schedule tilt:** at RB and TE the blended projection is multiplied by `defense factor^0.1`;
@@ -714,8 +728,15 @@ starting weights; they're refit after every completed week (see **Learning the w
   0.25 or more made QB worse. On the app's own 2026 blend (weeks 4-12, 1,017 player-weeks) no
   tilt was best overall. Matchups are small and noisy: a defense's factor over weeks 1-8 keeps
   only about a quarter of its edge over weeks 9+ at QB and RB, and a sixth at WR and TE.
-- Players on bye are skipped. When outside sources have published the week, players none
-  of them cover are left out too (usually injured or inactive).
+- Players on bye are skipped. When outside sources have published the week (Yahoo, ESPN or
+  Sleeper), players none of them cover are left out too (usually injured or inactive).
+- **Fresh numbers before kickoff:** in the hour before each kickoff the background check
+  re-reads the free sources (Sleeper injury status and projections, Yahoo's weekly ranks, ESPN;
+  never props) and rebuilds the week, so the projections saved before kickoff carry the latest
+  numbers and inactives. A source read in the last 90 minutes is reused, so the 4:05 and 4:25
+  games share one refresh: about 15 requests per kickoff window (Yahoo 12, the rest 1 each).
+  ESPN numbers taken at kickoff beat the same numbers taken 1-4 days earlier (2026 weeks 7-12,
+  518 player-weeks: RMSE 7.47 -> 7.36). This only runs while the API is running.
 - **Props timing:** each game's props are bought once, within 2 hours of kickoff, after
   Sunday-morning injury news (the background check looks every 15 minutes on game days).
   When the month's Odds API credits can't cover every game left, only games with one of
@@ -785,7 +806,9 @@ weights are refit on every week so far (a week's weights only ever use earlier w
    the level, 1,500 "rows" really weighed like ~50,000, and 1,155 player-weeks moved the
    weights by 0.05 points.
 3. **Limits:** props never below 15% (their value is late news the history can't show yet),
-   every other group at least 5%. Under 300 rows, the starting weights stand.
+   every other group at least 5%. Under 300 rows, the starting weights stand. A group no saved
+   row has (Sleeper in weeks saved before it was a source) keeps its starting weight, and weights
+   learned before Sleeper existed give it its 20% and scale the rest down.
 
 Refit on 2026 weeks 1-10 the weights move to about props 25, experts 53, ESPN 17, model 5
 (the model is at its floor). Learned week by week (each week's weights from earlier weeks
@@ -2977,7 +3000,7 @@ Settings come from environment variables or `backend/.env` (never commit it; see
 | `YAHOO_REDIRECT_URI` | `oob` | Must match the Yahoo app setting |
 | `TOKEN_ENCRYPTION_KEY` | — | Fernet key used to encrypt OAuth tokens at rest |
 | `ODDS_API_KEY` | — | Enables Vegas player props in Week X rankings |
-| `WEEKLY_SOURCES` | `["sleeper_status","yahoo_experts","espn","vegas_props"]` | JSON list of outside weekly sources to fetch |
+| `WEEKLY_SOURCES` | `["sleeper_status","yahoo_experts","espn","sleeper","vegas_props"]` | JSON list of outside weekly sources to fetch (`sleeper` = projections, `sleeper_status` = injury tags) |
 | `WEEKLY_AUTO_REFRESH` | `true` | Let `/api/rankings/weekly` refresh the current week's stale sources before answering (never for cross-site requests) |
 | `AUTO_UPDATE` | `true` | While the API runs, load each finished week's stats (updating the learned weights) and save the current week's pre-game projections, checked every 6 hours |
 | `LLM_CHAIN` | `groq` | Comma-separated free providers for the AI chat, tried in order (`groq`, `gemini`, `openrouter`, `ollama`). Providers without a key are skipped |

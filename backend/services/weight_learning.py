@@ -4,15 +4,16 @@ Run from backend/ (populate_stats also runs it after each load):
     python -m services.weight_learning --season 2026            # learn from new completed weeks
     python -m services.weight_learning --season 2026 --dry-run  # show what it would change
 
-Sources are blended in four groups: Vegas props, the experts (Josh & Hayden and Yahoo's
-consensus, averaged as points: they are correlated Yahoo opinions), ESPN and the app's model.
+Sources are blended in five groups: Vegas props, the experts (Josh & Hayden and Yahoo's
+consensus, averaged as points: they are correlated Yahoo opinions), ESPN, Sleeper and the app's model.
 
 After each completed week, the weights are refit on every week so far (rolling origin: a
 week's weights only ever use earlier weeks):
 1. Rows: pre-kickoff projections of fantasy-relevant players (the top 36 at each position
    that week, top 24 at QB) who played, with each group's points and the actual points.
    A group missing from a row is filled with the mean of the groups present, matching how
-   the rankings re-balance over the sources a player has.
+   the rankings re-balance over the sources a player has. A group missing from every row (Sleeper
+   in weeks saved before it was added) keeps its prior weight: the rows say nothing about it.
 2. Fit: least squares shrunk toward the prior (DEFAULT_WEIGHTS) as if the prior were backed
    by PSEUDO_ROWS rows. The sources are 0.9+ correlated, so an unshrunk fit swings wildly.
    The penalty is scaled by how much the sources disagree within a row (not by the points
@@ -49,7 +50,10 @@ from services.schedule_strength import load_schedule
 
 log = logging.getLogger(__name__)
 
-DEFAULT_WEIGHTS = {"vegas_props": 0.30, "experts": 0.35, "espn": 0.15, "model": 0.20}
+# Sleeper's 0.20 comes from held-out checks (README, "Week X rankings"): 2026 weeks 1-12 rank correlation
+# 0.383 -> 0.396; 2020-2025 (ESPN + FantasyPros stand-ins) 0.346 -> 0.351. The other four keep their ratios.
+DEFAULT_WEIGHTS = {"vegas_props": 0.24, "experts": 0.28, "espn": 0.12, "sleeper": 0.20, "model": 0.16}
+LATER_GROUPS = ("sleeper",)    # groups added after weights were first learned: older rows get the default
 # Displayed sources that blend as one group (each converted to points first, then averaged).
 SOURCE_GROUPS = {"josh_hayden": "experts", "yahoo_consensus": "experts"}
 PSEUDO_ROWS = 1500         # how many player-weeks of evidence the prior counts as
@@ -136,9 +140,15 @@ def constrain(weights: Mapping[str, float]) -> dict[str, float]:
 def fit_pooled(samples: Sequence[Sample], prior: Mapping[str, float] = DEFAULT_WEIGHTS,
                pseudo_rows: float = PSEUDO_ROWS) -> dict[str, float]:
     """Ridge least squares toward the prior on all rows (missing groups filled with the row mean)."""
-    keys = list(prior)
     if len(samples) < MIN_POOLED_ROWS:
         return dict(prior)
+    absent = {k: v for k, v in prior.items() if not any(k in s.sources for s in samples)}
+    if absent and len(absent) < len(prior):
+        rest = {k: v for k, v in prior.items() if k not in absent}
+        total = sum(rest.values())
+        fitted = fit_pooled(samples, {k: v / total for k, v in rest.items()}, pseudo_rows)
+        return constrain({**{k: v * (1 - sum(absent.values())) for k, v in fitted.items()}, **absent})
+    keys = list(prior)
     x = np.zeros((len(samples), len(keys)))
     for row, sample in enumerate(samples):
         present = [sample.sources[k] for k in keys if k in sample.sources]
@@ -183,9 +193,12 @@ def effective_weights(session: Session, season: int | None = None,
     if latest is None:
         return dict(DEFAULT_WEIGHTS), None
     learned = json.loads(latest.weights)
-    if not set(DEFAULT_WEIGHTS) <= set(learned):
+    missing = set(DEFAULT_WEIGHTS) - set(learned)
+    if missing - set(LATER_GROUPS):
         return dict(DEFAULT_WEIGHTS), None          # learned under the old five-source blend
-    return {k: learned[k] for k in DEFAULT_WEIGHTS}, latest
+    added = sum(DEFAULT_WEIGHTS[k] for k in missing)  # learned before a later group existed: it gets its default
+    return constrain({k: DEFAULT_WEIGHTS[k] if k in missing else learned[k] * (1 - added)
+                      for k in DEFAULT_WEIGHTS}), latest
 
 
 def position_weights(session: Session, season: int | None = None,

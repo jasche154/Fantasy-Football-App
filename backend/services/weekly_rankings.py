@@ -3,8 +3,8 @@
     projection = sum(weight * group points) / sum(weights of the groups that cover the player)
                  * sos_factor ** FINAL_SOS_TILT[position]
 
-Sources blend in four groups (services/weight_learning.py): Vegas props, the experts (Josh &
-Hayden and Yahoo's consensus, averaged), ESPN and the app's model; their weights are learned.
+Sources blend in five groups (services/weight_learning.py): Vegas props, the experts (Josh &
+Hayden and Yahoo's consensus, averaged), ESPN, Sleeper and the app's model; their weights are learned.
 Expert sources publish ranks, not points; each expert's rank N is converted to the points of
 the Nth best numeric projection (props / ESPN / model blend) at that position before any
 averaging, so a ranker's opinion moves a player exactly as far as their rank implies. Sources are read from the
@@ -12,6 +12,7 @@ weekly_source_projections snapshot (see services.weekly_refresh), so this module
 touches the network.
 """
 import json
+import logging
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from database.models import DataLoad, GameForecast, InjuryReport, NflGame, PlayerStatus, WeeklySourceProjection
-from integrations import espn, odds_api, yahoo_experts
+from integrations import espn, odds_api, sleeper_projections, yahoo_experts
 from services import blend_weather, projection_factors, props_calibration, rankings_store, score_ranges
 from services.game_features import UNKNOWN, Conditions, conditions_for, team_profiles
 from services.projection_factors import inputs_for
@@ -40,6 +41,8 @@ from services.weekly_model import (
     Matchup, matchup_for, model_stats, points_from_stats, props_line, snap_trend, weekly_rate,
 )
 
+log = logging.getLogger(__name__)
+
 # The starting weights. Each completed week nudges them toward what actually predicted best
 # (services/weight_learning.py); WeeklyRankings.weights holds the ones a build used.
 WEIGHTS = DEFAULT_WEIGHTS
@@ -52,7 +55,8 @@ FINAL_SOS_TILT = {"QB": 0.0, "RB": 0.1, "WR": 0.0, "TE": 0.1}
 FIRST_WEEK, LAST_WEEK = 1, 18
 SOURCE_LABELS = {"vegas_props": "Vegas player props", "josh_hayden": "Josh & Hayden (Yahoo)",
                  "model": "Matchup model", "yahoo_consensus": "Yahoo expert consensus", "espn": "ESPN",
-                 "experts": "Experts (Yahoo consensus, Josh & Hayden)"}
+                 "sleeper": "Sleeper", "experts": "Experts (Yahoo consensus, Josh & Hayden)"}
+OUTSIDE_GROUPS = ("vegas_props", "experts", "espn", "sleeper")
 
 
 @dataclass(frozen=True)
@@ -108,13 +112,19 @@ class _Candidate:
     team: str | None
     props: dict | None = None
     espn: dict | None = None
+    sleeper: dict | None = None
     expert_ranks: dict = field(default_factory=dict)
     pct_rostered: float | None = None
 
     @property
+    def covers_week(self) -> bool:
+        """Listed by a source that covers the whole week (props alone may be just Thursday's game)."""
+        return self.espn is not None or self.sleeper is not None or bool(self.expert_ranks)
+
+    @property
     def has_outside_row(self) -> bool:
         """Some outside source lists the player this week (evidence they're active)."""
-        return self.props is not None or self.espn is not None or bool(self.expert_ranks)
+        return self.props is not None or self.covers_week
 
 
 def _load_sources(session: Session, season: int, week: int, scoring: str) -> dict[int, _Candidate]:
@@ -135,6 +145,9 @@ def _load_sources(session: Session, season: int, week: int, scoring: str) -> dic
         elif row.source == espn.SOURCE:
             candidate.espn = json.loads(row.stats or "{}")
             candidate.pct_rostered = row.pct_rostered
+        elif row.source == sleeper_projections.SOURCE:
+            candidate.team = row.team or candidate.team       # Sleeper's row carries this week's team
+            candidate.sleeper = json.loads(row.stats or "{}")
         elif row.source == yahoo_experts.SOURCE and row.rank is not None:
             candidate.expert_ranks[row.expert] = row.rank
     return candidates
@@ -201,6 +214,8 @@ def _numeric_sources(candidate: _Candidate, matchup: Matchup, rate: float | None
         sources["vegas_props"] = SourceValue(points_from_stats(props, candidate.position, scoring))
     if candidate.espn:
         sources["espn"] = SourceValue(points_from_stats(candidate.espn, candidate.position, scoring))
+    if candidate.sleeper:
+        sources["sleeper"] = SourceValue(points_from_stats(candidate.sleeper, candidate.position, scoring))
     return sources
 
 
@@ -218,6 +233,12 @@ def _expert_sources(candidate: _Candidate, curve: list[float]) -> dict[str, Sour
     if consensus is not None:
         sources["yahoo_consensus"] = SourceValue(round(_rank_to_points(curve, consensus), 2), consensus)
     return sources
+
+
+def _labels(candidate: _Candidate) -> Mapping[str, str]:
+    """SOURCE_LABELS, with "Josh & Hayden" naming only the experts who actually ranked this player."""
+    names = [name for expert, name in yahoo_experts.JOSH_AND_HAYDEN.items() if expert in candidate.expert_ranks]
+    return {**SOURCE_LABELS, "josh_hayden": f"{' & '.join(names)} (Yahoo)"} if len(names) == 1 else SOURCE_LABELS
 
 
 def _ranked(players: list[WeeklyPlayer]) -> tuple[WeeklyPlayer, ...]:
@@ -290,7 +311,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         if adjusted.projection <= 0:
             continue                                   # ruled out
         steps = explain(candidate.name, candidate.position, rates.get(candidate.player_id),
-                        valuation.priors.get(candidate.player_id), matchup, sources, own_weights, SOURCE_LABELS,
+                        valuation.priors.get(candidate.player_id), matchup, sources, own_weights, _labels(candidate),
                         combined, tilt, adjusted, context.boosts.get(candidate.player_id, ()),
                         context.returning.get(candidate.player_id, ()),
                         snap_trend(seasons[candidate.player_id]) if candidate.player_id in seasons else 0.0)
@@ -369,9 +390,9 @@ def build_weekly_rankings(session: Session, league: LeagueSettings, week: int | 
 
 def _build(session: Session, league: LeagueSettings, valuation: Valuation, week: int) -> WeeklyRankings:
     candidates = _load_sources(session, valuation.season, week, league.scoring)
-    # Only Yahoo/ESPN cover the whole week; props alone (e.g. just Thursday's game) don't
+    # Only Yahoo/ESPN/Sleeper cover the whole week; props alone (e.g. just Thursday's game) don't
     # say anything about who is active in the other games.
-    has_outside_sources = any(c.espn is not None or c.expert_ranks for c in candidates.values())
+    has_outside_sources = any(c.covers_week for c in candidates.values())
     _add_model_players(candidates, valuation)
     rates = player_rates(valuation)
     # Sleeper tags and today's depth chart describe now, so they only apply to the current week.
@@ -386,6 +407,9 @@ def _build(session: Session, league: LeagueSettings, valuation: Valuation, week:
                     prop_factors=props_calibration.factors_for(session, valuation.season, week))
     counts = {key: sum(1 for p in players if key in grouped({k: v.points for k, v in p.sources.items()}))
               for key in weights}
+    if players and not any(counts.get(key) for key in OUTSIDE_GROUPS):
+        log.warning("Week %s %s rankings use the model alone: no outside source is stored for that week",
+                    week, valuation.season)
     return WeeklyRankings(season=valuation.season, week=week, scoring=league.scoring,
                           players=players, source_counts=counts, context=context, weights=weights,
                           weights_learned_through=learned.week if learned else None)

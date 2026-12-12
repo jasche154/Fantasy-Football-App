@@ -4,7 +4,7 @@ import type { TradeResult } from './trade';
 
 /* ---------- Week X rankings & schedule strength ---------- */
 
-export type WeeklySourceKey = 'vegas_props' | 'josh_hayden' | 'model' | 'yahoo_consensus' | 'espn' | 'experts';
+export type WeeklySourceKey = 'vegas_props' | 'josh_hayden' | 'model' | 'yahoo_consensus' | 'espn' | 'sleeper' | 'experts';
 
 export interface WeeklySourceWeight {
   key: WeeklySourceKey;

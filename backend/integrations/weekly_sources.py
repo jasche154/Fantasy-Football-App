@@ -1,4 +1,4 @@
-"""Shared plumbing for the outside weekly sources (Vegas props, Yahoo experts, ESPN).
+"""Shared plumbing for the outside weekly sources (Vegas props, Yahoo experts, ESPN, Sleeper).
 
 Each source module fetches one week, turns it into WeeklySourceProjection rows, and stores
 them with `replace_snapshot`, which swaps out that (season, week, source) only after a
@@ -82,10 +82,11 @@ class PlayerMatcher:
 
     def __init__(self, session: Session):
         rows = session.execute(select(Player.id, Player.full_name, Player.position, Player.nfl_team,
-                                      Player.yahoo_player_id, Player.espn_player_id)
+                                      Player.yahoo_player_id, Player.espn_player_id, Player.sleeper_player_id)
                                .where(Player.position.in_(POSITIONS))).all()
         self.by_yahoo = {r.yahoo_player_id: r.id for r in rows if r.yahoo_player_id}
         self.by_espn = {r.espn_player_id: r.id for r in rows if r.espn_player_id}
+        self.by_sleeper = {r.sleeper_player_id: r.id for r in rows if r.sleeper_player_id}
         self.position = {r.id: r.position for r in rows}
         self.team = {r.id: r.nfl_team for r in rows}
         self.by_name: dict[str, list[_Candidate]] = {}
@@ -95,12 +96,14 @@ class PlayerMatcher:
 
     def match(self, name: str, team: str | None = None, position: str | None = None,
               yahoo_id: str | None = None, espn_id: str | None = None,
-              teams: Iterable[str] = ()) -> int | None:
+              teams: Iterable[str] = (), sleeper_id: str | None = None) -> int | None:
         """`teams` narrows name matches to any of several teams (e.g. both sides of a game)."""
         if yahoo_id and yahoo_id in self.by_yahoo:
             return self.by_yahoo[yahoo_id]
         if espn_id and espn_id in self.by_espn:
             return self.by_espn[espn_id]
+        if sleeper_id and sleeper_id in self.by_sleeper:
+            return self.by_sleeper[sleeper_id]
         candidates = self.by_name.get(normalize_name(name), [])
         if position:
             candidates = [c for c in candidates if c.position == position] or candidates
