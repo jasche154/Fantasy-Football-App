@@ -66,3 +66,20 @@ def test_stacks_widen_the_spread_and_results_respect_sitting_and_final_games():
                                                                                            actual=17.5)], rng, 500)
     assert (scores[:, 0] == 0).all() and (scores[:, 1] == 17.5).all()
     assert matchup_sim.win_probability([_player(7, "RB", "A", "B", mean=25)], [_player(8, "RB", "C", "D", mean=8)]) > 0.9
+
+
+def test_active_games_count_snaps_without_a_stat_line_as_zero():
+    # A blocking tight end with snaps and no catch played and scored 0: the fit must see that game.
+    targets = [SimpleNamespace(position="TE", player_id=1, week=5, if_active=6.0),
+               SimpleNamespace(position="TE", player_id=2, week=5, if_active=7.0),   # inactive: no line, no snaps
+               SimpleNamespace(position="WR", player_id=3, week=5, if_active=0.0)]
+    actual = {(1, 5): 0.0, (3, 5): 4.0}
+    assert score_ranges.active_games(targets, actual) == [("TE", 6.0, 0.0)]
+
+
+def test_a_projection_above_the_top_fitted_tier_uses_that_tier(monkeypatch):
+    top = [0.3, 0.4, 0.6, 1.0, 1.3, 1.7, 2.0]
+    monkeypatch.setattr(score_ranges, "stored", lambda: {"TE": {
+        "all": [0.0, 0.2, 0.4, 0.9, 1.4, 2.0, 2.4],
+        "tiers": [{"min": 4.0, "max": 12.0, "q": [0.0] * 7}, {"min": 12.0, "max": 16.0, "q": top}]}})
+    assert score_ranges.ratios_for("TE", 18.0) == top       # too few 16+ games for a tier of their own

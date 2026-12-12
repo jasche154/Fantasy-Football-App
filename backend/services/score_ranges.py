@@ -7,6 +7,9 @@ For each position and projection tier, the 5th/10th/25th/50th/75th/90th/95th per
     actual points / if-active projection
 over every game the player was active, low-snap games and zeros included (the old ranges
 only used games with 50%+ snaps, so 25% of players landed below their "10th percentile").
+"Active" is what accuracy reports count (projection_eval.actual_points): a game with offensive
+snaps but no stat line is a 0. Box scores leave those games out (mostly blocking tight ends), and
+fitting without them put 18% of 2026 tight-end games below the floor instead of 10%.
 The model's projections come from services/backtest.py (point in time, no look-ahead). The
 blend misses by about 5% less than the model, so each quantile's distance from the median
 is scaled by BLEND_SHRINK.
@@ -93,6 +96,9 @@ def ratios_for(position: str, if_active: float) -> list[float] | None:
     for tier in ranges["tiers"]:
         if tier["min"] <= if_active < (tier["max"] if tier["max"] is not None else float("inf")):
             return list(tier["q"])
+    tiers = ranges["tiers"]
+    if tiers and if_active >= tiers[-1]["min"]:
+        return list(tiers[-1]["q"])         # above the top tier with enough games: its spread, not all games'
     if if_active < LOW_TIER["max"]:
         return list(LOW_TIER["q"])
     return list(ranges["all"])
@@ -186,6 +192,13 @@ def coverage(rows: Iterable[tuple[str, float, float]]) -> dict:
     return {"n": n, "below_floor": round(below / n, 3) if n else None, "above_ceiling": round(above / n, 3) if n else None}
 
 
+def active_games(targets: Iterable, actual: Mapping[tuple[int, int], float]) -> list[tuple[str, float, float]]:
+    """(position, if_active, points) for every backtest projection whose player was active: in the box
+    score, or with offensive snaps and no stat line (0 points). `actual` is projection_eval.actual_points."""
+    return [(t.position, t.if_active, actual[(t.player_id, t.week)]) for t in targets
+            if t.if_active > 0 and (t.player_id, t.week) in actual]
+
+
 def _seasons(text: str) -> list[int]:
     first, _, last = text.partition("-")
     return list(range(int(first), int(last or first) + 1))
@@ -194,6 +207,7 @@ def _seasons(text: str) -> list[int]:
 def main(argv: list[str] | None = None) -> None:
     from database.db import engine
     from services.backtest import load_season, run
+    from services.projection_eval import actual_points
     from services.weekly_model import WeeklyModelSettings
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -204,9 +218,8 @@ def main(argv: list[str] | None = None) -> None:
     with Session(engine) as session:
         for season in _seasons(args.seasons):
             targets = run(session, load_season(session, season), WeeklyModelSettings())
-            for t in targets:
-                if t.played and t.if_active > 0:          # every active game, zeros and low snaps included
-                    pairs.setdefault(t.position, []).append((t.if_active, t.actual / t.if_active))
+            for position, if_active, actual in active_games(targets, actual_points(session, season, "ppr")):
+                pairs.setdefault(position, []).append((if_active, actual / if_active))
             log.info("%s: %d games", season, len(targets))
     positions = fit(pairs)
     PATH.write_text(json.dumps({"seasons": args.seasons, "levels": LEVELS, "blend_shrink": BLEND_SHRINK,
