@@ -615,7 +615,7 @@ so opening it is instant and costs no AI quota. Nothing new is computed; each it
 engine above and is written from a fixed template (no AI): the matchup (opponent, win probability,
 both projections; left out when Yahoo's scoreboard can't be read), each change to your best lineup
 (locked players never move), alerts for active, unlocked roster players with an injury tag or under
-90% to play, up to three waiver adds worth at least 1 lineup point with the named drop and the
+90% to play and for starters whose game has notable wind or cold, up to three waiver adds worth at least 1 lineup point with the named drop and the
 bid / claim / wait call for your league type, and the single best league trade that clears the trade
 list's own bar (none after the deadline). Each item links to the view that acts on it.
 
