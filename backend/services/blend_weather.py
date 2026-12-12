@@ -32,7 +32,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from services.game_features import Conditions, conditions_for
+from services.game_features import Conditions, conditions_for, weather_unknown
 from services.projection_factors import PASS_SHARE
 from services.weekly_adjust import Step
 from services.weight_learning import group_of
@@ -113,7 +113,7 @@ def collect(session, seasons: Sequence[int]) -> list[dict]:
         points, game_id = actual.get(key, (None, None))
         game = games.get(game_id)
         conditions = conditions_for(game)
-        if game is None or (not conditions.indoors and conditions.wind is None):
+        if game is None or weather_unknown(conditions):
             continue
         proj = sum(values) / len(values)
         if proj >= MIN_POINTS:

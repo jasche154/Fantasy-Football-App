@@ -55,8 +55,8 @@ export function AskPage() {
   };
 
   const handleAskAgain = async () => {
-    const outcome = await chat.askAgain();
-    if (outcome === 'ok' || outcome === 'failed') inputRef.current?.focus();   // the button is gone or replaced
+    await chat.askAgain();
+    inputRef.current?.focus();   // the button is gone or replaced, whatever the outcome
   };
 
   const latest = chat.entries[chat.entries.length - 1];

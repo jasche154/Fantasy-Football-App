@@ -75,5 +75,8 @@ def render(name: str, arguments: dict[str, str] | None) -> tuple[str, str]:
     if name == "evaluate_trade":
         values = {**values, **{k: ", ".join(f'"{p.strip()}"' for p in values[k].split(",") if p.strip())
                                for k in ("give", "get")}}
+        for k in ("give", "get"):
+            if not values[k]:                                    # "," alone names nobody
+                raise ValueError(f"The {name} prompt needs the {k!r} argument.")
     values["position_hint"] = f' with position="{values["position"]}"' if values.get("position") else ""
     return prompt.description, prompt.text(values)

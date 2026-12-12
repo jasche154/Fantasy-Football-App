@@ -146,7 +146,8 @@ def _load_sources(session: Session, season: int, week: int, scoring: str) -> dic
             candidate.espn = json.loads(row.stats or "{}")
             candidate.pct_rostered = row.pct_rostered
         elif row.source == sleeper_projections.SOURCE:
-            candidate.team = row.team or candidate.team       # Sleeper's row carries this week's team
+            if candidate.props is None:                       # props know this week's team best
+                candidate.team = row.team or candidate.team   # Sleeper's row carries it too
             candidate.sleeper = json.loads(row.stats or "{}")
         elif row.source == yahoo_experts.SOURCE and row.rank is not None:
             candidate.expert_ranks[row.expert] = row.rank
@@ -166,9 +167,10 @@ def _weighted(values: Mapping[str, float], weights: Mapping[str, float] = WEIGHT
     return sum(weights.get(k, 0.0) * v for k, v in groups.items()) / total if total else None
 
 
-def model_factors(session: Session, season: int,
-                  week: int) -> Callable[[str, str | None, str], tuple[float, str, Conditions]]:
-    """(factor, reasons, kickoff conditions) for the model source: calibration, opponent EPA / pass rush, weather."""
+def model_factors(session: Session, season: int, week: int,
+                  before_kickoff: bool = False) -> Callable[[str, str | None, str], tuple[float, str, Conditions]]:
+    """(factor, reasons, kickoff conditions) for the model source: calibration, opponent EPA / pass rush, weather.
+    `before_kickoff`: a rebuild of a played week reads its weather as a forecast (no game-day hindsight)."""
     profiles = team_profiles(session, season, week)
     games = {}
     for game in session.scalars(select(NflGame).where(NflGame.season == season, NflGame.week == week)):
@@ -176,7 +178,7 @@ def model_factors(session: Session, season: int,
     forecast = forecasts(session, [g.game_id for g in games.values()])
 
     def factor_for(position: str, team: str | None, opponent: str) -> tuple[float, str, Conditions]:
-        conditions = conditions_for(games.get(team or ""), forecast)
+        conditions = conditions_for(games.get(team or ""), forecast, before_kickoff)
         inputs = inputs_for(profiles, opponent, conditions)
         return projection_factors.factor(position, inputs), projection_factors.describe(position, inputs), conditions
 

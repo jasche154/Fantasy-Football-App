@@ -58,15 +58,26 @@ class Conditions:
 UNKNOWN = Conditions(indoors=False, temp=None, wind=None)
 
 
-def conditions_for(game: NflGame | None, forecast: Mapping[str, Conditions] | None = None) -> Conditions:
-    """Recorded conditions for a played game; the forecast (by game_id) for an upcoming one."""
+def conditions_for(game: NflGame | None, forecast: Mapping[str, Conditions] | None = None,
+                   before_kickoff: bool = False) -> Conditions:
+    """Recorded conditions for a played game; the forecast (by game_id) for an upcoming one.
+    `before_kickoff` (a point-in-time rebuild of a played week): what was known then, so the stored
+    forecast, else the recorded numbers counted as a forecast, never the measurement at full strength."""
     if game is None:
         return UNKNOWN
     if is_indoors(game.roof):
         return Conditions(True, None, None)
+    known = (forecast or {}).get(game.game_id)
+    if before_kickoff and known is not None:
+        return known
     if game.wind is not None or game.temp is not None:
-        return Conditions(False, game.temp, game.wind)
-    return (forecast or {}).get(game.game_id, UNKNOWN)
+        return Conditions(False, game.temp, game.wind, forecast=before_kickoff)
+    return known or UNKNOWN
+
+
+def weather_unknown(conditions: Conditions) -> bool:
+    """An outdoor game with no wind on record: a fit must skip it, not read it as calm."""
+    return not conditions.indoors and conditions.wind is None
 
 
 @dataclass

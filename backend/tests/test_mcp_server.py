@@ -90,6 +90,8 @@ def test_mcp_prompt_errors_are_invalid_params(server):
     missing = asyncio.run(scenario("evaluate_trade", {"give": "Bijan Robinson"}))
     assert unknown is not None and "Unknown prompt" in unknown.message
     assert missing is not None and "'get'" in missing.message
+    empty = asyncio.run(scenario("evaluate_trade", {"give": ",", "get": "Bijan Robinson"}))
+    assert empty is not None and "'give'" in empty.message
 
 
 def test_every_tool_a_prompt_names_is_registered():

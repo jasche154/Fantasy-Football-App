@@ -51,6 +51,21 @@ def test_conditions_use_records_then_forecasts_and_ignore_domes():
     assert gf.conditions_for(upcoming) == gf.UNKNOWN and gf.conditions_for(None) == gf.UNKNOWN
 
 
+def test_a_rebuild_of_a_played_week_reads_its_weather_as_a_forecast():
+    played = NflGame(game_id="g2", roof="outdoors", wind=22.0, temp=25.0)
+    rebuilt = gf.conditions_for(played, before_kickoff=True)
+    assert rebuilt.forecast and rebuilt.wind_over == pytest.approx(10 * gf.FORECAST_WIND_KEEP)
+    stored = {"g2": gf.Conditions(False, 30.0, 14.0, forecast=True)}       # what was forecast that week wins
+    assert gf.conditions_for(played, stored, before_kickoff=True) is stored["g2"]
+    assert gf.conditions_for(played, stored).wind == 22.0                    # a live read keeps the measurement
+
+
+def test_an_outdoor_game_without_recorded_wind_is_unknown_not_calm():
+    assert gf.weather_unknown(gf.conditions_for(NflGame(game_id="g5", roof="outdoors")))
+    assert not gf.weather_unknown(gf.conditions_for(NflGame(game_id="g6", roof="dome")))
+    assert not gf.weather_unknown(gf.conditions_for(NflGame(game_id="g7", roof="outdoors", wind=3.0, temp=60.0)))
+
+
 def test_a_forecast_counts_seventy_percent_and_a_blank_roof_is_indoors():
     assert gf.Conditions(False, 30.0, 18.0, forecast=True).wind_over == pytest.approx(8 * gf.FORECAST_WIND_KEEP)
     assert gf.Conditions(False, 30.0, 35.0, forecast=True).wind_over == pytest.approx(10 * gf.FORECAST_WIND_KEEP)

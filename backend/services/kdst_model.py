@@ -49,7 +49,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database.models import KickerGame, NflGame, TeamGameStats
-from services.game_features import Conditions, TeamProfiles, conditions_for, team_profiles
+from services.game_features import Conditions, TeamProfiles, conditions_for, team_profiles, weather_unknown
 from services.projections import FIRST_SEASON
 
 log = logging.getLogger(__name__)
@@ -291,6 +291,8 @@ def collect(session: Session, seasons) -> list[dict]:
                 if implied is None or opp_implied is None:
                     continue
                 conditions = conditions_for(game)
+                if weather_unknown(conditions):
+                    continue                    # no wind on record is not a calm game
                 rows.append({
                     "season": season, "week": week, "team": team, "opponent": opponent, "implied": implied,
                     "opp_implied": opp_implied,

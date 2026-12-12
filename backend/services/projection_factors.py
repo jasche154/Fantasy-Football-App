@@ -118,7 +118,7 @@ def collect_rows(session, seasons) -> list[dict]:
 
     from database.models import NflGame
     from services import backtest as bt
-    from services.game_features import conditions_for, team_profiles
+    from services.game_features import conditions_for, team_profiles, weather_unknown
     from services.weekly_model import WeeklyModelSettings
 
     rows = []
@@ -134,11 +134,11 @@ def collect_rows(session, seasons) -> list[dict]:
             profiles = team_profiles(session, season, week)
             for t in targets:
                 game, opponent = games.get((week, before[t.player_id].team), (None, None))
-                if game is None:
-                    continue
+                if game is None or weather_unknown(conditions := conditions_for(game)):
+                    continue                    # no wind on record is not a calm game
                 rows.append({"season": season, "pos": t.position, "actual": t.actual, "projected": t.projected,
                              "if_active": t.if_active, "played": t.played, "week": week,
-                             "x": inputs_for(profiles, opponent, conditions_for(game)).vector()})
+                             "x": inputs_for(profiles, opponent, conditions).vector()})
     return rows
 
 

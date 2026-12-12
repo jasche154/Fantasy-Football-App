@@ -58,7 +58,7 @@ export function ModelOnlyNote({ weights }: { weights: readonly WeeklySourceWeigh
   const outside = weights.filter((source) => source.key !== 'model');
   if (outside.length === 0 || outside.some((source) => source.players > 0)) return null;
   return (
-    <p className="refresh-note refresh-note--error" role="alert">
+    <p className="refresh-note refresh-note--error" role="status">
       <Icon name="alert" size={14} />
       <span>
         <strong>No outside source is loaded for this week.</strong> These are the app’s model alone, which ranks

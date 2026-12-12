@@ -257,7 +257,7 @@ describe('WeeklyPage', () => {
     const quiet = weekly(7).weights.map((w) => ({ ...w, players: w.key === 'model' ? 2 : 0 }));
     mockFetch([META_ROUTE, { path: '/api/rankings/weekly', reply: json(weekly(7, { weights: quiet, results: [sleeperRow] })) }]);
     renderWithProviders(<WeeklyPage />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('No outside source is loaded for this week.');
+    expect(await screen.findByText(/No outside source is loaded/)).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: /Sleeper/ })).toBeInTheDocument();
     expect(screen.getByText('17.3')).toBeInTheDocument();
   });

@@ -86,7 +86,7 @@ def cache_key(session: Session, history: Sequence[dict], memory: Sequence[str], 
 def cacheable(reply: AgentReply) -> bool:
     known = {tool.name for tool in TOOLS} - NOT_CACHEABLE_TOOLS
     return (reply.stop_reason == "answer" and not reply.unverified
-            and all(call.name in known for call in reply.tool_calls))
+            and all(call.ok and call.name in known for call in reply.tool_calls))
 
 
 def get(key: tuple) -> AgentReply | None:

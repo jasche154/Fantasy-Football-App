@@ -198,6 +198,45 @@ def test_refresh_adds_the_headline_once_and_skips_an_unchanged_stamp(session, le
     assert br.refresh_all(session, 2027, llm) == 0                              # an older season's league is skipped
 
 
+def test_a_briefing_built_while_yahoo_was_down_is_rebuilt_after_a_while(session, league, monkeypatch):
+    row, _ = league
+
+    def down(session, league_id):
+        raise br._ScoreboardUnreachable
+    monkeypatch.setattr(br, "_matchup", down)
+    first = br.current(session, row.id)
+    assert first["matchup_missing"] and "matchup" not in kinds(first)
+    assert br.current(session, row.id)["built_at"] == first["built_at"]          # not on every request
+    monkeypatch.setattr(br, "MATCHUP_RETRY_SECONDS", 0)
+    monkeypatch.setattr(br, "_matchup", lambda session, league_id: br.matchup_item(MATCHUP))
+    again = br.current(session, row.id)
+    assert kinds(again)[0] == "matchup" and not again["matchup_missing"]
+
+
+def test_a_rebuild_with_the_same_items_keeps_the_headline(session, league, monkeypatch):
+    row, _ = league
+    briefing = br.current(session, row.id)
+    br.save(session, {**briefing, "headline": "Start RB Player 01.", "headline_tried": True})
+    monkeypatch.setattr(br, "stamp", lambda session, league: (briefing["week"], "another-stamp"))
+    rebuilt = br.current(session, row.id)
+    assert rebuilt["stamp"] == "another-stamp" and rebuilt["headline"] == "Start RB Player 01."
+    assert rebuilt["headline_tried"]
+
+
+def test_the_template_briefing_is_saved_before_the_headline_call(session, league):
+    row, _ = league
+    week = br.stamp(session, row)[0]
+    seen = []
+
+    class Watching:
+        def complete(self, messages, tools):
+            seen.append(br.stored(session, row.id, week))                        # what a GET would get meanwhile
+            return {"content": ""}
+    assert br.refresh(session, row.id, Watching())
+    assert seen and seen[0]["items"] and seen[0]["headline"] is None
+    assert br.stored(session, row.id, week)["headline_tried"]
+
+
 def test_refresh_without_a_provider_still_stores_the_template_briefing(session, league, monkeypatch):
     row, _ = league
     monkeypatch.setattr(llm_client, "build_llm_client", lambda settings: None)

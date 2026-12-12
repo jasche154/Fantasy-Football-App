@@ -73,6 +73,8 @@ def test_only_clean_answers_are_cacheable():
     assert not agent_cache.cacheable(reply(stop_reason="out_of_rounds"))
     assert not agent_cache.cacheable(reply(tool_calls=(ToolCallTrace(name="remember", arguments={}, ok=True),)))
     assert not agent_cache.cacheable(reply(tool_calls=(ToolCallTrace(name="set_lineup", arguments={}, ok=True),)))
+    failed = ToolCallTrace(name="get_my_team", arguments={}, ok=False)       # "couldn't reach Yahoo" must not stick
+    assert not agent_cache.cacheable(reply(tool_calls=(read, failed)))
 
 
 def test_key_covers_league_and_memory(session):

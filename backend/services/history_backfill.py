@@ -89,7 +89,7 @@ def project_week(session: Session, league: LeagueSettings, week: int):
     weights, _ = effective_weights(session, valuation.season, week)
     return blend(candidates, valuation, week, league, require_outside_source=has_outside_sources,
                  context=context, rates=rates, weights=weights,
-                 factor_for=model_factors(session, valuation.season, week),
+                 factor_for=model_factors(session, valuation.season, week, before_kickoff=True),
                  weights_by_position=position_weights(session, valuation.season, week),
                  shapes=score_ranges.shape_inputs(session, valuation.season, candidates, before_week=week),
                  prop_factors=props_calibration.factors_for(session, valuation.season, week))
