@@ -46,7 +46,7 @@ function weekly(week: number, overrides: Partial<WeeklyRankingsResponse> = {}): 
       { key: 'yahoo_consensus', label: 'Yahoo expert consensus', weight: 0.1, players: 0 },
       { key: 'espn', label: 'ESPN', weight: 0.1, players: 0 },
     ],
-    sos_tilt: 0.25,
+    sos_tilt: { QB: 0, RB: 0.1, WR: 0, TE: 0.1 },
     refresh: {
       yahoo_experts: { state: 'fresh', rows: null, message: null },
       espn: { state: 'error', rows: null, message: 'ESPN projections returned HTTP 503.' },

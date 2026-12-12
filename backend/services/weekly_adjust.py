@@ -119,8 +119,10 @@ def explain(name: str, position: str, rate: float | None, prior: float | None, m
         rank_text = f" (rank {position}{rank:g})" if rank is not None else ""
         parts.append(f"{labels[key]} {points:.1f}{rank_text} x {shares.get(key, 0.0):.0%}")
     steps.append(Step("Source blend", f"{blended:.1f}", "; ".join(parts) + "."))
-    steps.append(Step("Schedule tilt", f"x{tilt:.3f}",
-                      "An extra lean on opponent-adjusted schedule strength, on top of what sources already price in."))
+    if abs(tilt - 1) >= 0.0005:
+        steps.append(Step("Schedule tilt", f"x{tilt:.3f}",
+                          "A small extra lean on opponent-adjusted schedule strength (RB and TE only), on top of what "
+                          "sources already price in."))
     for back in returning:
         if back.expected_loss > 0:
             steps.append(Step(f"{back.name} returning", f"-{back.expected_loss:.1f} pts (model)",

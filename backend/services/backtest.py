@@ -96,7 +96,7 @@ def project_week(session: Session, data: SeasonData, week: int, settings: Weekly
         cache[("defense", week)] = defense_strength(before, schedule)
     before = cache[("before", week)]
     eligible = [p for p in before if p.games_played >= MIN_GAMES_BEFORE and p.team]
-    defense = cache[("defense", week)] if settings.sos_weight else None
+    defense = cache[("defense", week)] if settings.sos_weight != 0 else None
     rates = {p.player_id: weekly_rate(p, priors.get(p.player_id), settings.half_life, settings.usage_weight)
              for p in eligible}
     context = None
@@ -118,7 +118,7 @@ def project_week(session: Session, data: SeasonData, week: int, settings: Weekly
         opponent = game.away_team if game.home_team == player.team else game.home_team
         multiplier = 1.0
         if defense is not None:
-            multiplier *= defense.factor(opponent, player.position) ** settings.sos_weight
+            multiplier *= defense.factor(opponent, player.position) ** settings.sos_power(player.position)
         implied, team_ppg = game.implied_points(player.team), team_ppg_before(schedule, player.team, week)
         if settings.implied_weight and implied and team_ppg:
             multiplier *= min(1.25, max(0.75, implied / team_ppg)) ** settings.implied_weight
@@ -217,7 +217,7 @@ def ranges(targets: list[Target]) -> dict[str, dict]:
     return out
 
 
-GRID = {"half_life": [None, 2.0, 3.0, 4.0, 6.0], "sos_weight": [0.0, 0.5, 1.0, 1.5],
+GRID = {"half_life": [None, 2.0, 3.0, 4.0, 6.0], "sos_weight": [None, 0.0, 0.5, 1.0],
         "implied_weight": [0.0, 0.5, 1.0], "use_injuries": [False, True]}
 
 
@@ -246,7 +246,7 @@ def main(argv: list[str] | None = None) -> None:
         for settings in candidates:
             targets = run(session, data, settings)
             results.append((score(targets), settings, targets))
-        results.sort(key=lambda r: r[0]["mae"])
+        results.sort(key=lambda r: r[0]["rmse"])     # not MAE: MAE rewards shading every projection down
         log.info("%-58s %6s %6s %6s %6s", "settings", "n", "MAE", "RMSE", "rank r")
         for metrics, settings, _ in results[:12]:
             log.info("%-58s %6d %6.3f %6.3f %6.3f", settings.describe(), metrics["n"], metrics["mae"],

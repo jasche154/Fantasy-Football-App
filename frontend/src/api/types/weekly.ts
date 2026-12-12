@@ -142,7 +142,8 @@ export interface WeeklyRankingsResponse {
   weights: WeeklySourceWeight[];
   /** The last completed week the weights were nudged by (null = the starting weights). */
   weights_learned_through?: number | null;
-  sos_tilt: number;
+  /** Final tilt power on the defense factor, by position (0 = none). */
+  sos_tilt: Record<string, number>;
   /** null when the backend skipped refreshing outside sources. */
   refresh: Record<string, SourceRefreshStatus> | null;
   results: WeeklyPlayer[];

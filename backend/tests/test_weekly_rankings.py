@@ -1,4 +1,5 @@
 """Adjusted strength of schedule, the rest-of-season schedule factor, and Week X rankings."""
+from dataclasses import replace
 import json
 
 import pytest
@@ -12,7 +13,8 @@ from services.scoring import scoring_for
 from services.schedule_strength import Game, Schedule, defense_strength
 from services.valuation import build_valuation, value_players
 from services.weekly_model import Matchup, model_stats, points_from_stats, props_line
-from services.weekly_rankings import WEIGHTS, _rank_to_points, build_weekly_rankings
+from services.weekly_rankings import FINAL_SOS_TILT, WEIGHTS, _rank_to_points, build_weekly_rankings
+from services.weight_learning import blend as weighted_blend
 
 SEASON, WEEK = 2026, 7
 PPR = scoring_for("ppr")
@@ -107,11 +109,17 @@ def test_points_from_stats_matches_scoring_rules():
 def test_model_stats_scales_to_rate_and_matchup():
     player = PlayerSeason(1, "P", "WR", "T", SEASON, (line(1, "D", 20, receptions=6, receiving_yards=80,
                                                           receiving_tds=1), line(2, "D", 8, receptions=4, receiving_yards=40)))
-    easy = Matchup("OPP", True, sos_factor=1.2, sos_rank=1, implied_total=27.5, team_ppg=22.0, game_final=False)
+    easy = Matchup("OPP", True, sos_factor=1.2, sos_rank=1, implied_total=27.5, team_ppg=22.0, game_final=False,
+                   position="WR")
     stats = model_stats(player, 15.0, easy, PPR)
     from services.weekly_model import IMPLIED_TOTAL_WEIGHT, SOS_WEIGHT
-    expected = 15.0 * 1.2 ** SOS_WEIGHT * (27.5 / 22.0) ** IMPLIED_TOTAL_WEIGHT
+    expected = 15.0 * (27.5 / 22.0) ** IMPLIED_TOTAL_WEIGHT        # no schedule-strength weight at WR
+    assert SOS_WEIGHT["WR"] == 0
     assert points_from_stats(stats, "WR", PPR) == pytest.approx(expected, abs=0.05)
+    # At TE the defense factor counts, at its own weight.
+    assert replace(easy, position="TE").multiplier == pytest.approx(
+        1.2 ** SOS_WEIGHT["TE"] * (27.5 / 22.0) ** IMPLIED_TOTAL_WEIGHT)
+    assert SOS_WEIGHT["TE"] > 0
     capped = Matchup("OPP", True, 1.0, None, implied_total=60.0, team_ppg=20.0, game_final=False)
     assert capped.implied_factor == 1.25
 
@@ -175,7 +183,7 @@ def test_weekly_rankings_blend_sources(session, seeded):
     props_points = points_from_stats({"rec": 7.0, "rec_yds": 95.0, "scrimmage_tds": 0.6}, "WR", PPR)
     assert wr1.sources["vegas_props"].points == pytest.approx(props_points, abs=0.01)
     blend = sum(WEIGHTS[k] * v.points for k, v in wr1.sources.items()) / sum(WEIGHTS[k] for k in wr1.sources)
-    assert wr1.projection == pytest.approx(blend * wr1.matchup.sos_factor ** 0.25, abs=0.01)
+    assert wr1.projection == pytest.approx(blend, abs=0.01)     # no final tilt at WR (FINAL_SOS_TILT)
     assert (wr1.matchup.opponent, wr1.matchup.home, wr1.matchup.implied_total) == ("BBB", True, 27.0)
 
     wr10 = by_id[ids["wr10"]]
@@ -188,6 +196,20 @@ def test_weekly_rankings_blend_sources(session, seeded):
     assert _player_id(session, "WR Player 12") not in by_id  # no outside source -> likely inactive
     assert [p.rank for p in rankings.players] == list(range(1, len(rankings.players) + 1))
     assert rankings.source_counts["vegas_props"] == 1
+
+
+def test_final_tilt_applies_only_where_it_helped(session, seeded, monkeypatch):
+    import services.weekly_rankings as weekly_rankings
+    real = weekly_rankings.matchup_for
+    monkeypatch.setattr(weekly_rankings, "matchup_for",
+                        lambda *args: replace(m, sos_factor=1.2) if (m := real(*args)) else None)
+    ids = seed_week(session)
+    by_id = {p.player_id: p for p in build_weekly_rankings(session, LeagueSettings()).players}
+    assert FINAL_SOS_TILT["RB"] > 0 and FINAL_SOS_TILT["WR"] == 0
+    for key, position in (("rb1", "RB"), ("wr1", "WR")):
+        player = by_id[ids[key]]
+        blended = weighted_blend(WEIGHTS, {k: v.points for k, v in player.sources.items()})
+        assert player.projection == pytest.approx(blended * 1.2 ** FINAL_SOS_TILT[position], abs=0.01)
 
 
 def test_weekly_rankings_use_the_league_scoring_for_expert_ranks(session, seeded):
