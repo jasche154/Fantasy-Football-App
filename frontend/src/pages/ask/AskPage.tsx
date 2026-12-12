@@ -54,6 +54,11 @@ export function AskPage() {
     if (outcome === 'ok') inputRef.current?.focus();
   };
 
+  const handleAskAgain = async () => {
+    const outcome = await chat.askAgain();
+    if (outcome === 'ok' || outcome === 'failed') inputRef.current?.focus();   // the button is gone or replaced
+  };
+
   const latest = chat.entries[chat.entries.length - 1];
   const followUps = !chat.isPending && latest?.role === 'assistant' ? latest.suggestions ?? [] : [];
   // The draft holds the failed question (restored on failure), plus any edits the user made since.
@@ -73,7 +78,8 @@ export function AskPage() {
         <LeaguePicker leagues={leagues} value={leagueId} isDisabled={chat.isPending}
           isLocked={chat.entries.length > 0} onChange={setLeagueId} />
         <MemoryNote memory={chat.memory} />
-        <ChatMessages entries={chat.entries} isPending={chat.isPending} />
+        <ChatMessages entries={chat.entries} isPending={chat.isPending} onAskAgain={() => void handleAskAgain()}
+          isAskAgainDisabled={chat.isPending || chat.waitSeconds > 0} />
         {chat.entries.length === 0 && !chat.isPending && (
           <PromptChips label="Try one of these" prompts={buildStarterPrompts(leagues, leagueId)}
             isDisabled={chat.isPending} onPick={(prompt) => void handleSend(prompt)} />

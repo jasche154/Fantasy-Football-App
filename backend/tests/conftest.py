@@ -156,9 +156,10 @@ SECRET_ENV_VARS = ("GROQ_API_KEY", "FANTASYPROS_API_KEY", "ODDS_API_KEY", "YAHOO
 
 
 def _clear_caches() -> None:
-    from services import league_insights, matchup, player_index
+    from services import agent_cache, league_insights, matchup, player_index
 
     valuation_module._cache.clear()
+    agent_cache.clear()
     matchup._cache.clear()
     league_insights._cache.clear()
     league_insights._schedule.clear()

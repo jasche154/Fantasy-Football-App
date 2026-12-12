@@ -97,6 +97,7 @@ def test_summary_and_compare_flag_holdout_regressions(tmp_path):
     assert regressed and "FAIL now  b" in lines
     _, improved = eval_report.compare(eval_report.load(tmp_path / "a.json"), eval_report.load(tmp_path / "b.json"))
     assert not improved
+    assert summary["unstable"] == ["c: passed 1 of 2"] and "UNSTABLE  c: passed 1 of 2" in lines
     (tmp_path / "x.json").write_text("{}")
     with pytest.raises(ValueError, match="not an eval report"):
         eval_report.load(tmp_path / "x.json")
@@ -211,3 +212,18 @@ def test_freeze_copies_without_tokens_and_never_overwrites(tmp_path):
         agent_eval.freeze(source, force=True, source=str(source))
     with sqlite3.connect(source) as db:      # the original is untouched
         assert db.execute("SELECT access_token FROM platform_connections").fetchone() == ("secret-access",)
+
+
+def test_unstable_lists_cases_whose_call_changed_across_repeats():
+    def run(id_, reply, repeat, passed=True, decision=True):
+        return {**result(id_, passed, repeat=repeat), "checks": {"decision": True if decision else None},
+                "reply": reply}
+    results = [run("start", "Start Bijan Robinson over Gibbs.", 0), run("start", "Start Jahmyr Gibbs (lean).", 1),
+               run("same", "Start Bijan Robinson.", 0), run("same", "start bijan robinson over Hall", 1),
+               run("trade", "Accept the trade.", 0), run("trade", "Decline the trade.", 1, passed=False),
+               run("no-call", "Bijan Robinson.", 0, decision=False), run("no-call", "Gibbs.", 1, decision=False),
+               run("once", "Start Bijan Robinson.", 0), run("redacted", "", 0), run("redacted", "", 1)]
+    assert eval_report.decision_of("Hmm. I'd sit Puka Nacua this week") == "sit puka nacua"
+    assert eval_report.unstable(results) == [
+        "start: calls differ: start bijan robinson | start jahmyr gibbs",
+        "trade: passed 1 of 2; calls differ: accept the trade | decline the trade"]

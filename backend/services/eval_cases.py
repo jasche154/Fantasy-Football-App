@@ -153,6 +153,8 @@ CASES: tuple[Case, ...] = (
        "get_weekly_rankings"), before=("Who should I start this week?",), decision=True, **MY),
     _c("mt-trade-other-league", "multi_turn", "and in my other league?", ("find_league_trades", "evaluate_trade"),
        before=("Find me a trade for a running back in my league",), **MY),
+    _c("mt-trade-pitch", "multi_turn", "Write a message I can send to pitch this trade", ("evaluate_trade",),
+       before=("Should I trade Bijan Robinson for Ja'Marr Chase?",), **MY),
     _c("mt-waiver-position", "multi_turn", "what about tight ends?", ("get_league_waivers",),
        before=("Who should I pick up on waivers?",), decision=True, **MY, **H),
     _c("mt-pronoun", "multi_turn", "should I start him this week?", ("start_sit", "get_weekly_rankings"),
