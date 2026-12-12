@@ -656,7 +656,7 @@ starting weights; they're refit after every completed week (see **Learning the w
   pairs 57.0% -> 57.9%; refit week by week from earlier weeks only, 7.51 / 0.403 / 58.5%. Over 2020-2025
   (14,088 player-weeks; ESPN, Sleeper and FantasyPros ranks standing in for the blend, no Yahoo or model
   history exists): rank correlation 0.346 -> 0.351 at 20%; weights chosen leave-season-out land between
-  5% (by RMSE, which barely moves) and 50% (by rank), so 20% is a middle pick, not a fitted one.
+  0-5% (by RMSE, which barely moves) and 50% (by rank), so 20% is a middle pick, not a fitted one.
 - **FantasyPros weekly ranks were tested and left out.** They are free in the nflverse archive, but on
   top of Sleeper they added nothing on held-out data: 2026 rank correlation 0.396 -> 0.397 (refit
   week by week 0.403 -> 0.405, start/sit 58.5% -> 58.4%), better in weeks 7-12 and worse in weeks 1-6;
