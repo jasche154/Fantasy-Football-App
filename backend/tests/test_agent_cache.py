@@ -66,6 +66,13 @@ def test_an_answer_that_remembered_a_fact_is_not_stored(client, monkeypatch):
     assert client.post("/api/agent/chat", json=message).json()["cached"] is False
 
 
+def test_an_answer_that_cannot_be_saved_drops_the_older_saved_one():
+    agent_cache.put(("k",), reply())
+    assert agent_cache.get(("k",)) is not None
+    agent_cache.put(("k",), reply(unverified=("99.9",)))          # e.g. "Ask again" came back unverified
+    assert agent_cache.get(("k",)) is None
+
+
 def test_only_clean_answers_are_cacheable():
     read = ToolCallTrace(name="get_my_team", arguments={}, ok=True)
     assert agent_cache.cacheable(reply(tool_calls=(read,)))

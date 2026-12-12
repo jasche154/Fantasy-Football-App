@@ -220,15 +220,15 @@ def lineup_changes(spots: Sequence[RosterSpot], best: Mapping[str, list[int]],
                    by_id: Mapping[int, WeeklyPlayer], names: Mapping[int, str]) -> list[LineupChange]:
     """Bench players who belong in the best lineup, each paired with a starter to sit.
 
-    A starter with no projection (bye, ruled out, not covered) counts as 0, so he's the
-    first one sat.
+    A starter with no projection (bye, ruled out, not covered) counts as 0. Pairs go best with best
+    (both lists by projection, high to low): if any pairing has no negative gain, this one has none.
     """
     best_ids = {pid for ids in best.values() for pid in ids}
     slot_of = {pid: slot for slot, ids in best.items() for pid in ids}
     starting = {s.player_id for s in spots if s.starting}
     projection = {pid: by_id[pid].projection if pid in by_id else 0.0 for pid in starting}
     promote = sorted((by_id[pid] for pid in best_ids - starting if pid in by_id), key=lambda p: -p.projection)
-    demote = sorted(starting - best_ids, key=lambda pid: projection[pid])
+    demote = sorted(starting - best_ids, key=lambda pid: -projection[pid])
     changes = []
     for index, player in enumerate(promote):
         bench = demote[index] if index < len(demote) else None

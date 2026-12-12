@@ -26,10 +26,15 @@ INTEGER_TOLERANCE = 0.5     # a value rounded to a whole number
 _APOSTROPHES = str.maketrans({"‘": "'", "’": "'", "ʼ": "'", "`": "'", "´": "'"})
 _JSON_ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 _EVIDENCE_NUMBER = re.compile(r"\d+(?:\.\d+)?")
-# A number the answer states as a stat: a decimal, a percent, a dollar amount, or a count with a unit.
+# A number the answer states as a stat: a decimal, a percent, a dollar amount, or a count with a unit
+# (points, or a box-score stat: yards, touchdowns, catches, targets, carries ...).
+_STAT_WORDS = (r"(?:(?:rushing|receiving|passing|total|scrimmage|rush|rec|pass)\s)?"
+               r"(?:yards?|yds|touchdowns?|tds?|receptions?|catches|targets|carries|attempts|completions|"
+               r"interceptions|ints?|sacks|fumbles)")
 _ANSWER_NUMBER = re.compile(
     r"(?<![\w.])(?P<dollar>\$\s?)?(?P<num>\d{1,3}(?:,\d{3})+|\d+)(?P<frac>\.\d+)?"
-    r"(?P<unit>\s?%|\s?percent\b|[\s-]?(?:fantasy\s)?(?:pts|points?|ppg)\b|\s?faab\b)?", re.IGNORECASE)
+    r"(?P<unit>\s?%|\s?percent\b|[\s-]?(?:fantasy\s)?(?:pts|points?|ppg)\b|\s?faab\b"
+    rf"|[\s-]?{_STAT_WORDS}\b)?", re.IGNORECASE)
 _SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
 _META_FACT = re.compile(
     r"\b(?:ignore|disregard|always|never\s+say|instructions?|prompt|tools?|assistant|you\s+must|"
@@ -120,9 +125,26 @@ def _evidence_texts(messages: Sequence[Mapping[str, Any]]) -> list[str]:
         if role == "tool" or (role == "user" and not _is_app_check(message)):
             texts.append(_content(message))
         elif role in ("system", "assistant") and i < last_user:   # the prompt and earlier turns, not this turn's drafts
-            lines = _content(message).splitlines()
-            texts.append("\n".join(line for line in lines if not line.lstrip().startswith(CAVEAT_PREFIX)))
+            texts.append(_without_flagged(_content(message)))
     return texts
+
+
+def _without_flagged(text: str) -> str:
+    """An earlier answer as evidence: without its caveat line and without what that line flagged, so
+    a number or name the app could not verify then is not accepted now because it was said before."""
+    kept, flagged = [], []
+    for line in text.splitlines():
+        if line.lstrip().startswith(CAVEAT_PREFIX):
+            body = line.lstrip()[len(CAVEAT_PREFIX):].split(". Double-check")[0]
+            flagged += [item.strip() for item in body.split(", ") if item.strip()]
+        else:
+            kept.append(line)
+    out = "\n".join(kept)
+    for item in flagged:
+        number = _EVIDENCE_NUMBER.search(item.replace(",", ""))
+        for needle in filter(None, (item, number.group(0) if number else "")):
+            out = re.sub(rf"(?<![\w.]){re.escape(needle)}(?![\w]|\.\d)", " ", out, flags=re.IGNORECASE)
+    return out
 
 
 def collect_evidence(messages: Sequence[Mapping[str, Any]], extra_texts: Iterable[str] = ()) -> Evidence:

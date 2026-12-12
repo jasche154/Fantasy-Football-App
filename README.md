@@ -2827,9 +2827,10 @@ If a tool fails unexpectedly, the error is logged on the server and the model on
 generic message.
 
 **Grounding** (`services/grounding.py`): before a chat answer is shown, its player names (full
-names and unique last names) and its numbers (decimals, percents, FAAB dollars, "N points") are
+names and unique last names) and its numbers (decimals, percents, FAAB dollars, "N points", and
+box-score counts such as "1,240 rushing yards" or "11 touchdowns") are
 checked against the evidence: tool results, your messages, the league rosters in the
-instructions, and earlier answers. Numbers match within rounding, as a percent of a fraction
+instructions, and earlier answers (minus anything an earlier answer was itself flagged for). Numbers match within rounding, as a percent of a fraction
 (58% = 0.58), or as a gap or total of two numbers the answer already backs up. If anything is
 unverified, the model gets one combined round to fix it or look it up; if it still can't, the
 answer ships with a "Not verified against the app's data: …" line and the chat shows a note.

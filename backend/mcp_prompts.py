@@ -40,7 +40,7 @@ PROMPTS: dict[str, McpPrompt] = {p.name: p for p in (
         "Review my starting lineup for this week's games."),
     McpPrompt(
         "waiver_plan", "Plan this week's waiver claims (add, drop, bid) in an imported Yahoo league.",
-        (LEAGUE_ARG, ("position", "focus on one position (QB, RB, WR, TE, K, DEF)", False)),
+        (LEAGUE_ARG, ("position", "focus on one position (QB, RB, WR, TE)", False)),
         (("get_my_team", "my roster and its weakest starters and bench spots."),
          ("get_league_waivers", "the waiver plan{position_hint}: each add, the named drop, lineup_gain and the bid "
                                 "or priority advice."),

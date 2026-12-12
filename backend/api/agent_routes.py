@@ -103,7 +103,7 @@ def _cached_or_asked(session: Session, history: list[dict], request: ChatRequest
         return hit, True
     result = _ask_llm(session, history, request)
     if key is not None:
-        agent_cache.put(key, result)
+        agent_cache.put(key, result)      # replaces the saved answer, or drops it when this one can't be saved
     return result, False
 
 

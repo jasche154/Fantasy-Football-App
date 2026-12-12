@@ -10,6 +10,18 @@ from services import weekly_rankings as weekly
 from tests.test_injury_model import _seed_week
 from tools.definitions import TOOLS
 
+def test_lineup_pairs_go_best_with_best_so_no_pair_reads_start_the_worse_player():
+    from types import SimpleNamespace as NS
+
+    # Out: a TE 4.8 and two flex players (8.3, 6.0). In: 13.6, 9.0 and a TE 5.2. Total gain +8.7.
+    by_id = {i: NS(player_id=i, projection=p) for i, p in {1: 13.6, 2: 9.0, 3: 5.2, 4: 8.3, 5: 6.0, 6: 4.8}.items()}
+    spots = [NS(player_id=i, starting=i in (4, 5, 6)) for i in by_id]
+    best = {"RB": [1], "W/R/T": [2], "TE": [3]}
+    changes = mt.lineup_changes(spots, best, by_id, {i: f"P{i}" for i in by_id})
+    assert [(c.start.player_id, c.bench_id, c.gain) for c in changes] == [(1, 4, 5.3), (2, 5, 3.0), (3, 6, 0.4)]
+    assert round(sum(c.gain for c in changes), 1) == 8.7
+
+
 RULES = {"scoring": "ppr", "num_teams": 12, "starters": {"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1},
          "bench": 4, "superflex": False, "week": 7}
 

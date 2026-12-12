@@ -55,7 +55,7 @@ def _latest_week_sources() -> tuple:
 
 
 def data_version(session: Session) -> tuple | None:
-    """Indexed max/count reads (about 6 ms on a full season) that change whenever an answer could;
+    """Indexed max/count reads (10-20 ms on a full season) that change whenever an answer could;
     None when a table is missing."""
     try:
         row = session.execute(select(
@@ -69,10 +69,11 @@ def data_version(session: Session) -> tuple | None:
             select(func.count(Roster.id)).scalar_subquery(), _max(Roster.id),
             select(func.sum(Roster.player_id)).scalar_subquery(),
         )).one()
+        rules = session.scalars(select(League.scoring_settings).order_by(League.id)).all()   # a few rows
     except SQLAlchemyError as exc:
         log.warning("Ask AI answer cache skipped: %s", type(exc).__name__)
         return None
-    return (str(session.get_bind().url), model_version(), *(str(v) for v in row))
+    return (str(session.get_bind().url), model_version(), *(str(v) for v in row), hash(tuple(rules)))
 
 
 def cache_key(session: Session, history: Sequence[dict], memory: Sequence[str], league_id: int | None) -> tuple | None:
@@ -103,7 +104,10 @@ def get(key: tuple) -> AgentReply | None:
 
 
 def put(key: tuple, reply: AgentReply) -> None:
+    """Save a clean answer; one that can't be saved still replaces (drops) the older saved one."""
     if not cacheable(reply):
+        with _lock:
+            _cache.pop(key, None)
         return
     with _lock:
         _cache[key] = (clock(), reply)

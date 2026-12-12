@@ -87,6 +87,32 @@ def test_invented_numbers_are_flagged(answer, stray):
     assert check(answer, convo(tool)).numbers == (stray,)
 
 
+@pytest.mark.parametrize("answer, stray", [
+    ("He has 1,240 rushing yards and 11 touchdowns this year.", ("1,240 rushing yards", "11 touchdowns")),
+    ("He caught 9 passes for 120 yards and 3 TDs.", ("120 yards", "3 TDs")),
+    ("He saw 14 targets and 22 carries.", ("14 targets", "22 carries")),
+])
+def test_invented_box_score_stats_are_flagged(answer, stray):
+    tool = '{"proj": 17.9, "other_proj": 15.6, "win_probability": 0.583, "bid": 12}'
+    assert check(answer, convo(tool)).numbers == stray
+
+
+def test_box_score_stats_from_tools_pass():
+    tool = '{"rushing_yards": 1240, "rushing_tds": 11, "targets": 14, "games": [{"rec_yards": 120, "rec_tds": 3}]}'
+    answer = "He has 1,240 rushing yards and 11 touchdowns, plus 14 targets, 120 yards and 3 TDs last week."
+    assert check(answer, convo(tool)).numbers == ()
+
+
+def test_a_number_flagged_in_an_earlier_answer_is_still_flagged_when_repeated():
+    earlier = f"Pollard projects 99.9 points next week.\n{CAVEAT_PREFIX} 99.9 points. Double-check before acting."
+    messages = [{"role": "system", "content": "prompt"}, {"role": "user", "content": "Is this trade fair?"},
+                {"role": "assistant", "content": earlier},
+                {"role": "user", "content": "Write a message I can send to pitch this trade"}]
+    assert check("Pollard projects 99.9 points next week.", messages).numbers == ("99.9 points",)
+    clean = [{**m, "content": "Pollard projects 17.9 points."} if m["role"] == "assistant" else m for m in messages]
+    assert check("Pollard projects 17.9 points.", clean).ok           # an unflagged earlier answer is still evidence
+
+
 def test_weeks_seasons_ranks_and_records_are_exempt():
     assert check("In week 9 of 2026 he's the WR3 at 5-3, top 12, 2-for-1.", convo()).numbers == ()
 

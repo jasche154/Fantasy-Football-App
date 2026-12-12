@@ -153,7 +153,7 @@ def explain(name: str, position: str, rate: float | None, prior: float | None, m
                           f"status played {availability.play_prob:.0%} as often as healthy starters."))
     if adjusted.floor is not None and adjusted.ceiling is not None:
         steps.append(Step("Range", f"{adjusted.floor:.1f} to {adjusted.ceiling:.1f}",
-                          f"10th to 90th percentile outcomes for {position}s with this projection in the 2025 backtest."))
+                          f"10th to 90th percentile outcomes for {position}s with this projection in past seasons' backtests."))
     steps.append(Step("Projection", f"{adjusted.projection:.1f}",
                       f"If active: {adjusted.if_active:.1f}" + (f", times {availability.play_prob:.0%} to play."
                                                                 if availability.play_prob < 1 else ".")))

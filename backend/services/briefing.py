@@ -66,12 +66,12 @@ def lineup_items(team: mt.MyTeam) -> list[dict]:
         start = change.start
         if change.bench_id is None:
             text = f"Start {start.name} ({_pts(start.projection)}) at {change.slot} in the empty slot: " \
-                   f"+{_pts(change.gain)} projected points."
+                   f"{change.gain:+.1f} projected points."
             players = [_ref(start.player_id, start.name)]
         else:
             bench = change.bench_name or f"Player {change.bench_id}"
             text = f"Start {start.name} ({_pts(start.projection)}) over {bench} ({_pts(change.bench_projection)}) " \
-                   f"at {change.slot}: +{_pts(change.gain)} projected points."
+                   f"at {change.slot}: {change.gain:+.1f} projected points."
             players = [_ref(start.player_id, start.name), _ref(change.bench_id, bench)]
         out.append(_item("lineup", text, players, gain=change.gain, start_projection=start.projection,
                          bench_projection=change.bench_projection, confidence=change.confidence))
@@ -222,8 +222,9 @@ def stamp(session: Session, league: League) -> tuple[int, str]:
                                      .join(Team, Team.id == Roster.team_id).where(Team.league_id == league.id)).all())
     now = datetime.now(timezone.utc)
     kicked_off = sum(1 for g in valuation.schedule.games if g.week == week and g.kickoff and g.kickoff <= now)
+    names = sorted(session.scalars(select(Team.name).where(Team.league_id == league.id)).all())
     parts = [season, week, rankings_version(session, season, week), model_version(), league.scoring_settings,
-             rosters, kicked_off, deadline_passed(mt.league_rules(league).get("trade_end_date"))]
+             league.name, names, rosters, kicked_off, deadline_passed(mt.league_rules(league).get("trade_end_date"))]
     return week, hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:24]
 
 
