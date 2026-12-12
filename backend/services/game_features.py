@@ -22,6 +22,16 @@ from database.models import NflGame, PlayerRedZone, TeamGameStats
 
 PRIOR_GAMES = 4                 # league-average games mixed into every team rate
 INDOORS = {"dome", "closed"}
+WIND_CALM, WIND_CAP = 10.0, 20.0   # mph: no measurable effect below 10; beyond 20 too few games to say it grows
+# Game-day wind above 10 mph per forecast mph above 10, 1-3 days ahead (Open-Meteo archived forecasts vs
+# nflverse's game-day wind, 2024-2025 outdoor games): forecasts of strong wind run high, so trust 70% of one.
+FORECAST_WIND_KEEP = 0.7
+
+
+def is_indoors(roof: str | None) -> bool:
+    """Dome or closed roof. nflverse leaves the roof blank only for retractable roofs before kickoff,
+    and those close in bad weather, so a blank counts as indoors."""
+    return not roof or roof.lower() in INDOORS
 
 
 @dataclass(frozen=True)
@@ -29,11 +39,15 @@ class Conditions:
     indoors: bool
     temp: float | None          # deg F; None when unknown (indoors, or no forecast yet)
     wind: float | None          # mph
+    forecast: bool = False      # a forecast, not the game-day measurement
 
     @property
     def wind_over(self) -> float:
-        """Wind above 10 mph outdoors (what actually hurts passing and kicking)."""
-        return 0.0 if self.indoors or self.wind is None else max(0.0, self.wind - 10.0)
+        """Wind above 10 mph outdoors, capped at 20 (what hurts passing and kicking); a forecast counts 70%."""
+        if self.indoors or self.wind is None:
+            return 0.0
+        over = min(WIND_CAP, max(WIND_CALM, self.wind)) - WIND_CALM
+        return over * FORECAST_WIND_KEEP if self.forecast else over
 
     @property
     def cold(self) -> float:
@@ -48,8 +62,7 @@ def conditions_for(game: NflGame | None, forecast: Mapping[str, Conditions] | No
     """Recorded conditions for a played game; the forecast (by game_id) for an upcoming one."""
     if game is None:
         return UNKNOWN
-    indoors = (game.roof or "").lower() in INDOORS
-    if indoors:
+    if is_indoors(game.roof):
         return Conditions(True, None, None)
     if game.wind is not None or game.temp is not None:
         return Conditions(False, game.temp, game.wind)

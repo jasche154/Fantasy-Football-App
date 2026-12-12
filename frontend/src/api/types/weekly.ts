@@ -76,6 +76,8 @@ export interface WeeklyPlayer {
   expert_ranks: Record<string, number>;
   /** Points scored that week in your scoring, once his game is final; null before (or if he sat). */
   actual?: number | null;
+  /** Notable kickoff wind / cold, e.g. '22 mph wind, 31°F'; null indoors or in mild weather. */
+  weather?: string | null;
   flags: PlayerFlag[];
 }
 

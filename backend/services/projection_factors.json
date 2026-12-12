@@ -18,65 +18,65 @@
   "held_out": {
     "2024": {
       "before": {
-        "rmse": 6.957,
-        "mae": 5.349,
-        "rank_corr": 0.63
+        "rmse": 6.948,
+        "mae": 5.341,
+        "rank_corr": 0.628
       },
       "after": {
-        "rmse": 6.894,
-        "mae": 5.175,
-        "rank_corr": 0.631
+        "rmse": 6.884,
+        "mae": 5.171,
+        "rank_corr": 0.63
       }
     },
     "2025": {
       "before": {
-        "rmse": 6.804,
-        "mae": 5.202,
-        "rank_corr": 0.638
+        "rmse": 6.777,
+        "mae": 5.178,
+        "rank_corr": 0.643
       },
       "after": {
-        "rmse": 6.685,
-        "mae": 4.989,
-        "rank_corr": 0.642
+        "rmse": 6.657,
+        "mae": 4.962,
+        "rank_corr": 0.646
       }
     }
   },
   "positions": {
     "QB": {
-      "calibration": -0.02825,
-      "opp_pass_epa": -0.07443,
-      "opp_rush_epa": 0.00376,
-      "opp_sack": -0.11724,
-      "wind": -0.1051,
-      "cold": -0.06776,
-      "indoors": -0.00199
+      "calibration": -0.02954,
+      "opp_pass_epa": -0.07302,
+      "opp_rush_epa": 0.00318,
+      "opp_sack": -0.11513,
+      "wind": -0.10277,
+      "cold": -0.06143,
+      "indoors": -0.00026
     },
     "RB": {
-      "calibration": -0.093,
-      "opp_pass_epa": -0.02483,
-      "opp_rush_epa": -0.00534,
-      "opp_sack": 0.03499,
-      "wind": -0.05775,
-      "cold": 0.0532,
-      "indoors": 0.00578
+      "calibration": -0.09992,
+      "opp_pass_epa": -0.024,
+      "opp_rush_epa": -0.0067,
+      "opp_sack": 0.03669,
+      "wind": 0.0,
+      "cold": 0.04743,
+      "indoors": 0.01139
     },
     "WR": {
-      "calibration": -0.12276,
-      "opp_pass_epa": -0.06128,
-      "opp_rush_epa": -0.00785,
-      "opp_sack": -0.03996,
-      "wind": -0.0181,
-      "cold": -0.05382,
-      "indoors": 0.0357
+      "calibration": -0.11237,
+      "opp_pass_epa": -0.06118,
+      "opp_rush_epa": -0.00599,
+      "opp_sack": -0.04353,
+      "wind": -0.12135,
+      "cold": -0.04482,
+      "indoors": 0.02552
     },
     "TE": {
-      "calibration": -0.06466,
-      "opp_pass_epa": 0.00264,
-      "opp_rush_epa": -0.03743,
-      "opp_sack": -0.05394,
-      "wind": -0.14044,
-      "cold": -0.0529,
-      "indoors": -0.00487
+      "calibration": -0.06808,
+      "opp_pass_epa": 0.00303,
+      "opp_rush_epa": -0.04041,
+      "opp_sack": -0.04994,
+      "wind": -0.12258,
+      "cold": -0.05622,
+      "indoors": -0.00087
     }
   }
 }

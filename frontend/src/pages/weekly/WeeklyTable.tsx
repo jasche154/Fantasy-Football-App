@@ -23,7 +23,7 @@ export const SOURCE_COLUMNS: readonly SourceColumn[] = [
   { key: 'model', label: 'Model', title: 'This app’s model: rest-of-season rate × opponent-adjusted matchup × Vegas implied total' },
 ];
 
-function MatchupCell({ matchup, position }: { matchup: WeeklyMatchup; position: string | null }) {
+function MatchupCell({ matchup, position, weather }: { matchup: WeeklyMatchup; position: string | null; weather?: string | null }) {
   const tone = rankTone(matchup.sos_rank);
   const detail =
     matchup.sos_rank === null
@@ -39,6 +39,7 @@ function MatchupCell({ matchup, position }: { matchup: WeeklyMatchup; position: 
         {matchup.sos_rank !== null && <span className="matchup-grade__rank">#{matchup.sos_rank}</span>}
       </span>
       {matchup.game_final && <span className="status-badge">Final</span>}
+      {weather && <span className="status-badge" title="Kickoff wind and temperature (forecast until the game is played)">{weather}</span>}
       <span className="sr-only">{detail}</span>
     </div>
   );
@@ -106,7 +107,7 @@ function WeeklyRow({ row, week }: { row: WeeklyPlayer; week: number }) {
       </td>
       <td className="td--pos">{row.pos_rank}</td>
       <td>
-        <MatchupCell matchup={row.matchup} position={position} />
+        <MatchupCell matchup={row.matchup} position={position} weather={row.weather} />
       </td>
       <td className="num">{formatNumber(row.matchup.implied_total)}</td>
       <td className="num">

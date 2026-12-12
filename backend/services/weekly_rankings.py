@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session
 
 from database.models import DataLoad, GameForecast, InjuryReport, NflGame, PlayerStatus, WeeklySourceProjection
 from integrations import espn, odds_api, yahoo_experts
-from services import projection_factors, props_calibration, rankings_store, score_ranges
-from services.game_features import conditions_for, team_profiles
+from services import blend_weather, projection_factors, props_calibration, rankings_store, score_ranges
+from services.game_features import UNKNOWN, Conditions, conditions_for, team_profiles
 from services.projection_factors import inputs_for
 from services.weather import forecasts
 from services.build_locks import key_lock
@@ -83,6 +83,7 @@ class WeeklyPlayer:
     actual: float | None = None        # points scored that week (league scoring), once the game is final
     quantiles: tuple[float, ...] | None = None   # points if he plays, at score_ranges.LEVELS
     threshold_odds: tuple[tuple[float, float], ...] = ()   # (points, chance of at least that many); threshold_odds.py
+    weather: str | None = None         # notable kickoff wind / cold ("22 mph wind, 31°F"); blend_weather.describe
 
 
 @dataclass(frozen=True)
@@ -150,17 +151,19 @@ def _weighted(values: Mapping[str, float], weights: Mapping[str, float] = WEIGHT
     return sum(weights.get(k, 0.0) * v for k, v in groups.items()) / total if total else None
 
 
-def model_factors(session: Session, season: int, week: int) -> Callable[[str, str | None, str], tuple[float, str]]:
-    """(factor, reasons) for the model source: calibration, opponent EPA / pass rush, and kickoff weather."""
+def model_factors(session: Session, season: int,
+                  week: int) -> Callable[[str, str | None, str], tuple[float, str, Conditions]]:
+    """(factor, reasons, kickoff conditions) for the model source: calibration, opponent EPA / pass rush, weather."""
     profiles = team_profiles(session, season, week)
     games = {}
     for game in session.scalars(select(NflGame).where(NflGame.season == season, NflGame.week == week)):
         games[game.home_team] = games[game.away_team] = game
     forecast = forecasts(session, [g.game_id for g in games.values()])
 
-    def factor_for(position: str, team: str | None, opponent: str) -> tuple[float, str]:
-        inputs = inputs_for(profiles, opponent, conditions_for(games.get(team or ""), forecast))
-        return projection_factors.factor(position, inputs), projection_factors.describe(position, inputs)
+    def factor_for(position: str, team: str | None, opponent: str) -> tuple[float, str, Conditions]:
+        conditions = conditions_for(games.get(team or ""), forecast)
+        inputs = inputs_for(profiles, opponent, conditions)
+        return projection_factors.factor(position, inputs), projection_factors.describe(position, inputs), conditions
 
     return factor_for
 
@@ -235,7 +238,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
           league: LeagueSettings, require_outside_source: bool = False,
           context: InjuryContext | None = None, rates: Mapping[int, float] | None = None,
           weights: Mapping[str, float] = WEIGHTS,
-          factor_for: Callable[[str, str | None, str], tuple[float, str]] | None = None,
+          factor_for: Callable[[str, str | None, str], tuple[float, str, Conditions]] | None = None,
           weights_by_position: Mapping[str, Mapping[str, float]] | None = None,
           shapes: Mapping[int, tuple[float | None, float | None]] | None = None,
           prop_factors: Mapping[str, float] | None = None) -> tuple[WeeklyPlayer, ...]:
@@ -255,7 +258,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         matchup = matchup_for(candidate.team, candidate.position, week, valuation.schedule, valuation.defense)
         if matchup is None:
             continue                                   # bye week, or team unknown
-        model_factor = factor_for(candidate.position, candidate.team, matchup.opponent) if factor_for else (1.0, "")
+        model_factor = factor_for(candidate.position, candidate.team, matchup.opponent) if factor_for else (1.0, "", UNKNOWN)
         numeric = _numeric_sources(candidate, matchup, rates.get(candidate.player_id),
                                    seasons.get(candidate.player_id), league, model_factor[0], prop_factors)
         prepared.append((candidate, matchup, numeric, model_factor))
@@ -279,7 +282,8 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         expert_names = {**yahoo_experts.TRACKED_EXPERTS, yahoo_experts.CONSENSUS: "Yahoo consensus"}
         tilt = matchup.sos_factor ** FINAL_SOS_TILT
         model_share = source_shares(list(sources), own_weights).get("model", 0.0)
-        adjusted: Adjusted = adjust(candidate.position, combined, tilt, matchup, model_share,
+        wind = blend_weather.applied(candidate.position, model_factor[2], source_shares(list(sources), own_weights))
+        adjusted: Adjusted = adjust(candidate.position, combined * wind, tilt, matchup, model_share,
                                     candidate.player_id, context, (shapes or {}).get(candidate.player_id, (None, None)))
         if adjusted.projection <= 0:
             continue                                   # ruled out
@@ -291,6 +295,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         if "model" in sources and abs(model_factor[0] - 1.0) >= 0.01:
             steps = (*steps[:1], Step("Model adjustments", f"x{model_factor[0]:.2f}",
                                       f"Applied to the model's number only: {model_factor[1]}"), *steps[1:])
+        steps = blend_weather.with_step(steps, wind, model_factor[2])
         players.append(WeeklyPlayer(
             player_id=candidate.player_id, name=candidate.name, position=candidate.position,
             team=candidate.team, matchup=matchup, projection=adjusted.projection, sources=sources,
@@ -302,6 +307,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
             quantiles=adjusted.quantiles,
             threshold_odds=threshold_odds(candidate.position, adjusted.quantiles, adjusted.availability.play_prob),
             scenarios=adjusted.scenarios, explanation=steps, pct_rostered=candidate.pct_rostered,
+            weather=blend_weather.describe(model_factor[2]),
             actual=_actual(seasons.get(candidate.player_id), week)))
     return _ranked(players)
 

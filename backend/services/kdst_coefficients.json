@@ -1,30 +1,33 @@
 {
  "kicker": {
   "fga": [
-   1.5913530966176284,
-   0.016430612909109098,
-   -0.33050441209447634,
-   0.25730459141953593
+   1.6518498463021638,
+   0.013128618024813143,
+   -0.22440304126606636,
+   0.27354454544709983,
+   -0.07855224521404053,
+   -0.34857026831466964,
+   0.11639137553034072
   ],
   "tds": [
    -0.9381512235728299,
    0.1439079631972373
   ],
   "wind": {
-   "0_39": 0.033834837289209885,
+   "0_39": 0.0511841550885547,
    "40_49": 0.0,
    "50": 0.0
   },
   "cold": {
-   "0_39": 0.014836762927700753,
-   "40_49": 0.13137836604290276,
-   "50": 0.0
+   "0_39": 0.0344097205550741,
+   "40_49": 0.08507129866284992,
+   "50": 0.04021324710591115
   }
  },
  "defense": {
   "sacks": [
-   1.162111462866533,
-   0.5067833347616432
+   1.1620737880095784,
+   0.5067992051858572
   ],
   "takeaways": [
    0.9701146845835499,
@@ -2440,33 +2443,53 @@
   "2024": {
    "kicker": {
     "n": 479,
-    "model_mae": 3.614,
+    "model_mae": 3.6,
     "baseline_mae": 4.014,
-    "model_rank": 0.236,
-    "baseline_rank": 0.055
+    "model_rmse": 4.495,
+    "baseline_rmse": 5.037,
+    "model_rank": 0.25,
+    "baseline_rank": 0.1,
+    "windy_n": 25,
+    "windy_model_rmse": 3.465,
+    "windy_model_bias": -1.041
    },
    "defense": {
     "n": 480,
     "model_mae": 4.025,
     "baseline_mae": 4.595,
-    "model_rank": 0.39,
-    "baseline_rank": 0.12
+    "model_rmse": 5.07,
+    "baseline_rmse": 5.824,
+    "model_rank": 0.378,
+    "baseline_rank": 0.095,
+    "windy_n": 26,
+    "windy_model_rmse": 5.032,
+    "windy_model_bias": -0.375
    }
   },
   "2025": {
    "kicker": {
     "n": 479,
-    "model_mae": 3.758,
+    "model_mae": 3.721,
     "baseline_mae": 4.072,
-    "model_rank": 0.163,
-    "baseline_rank": 0.085
+    "model_rmse": 4.62,
+    "baseline_rmse": 5.079,
+    "model_rank": 0.215,
+    "baseline_rank": 0.124,
+    "windy_n": 38,
+    "windy_model_rmse": 3.69,
+    "windy_model_bias": -0.878
    },
    "defense": {
     "n": 480,
     "model_mae": 4.198,
     "baseline_mae": 4.852,
-    "model_rank": 0.313,
-    "baseline_rank": 0.098
+    "model_rmse": 5.358,
+    "baseline_rmse": 6.24,
+    "model_rank": 0.322,
+    "baseline_rank": 0.079,
+    "windy_n": 38,
+    "windy_model_rmse": 5.194,
+    "windy_model_bias": 0.248
    }
   }
  },
