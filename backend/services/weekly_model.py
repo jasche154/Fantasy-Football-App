@@ -7,7 +7,7 @@ Projected stat lines use these keys (all per game):
 The in-house model starts from the player's rest-of-season rate (before schedule
 adjustment), keeps the shape of their season stat line, then applies this week's matchup:
 
-    model = base_ros_ppg * sos_factor ** SOS_WEIGHT * implied_factor ** IMPLIED_TOTAL_WEIGHT
+    model = base_ros_ppg * sos_factor ** SOS_WEIGHT[position] * implied_factor ** IMPLIED_TOTAL_WEIGHT
 
 sos_factor is the opponent-adjusted defense factor at the player's position; implied_factor
 is the Vegas implied team total divided by the team's scoring average.
@@ -27,10 +27,12 @@ from services.scoring import ScoringSettings, reception_points
 # then checked on 2024 without re-tuning:
 #   season-long rate only             2025 MAE 6.81, rank r 0.359 | 2024 MAE 6.69, rank r 0.394
 #   half-life 4 + injuries + implied  2025 MAE 5.99, rank r 0.504 | 2024 MAE 6.03, rank r 0.528
-#   same with SOS^0.5 (chosen)        2025 MAE 6.01, rank r 0.502 | 2024 MAE 6.05, rank r 0.526
-# Vegas implied totals already price the opposing defense, so schedule strength adds little on
-# top; it is kept at 0.5 because the user asked for schedule to weigh in, at a ~0.3% MAE cost.
-SOS_WEIGHT = 0.5
+#   same with SOS^0.5 (was chosen)    2025 MAE 6.01, rank r 0.502 | 2024 MAE 6.05, rank r 0.526
+# Schedule strength by position, re-tested on 2021-2025 (17,955 player-weeks, RMSE after a leave-season-out
+# level fit and within-week rank correlation, implied total kept; README "Weekly model"): at QB, RB and WR a
+# weight of 0.25 or 0.5 beat none in at most 2 of 5 seasons (Vegas implied totals already price the defense,
+# and WR defense factors are mostly noise), so they get none; at TE 0.25 won 4 of 5.
+SOS_WEIGHT = {"QB": 0.0, "RB": 0.0, "WR": 0.0, "TE": 0.25}
 IMPLIED_TOTAL_WEIGHT = 0.5
 RECENCY_HALF_LIFE: float | None = 4.0     # games; None = every game this season counts equally
 # Snap-share trend (rate x (1 + USAGE_TREND_WEIGHT x trend)): one weight for every position, least
@@ -48,15 +50,19 @@ class WeeklyModelSettings:
     """Tunable model knobs (see services/backtest.py for how they were chosen)."""
 
     half_life: float | None = RECENCY_HALF_LIFE
-    sos_weight: float = SOS_WEIGHT
+    sos_weight: float | None = None     # None = SOS_WEIGHT by position; a number = that weight everywhere
     implied_weight: float = IMPLIED_TOTAL_WEIGHT
     use_injuries: bool = True
     use_factors: bool = True        # calibration + EPA matchup + weather (services/projection_factors.py)
     usage_weight: float = USAGE_TREND_WEIGHT
 
+    def sos_power(self, position: str | None) -> float:
+        return SOS_WEIGHT.get(position or "", 0.0) if self.sos_weight is None else self.sos_weight
+
     def describe(self) -> str:
         recency = "season" if self.half_life is None else f"half-life {self.half_life:g}"
-        return (f"{recency}, sos^{self.sos_weight:g}, implied^{self.implied_weight:g}, "
+        sos = "by position" if self.sos_weight is None else f"{self.sos_weight:g}"
+        return (f"{recency}, sos^{sos}, implied^{self.implied_weight:g}, "
                 f"injuries {'on' if self.use_injuries else 'off'}, factors {'on' if self.use_factors else 'off'}, "
                 f"snap trend {self.usage_weight:g}")
 
@@ -157,6 +163,7 @@ class Matchup:
     team_ppg: float | None
     game_final: bool
     kickoff: datetime | None = None   # UTC
+    position: str | None = None       # picks the SOS_WEIGHT; None = no schedule-strength weight
 
     @property
     def implied_factor(self) -> float:
@@ -167,7 +174,7 @@ class Matchup:
 
     @property
     def multiplier(self) -> float:
-        return self.sos_factor ** SOS_WEIGHT * self.implied_factor ** IMPLIED_TOTAL_WEIGHT
+        return self.sos_factor ** SOS_WEIGHT.get(self.position or "", 0.0) * self.implied_factor ** IMPLIED_TOTAL_WEIGHT
 
 
 def matchup_for(team: str | None, position: str | None, week: int, schedule: Schedule,
@@ -180,7 +187,7 @@ def matchup_for(team: str | None, position: str | None, week: int, schedule: Sch
     return Matchup(opponent=opponent, home=game.home_team == team,
                    sos_factor=defense.factor(opponent, position), sos_rank=defense.rank(opponent, position),
                    implied_total=game.implied_points(team), team_ppg=schedule.points_per_game(team),
-                   game_final=game.is_final, kickoff=game.kickoff)
+                   game_final=game.is_final, kickoff=game.kickoff, position=position)
 
 
 def season_stat_line(player: PlayerSeason) -> dict[str, float]:

@@ -1,7 +1,7 @@
 """Week-X rankings: one projected score per player, blended from every source that covers them.
 
     projection = sum(weight * group points) / sum(weights of the groups that cover the player)
-                 * sos_factor ** FINAL_SOS_TILT
+                 * sos_factor ** FINAL_SOS_TILT[position]
 
 Sources blend in four groups (services/weight_learning.py): Vegas props, the experts (Josh &
 Hayden and Yahoo's consensus, averaged), ESPN and the app's model; their weights are learned.
@@ -44,9 +44,11 @@ from services.weekly_model import (
 # (services/weight_learning.py); WeeklyRankings.weights holds the ones a build used.
 WEIGHTS = DEFAULT_WEIGHTS
 ANCHOR_SOURCES = ("vegas_props", "espn", "model")
-# Extra matchup tilt on the final blend. Props and experts already price in the matchup;
-# this deliberately leans further on opponent-adjusted schedule strength.
-FINAL_SOS_TILT = 0.25
+# Extra matchup tilt on the final blend, by position (0 = none). Props and experts already price the
+# matchup. Tested on ESPN and Sleeper pre-game projections, 2018-2025 (43k player-weeks, defense factors
+# from earlier games only): defense^0.1 lowered RMSE for RB and TE in 7 of 8 seasons (by ~0.1%), and
+# did nothing for QB and WR, whose defense factors are mostly noise (README, "Week X rankings").
+FINAL_SOS_TILT = {"QB": 0.0, "RB": 0.1, "WR": 0.0, "TE": 0.1}
 FIRST_WEEK, LAST_WEEK = 1, 18
 SOURCE_LABELS = {"vegas_props": "Vegas player props", "josh_hayden": "Josh & Hayden (Yahoo)",
                  "model": "Matchup model", "yahoo_consensus": "Yahoo expert consensus", "espn": "ESPN",
@@ -277,7 +279,7 @@ def blend(candidates: Mapping[int, _Candidate], valuation: Valuation, week: int,
         if combined is None:
             continue
         expert_names = {**yahoo_experts.TRACKED_EXPERTS, yahoo_experts.CONSENSUS: "Yahoo consensus"}
-        tilt = matchup.sos_factor ** FINAL_SOS_TILT
+        tilt = matchup.sos_factor ** FINAL_SOS_TILT.get(candidate.position, 0.0)
         model_share = source_shares(list(sources), own_weights).get("model", 0.0)
         adjusted: Adjusted = adjust(candidate.position, combined, tilt, matchup, model_share,
                                     candidate.player_id, context, (shapes or {}).get(candidate.player_id, (None, None)))

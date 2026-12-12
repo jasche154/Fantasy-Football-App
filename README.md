@@ -360,9 +360,13 @@ The grid search (`--ablation` for the table above) chose these settings:
   for every position (`USAGE_TREND_WEIGHT` in `services/weekly_model.py`), least squares on
   2021-2025 backtest player-weeks; `--ablation` includes a run without it.
 - **Vegas:** implied team total^0.5.
-- **Schedule strength: 0.5.** Inside the model it adds nothing beyond Vegas lines, which
-  already price the defense. It's kept at 0.5, at a cost of about 0.02 MAE, because schedule
-  strength was requested as a factor.
+- **Schedule strength: 0.25 at TE, none at QB, RB and WR.** Re-tested in December 2026 on
+  2021-2025 (17,955 player-weeks, RMSE after a level fit on the other seasons, and rank
+  correlation within each week and position), with the implied total kept: at QB, RB and WR a
+  weight of 0.25 or 0.5 beat none in at most 2 of 5 seasons (pooled, 0.5 cost 0.007-0.013 RMSE),
+  as Vegas lines already price the defense; at TE 0.25 won 4 of 5. The same test kept the
+  half-life of 4 (2 and 3 tie it at RB and QB, 6-8 at WR; no other value wins most seasons, and
+  ties go to the longer one) and the snap-share trend (better in 4 of 5 seasons).
 
 The run also writes `services/projection_ranges.json`, the source of the floor/ceiling ranges:
 the 10th/90th percentile of actual ÷ projected points.
@@ -622,7 +626,7 @@ starting weights; they're refit after every completed week (see **Learning the w
 |---|---|---|
 | Vegas player props | 30% (never under 15%) | Yardage lines and over/under prices → expected yards; receptions, pass TDs, INTs → Poisson means; anytime-TD price → expected TDs. Scored with your league settings. Missing markets (e.g. an RB's receiving line) are filled from the model |
 | Experts (Yahoo) | 35% | Yahoo's 40+ ranker consensus and Josh Norris & Hayden Winks, each rank converted to points, then averaged. They're correlated Yahoo opinions, so they blend as one source (both still show) |
-| Matchup model | 20% | `base × defense factor × (Vegas implied team total ÷ team's scoring average)^0.5`, keeping the shape of the player's stat line |
+| Matchup model | 20% | `base × defense factor^w × (Vegas implied team total ÷ team's scoring average)^0.5`, w = 0.25 at TE and 0 at QB, RB and WR (see Backtest and tuning), keeping the shape of the player's stat line |
 | ESPN | 15% | ESPN's projected stat line, scored with your league settings |
 
 - Weights re-balance over the sources a player has (a backup with no props line is
@@ -631,7 +635,13 @@ starting weights; they're refit after every completed week (see **Learning the w
   ESPN, and model blended) at that position, so "RB3" means RB3-level points. Each expert's
   rank is converted first and the points averaged (averaging ranks first would understate a
   player two experts disagree on).
-- **Extra schedule tilt:** the blended projection is multiplied by `defense factor^0.25`.
+- **Extra schedule tilt:** at RB and TE the blended projection is multiplied by `defense factor^0.1`;
+  QB and WR get none. Tested on ESPN's and Sleeper's pre-game projections 2018-2025 (43,370
+  player-weeks, defense factors from earlier games only): the 0.1 tilt lowered RMSE at RB and TE
+  in 7 of 8 seasons (by about 0.1%), while at QB and WR no tilt beat none in most seasons, and
+  0.25 or more made QB worse. On the app's own 2026 blend (weeks 4-12, 1,017 player-weeks) no
+  tilt was best overall. Matchups are small and noisy: a defense's factor over weeks 1-8 keeps
+  only about a quarter of its edge over weeks 9+ at QB and RB, and a sixth at WR and TE.
 - Players on bye are skipped. When outside sources have published the week, players none
   of them cover are left out too (usually injured or inactive).
 - **Props timing:** each game's props are bought once, within 2 hours of kickoff, after
@@ -707,7 +717,12 @@ Refit on 2026 weeks 1-10 the weights move to about props 25, experts 53, ESPN 17
 (the model is at its floor). Learned week by week (each week's weights from earlier weeks
 only) they cut next-week MAE 5.82 -> 5.78 and RMSE 7.29 -> 7.26 over weeks 3-11 against the
 starting weights. Yahoo's consensus alone is about as accurate as the blend, so the Accuracy
-view shows them side by side.
+view shows them side by side. Rechecked through week 12 (each week scored with weights from
+earlier weeks only, 1,166 player-weeks): learned RMSE 7.44 and rank correlation 0.407, against
+7.47 / 0.399 for the starting weights and 7.48 / 0.399 for equal weights; better in 6 of the 8
+weeks where they differ, and 500 or 5,000 pseudo rows instead of 1,500 change nothing. After
+week 5 no weight moves more than 0.05 in a week. The stored jump at week 12 (model 0.20 -> 0.05)
+is the penalty fix above: weeks 1-11 were stored under the old penalty and are never refit.
 
 **Backfilled weeks** (`services/history_backfill.py`). Weeks 1–6 of 2026 were rebuilt
 after the fact, without hindsight:
