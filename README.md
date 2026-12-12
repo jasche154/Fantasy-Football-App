@@ -407,20 +407,30 @@ usage shares know. FTN route participation isn't loaded, so it wasn't tested.
 ### Model adjustments: calibration, EPA matchup, weather
 `python -m services.projection_factors --fit` refits these and prints how they do on held-out seasons.
 - **What it does:** multiplies the model's number, and only the model's (props and experts
-  already price matchups and weather), by `1 + b . x` per position:
+  already price matchups; wind on ESPN and the experts is the next section), by `1 + b . x` per position:
   - **Calibration:** the raw model runs 3–12% high depending on position.
   - **EPA matchup:** the opponent's EPA allowed per dropback and per run, and its sack rate,
     from data before the week.
-  - **Weather:** wind over 10 mph and cold under 40°F outdoors, and domes.
+  - **Weather:** wind over 10 mph (capped at 20) and cold under 40°F outdoors, and domes. Wind is
+    one passing-game term shared by QBs, WRs and TEs, times the share of their points that comes from
+    throwing (0.83 / 0.98 / 0.99; none for RBs). Held out (each of 2019-2025 left out), that was the
+    only wind form better than no wind term: separate per-position terms swung by season (QB -0.32 to
+    +0.15 a season) and a 15 mph threshold or a step at 20 mph did worse.
 - **Weather data:** recorded conditions for past games come from nflverse. Upcoming outdoor
-  games get a free Open-Meteo forecast for kickoff at the home stadium (`services/weather.py`;
-  refreshed with the other weekly sources). Neutral-site games are skipped.
+  games get a free Open-Meteo forecast for the kickoff hour (US Eastern, nflverse's clock) at the
+  home stadium, or at the venue for London, Germany, Mexico City, Brazil and other neutral sites
+  (`services/weather.py`). It is refetched when older than 6 hours whenever the weekly sources
+  refresh (the page's Refresh, or the auto-update every 6 hours with `WEEKLY_AUTO_REFRESH`), up to 7
+  days ahead. Domes, closed roofs and retractable roofs (whose roof nflverse leaves blank until the
+  game) count as indoors. A forecast's wind over 10 mph counts 70%: on 2024-2025 outdoor games,
+  game-day wind over 10 was 0.71x the forecast's 1 day ahead and 0.68x 3 days ahead (Open-Meteo's
+  archived forecasts against nflverse), because forecasts of strong wind run high.
 - **How it was fit:** least squares, so projections stay expected points (a median fit
   "improves" MAE just by shading every projection down). The fit only ever sees seasons
   before the one it's scored on.
 - **Effects that showed up:**
-  - Wind hurts QBs and TEs the most, cold helps RBs, domes help WRs, and a strong pass rush
-    hurts QBs.
+  - Wind costs a passing game about 12% at 20+ mph, cold helps RBs, domes help WRs, and a strong
+    pass rush hurts QBs.
   - The EPA terms come out slightly negative: schedule strength and Vegas totals already
     lean on matchups, and EPA pulls back the overshoot.
   - **Tested and dropped:** red-zone role (expected points already carry expected TDs), game
@@ -428,8 +438,8 @@ usage shares know. FTN route participation isn't loaded, so it wasn't tested.
 
 | Held-out season | RMSE | MAE | Rank correlation |
 |---|---|---|---|
-| 2024 (fit on 2021–23) | 6.96 → **6.89** | 5.35 → **5.18** | 0.630 → **0.631** |
-| 2025 (fit on 2021–24) | 6.80 → **6.69** | 5.20 → **4.99** | 0.638 → **0.642** |
+| 2024 (fit on 2021–23) | 6.95 → **6.88** | 5.34 → **5.17** | 0.628 → **0.630** |
+| 2025 (fit on 2021–24) | 6.78 → **6.66** | 5.18 → **4.96** | 0.643 → **0.646** |
 
 (Refit with the snap-share trend and the current injury layer. The first fit, on the older model,
 went 7.71 → 7.55 and 7.65 → 7.45 RMSE; the "before" model has since improved, so there is less
@@ -437,6 +447,30 @@ left for the factors to fix.)
 
 Most of the gain is calibration (getting the level right). The matchup and weather terms add
 a little to ranking; Vegas totals already price in most of what they know.
+
+### Wind on ESPN and the experts
+`python -m services.blend_weather --fit` (`services/blend_weather.py`, `blend_weather.json`).
+- **What it does:** in wind, the ESPN and expert part of a QB's, WR's or TE's blend is lowered by
+  `-0.148 x passing share x (mph over 10, capped at 20) / 10`, never more than 15% (a 20+ mph
+  game-day wind: QB -12%, WR / TE -14.5%; a forecast counts 70%). Props (bought within 2 hours of
+  kickoff, wind known) and the model (its own wind term) are untouched, so the final number moves
+  by that times ESPN's and the experts' share. RBs and kickers get nothing here. "Why?" shows a
+  **Wind** step, and the Week X row, the matchup and the Ask AI rows show the kickoff wind and
+  temperature when it's windy (15+ mph) or freezing (32°F or colder).
+- **Why:** ESPN's and Sleeper's pre-game projections, 2018-2025, ran high in windy games: actual
+  minus projected fell 8-16% per 10 mph over 10 for QBs, WRs and TEs (2-3.5 standard errors; the
+  same sign in most seasons), not for RBs. 2026's ESPN and Yahoo expert numbers lean the same way
+  (5-15 windy games a position, too few to fit). Held out (each season left out, mean of the two
+  sites, QB / WR / TE):
+
+| Player-games | n | RMSE without | RMSE with |
+|---|---|---|---|
+| All | 22,055 | 6.778 | **6.771** |
+| 15+ mph | 1,711 | 6.508 | **6.456** |
+| Calmer | 20,344 | 6.800 | **6.797** |
+
+There were 153 games at 15+ mph and 31 at 20+ in 2018-2025. Rain and snow aren't in the data
+(nflverse has none).
 
 **Overfitting check** (first fit). Each season is scored by a fit on earlier seasons only. The held-out
 gain (−0.19 to −0.21 RMSE) matched the in-sample gain (7.74 → 7.53 on 2021–24), and the
@@ -601,10 +635,16 @@ the week.
 
 **Kicker**
 - **Field-goal tries:** from the team's Vegas implied total, its red-zone TD rate
-  (stalled drives become field goals) and the opponent's red-zone TD rate allowed (stop %).
+  (stalled drives become field goals), the opponent's red-zone TD rate allowed (stop %) and the
+  kickoff weather: fewer tries in wind and cold, more in a dome, beyond what the implied total
+  prices. Held out on 2022-2025, that lowered kicker RMSE in 3 of 4 seasons (4.50 → 4.48 on
+  average) and raised the rank correlation (0.14 → 0.17).
 - **Distance and makes:** attempts split into 0-39 / 40-49 / 50+ yards by the league mix.
   Make rates are the kicker's own, shrunk toward the league with 8 attempts of evidence,
-  then lowered for wind and cold.
+  then lowered for wind and cold (per band, attempt-weighted least squares; kicks actually tried
+  in wind barely miss more, since coaches skip the hard ones, so wind's cost is mostly in the tries).
+  Defenses get no weather term: given the opponent's implied total, wind and cold didn't move
+  defensive points.
 - **Extra points:** expected TDs × his PAT rate.
 
 **Defense**

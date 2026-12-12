@@ -1,0 +1,49 @@
+{
+ "seasons": [
+  2018,
+  2025
+ ],
+ "wind": -0.1477,
+ "pass_share": {
+  "QB": 0.83,
+  "WR": 0.98,
+  "TE": 0.99
+ },
+ "held_out": {
+  "all": {
+   "n": 22055,
+   "rmse_without": 6.778,
+   "rmse_with": 6.7707
+  },
+  "windy": {
+   "n": 1711,
+   "rmse_without": 6.5081,
+   "rmse_with": 6.4562
+  },
+  "calm": {
+   "n": 20344,
+   "rmse_without": 6.8002,
+   "rmse_with": 6.7965
+  },
+  "QB": {
+   "n": 308,
+   "rmse_without": 7.9194,
+   "rmse_with": 7.8379
+  },
+  "RB": {
+   "n": 648,
+   "rmse_without": 6.6889,
+   "rmse_with": 6.6889
+  },
+  "WR": {
+   "n": 994,
+   "rmse_without": 6.3084,
+   "rmse_with": 6.2767
+  },
+  "TE": {
+   "n": 409,
+   "rmse_without": 5.7656,
+   "rmse_with": 5.6891
+  }
+ }
+}

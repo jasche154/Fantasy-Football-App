@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from database.models import Player
+from services import blend_weather
 from services import kdst_model as km
 from services.weather import forecasts
 
@@ -98,5 +99,6 @@ def weekly_players(session: Session, season: int, week: int, player_ids,
             player_id=pid, name=player.full_name, position=player.position, team=proj.team, matchup=matchup,
             projection=proj.points, sources={"model": SourceValue(proj.points)}, expert_ranks={},
             if_active=proj.points, floor=round(max(-5.0, proj.points - spread), 1), ceiling=round(proj.points + spread, 1),
-            explanation=tuple(Step("Model", "", reason) for reason in proj.reasons))
+            explanation=tuple(Step("Model", "", reason) for reason in proj.reasons),
+            weather=blend_weather.describe(proj.conditions) if isinstance(proj, km.KickerProjection) else None)
     return out

@@ -2,13 +2,17 @@
 
 Kicker = expected field goals by distance x make probability x points, plus extra points:
 - FG attempts: a least-squares fit on past team-games of the team's Vegas implied total,
-  its red-zone TD rate (stalled drives become field goals) and the opponent's red-zone TD
-  rate allowed (1 - red-zone stop %). The team's 4th-down go rate was tested and left out:
-  it didn't predict attempts beyond the implied total in either held-out season.
+  its red-zone TD rate (stalled drives become field goals), the opponent's red-zone TD
+  rate allowed (1 - red-zone stop %) and the kickoff weather (wind over 10 mph, cold, a dome:
+  fewer tries in wind and cold, mostly long ones, beyond what the implied total already
+  prices). The team's 4th-down go rate was tested and left out: it didn't predict attempts
+  beyond the implied total in either held-out season.
 - Distance mix: the league's split of attempts into 0-39 / 40-49 / 50+ yards.
 - Make probability: the kicker's own accuracy in each band this season and last, shrunk
   toward the league rate with ACCURACY_PRIOR attempts, then lowered for wind and cold
-  outdoors (fit on past kicks).
+  outdoors: per band, attempt-weighted least squares of the make rate on wind and cold
+  (only drops kept). Kicks actually tried in wind barely miss more (coaches skip the hard
+  ones), so most of wind's cost is in the attempts.
 - Extra points: expected touchdowns (fit on the implied total) x the kicker's PAT rate.
 
 Defense = sacks, takeaways, TDs, safeties, blocks, and points allowed:
@@ -53,6 +57,7 @@ COEF_PATH = Path(__file__).with_name("kdst_coefficients.json")
 BANDS = ("0_39", "40_49", "50")
 ACCURACY_PRIOR = 8                    # league-average attempts mixed into each kicker band
 PAT_PRIOR = 20
+WINDY_OVER = 5.0                      # held-out report: games at 15+ mph
 
 # Yahoo's default scoring (league settings can override these by Yahoo stat id).
 DEFAULT_K = {"0_39": 3.0, "40_49": 4.0, "50": 5.0, "miss_0_39": 0.0, "miss_40_49": 0.0, "miss_50": 0.0,
@@ -113,9 +118,11 @@ def coefficients() -> dict:
 
 # ---------------- features (shared by fitting and projecting) ----------------
 
-def kicker_features(profiles: TeamProfiles, team: str, opponent: str, implied: float) -> list[float]:
+def kicker_features(profiles: TeamProfiles, team: str, opponent: str, implied: float,
+                    conditions: Conditions) -> list[float]:
     own, opp, lg = profiles.get(team), profiles.get(opponent), profiles.league
-    return [1.0, implied, own.rz_td_rate - lg.rz_td_rate, opp.rz_td_allowed - lg.rz_td_rate]
+    return [1.0, implied, own.rz_td_rate - lg.rz_td_rate, opp.rz_td_allowed - lg.rz_td_rate,
+            conditions.wind_over / 10, conditions.cold / 20, float(conditions.indoors)]
 
 
 def sacks_expected(profiles: TeamProfiles, defense: str, offense: str) -> float:
@@ -200,9 +207,9 @@ def project_kicker(inputs: WeekInputs, team: str, scoring: Mapping[str, float] =
     if game is None or not coefs:
         return None
     implied = implied if implied is not None else inputs.profiles.get(team).points_pg
-    fga = max(0.3, float(np.dot(coefs["fga"], kicker_features(inputs.profiles, team, opponent, implied))))
-    tds = max(0.5, coefs["tds"][0] + coefs["tds"][1] * implied)
     conditions = conditions_for(game, inputs.forecast)
+    fga = max(0.3, float(np.dot(coefs["fga"], kicker_features(inputs.profiles, team, opponent, implied, conditions))))
+    tds = max(0.5, coefs["tds"][0] + coefs["tds"][1] * implied)
     player_id = inputs.kickers.get(team)
     own_bands, own_pat = _kick_rates(inputs.kicker_rows.get(player_id, []))
     accuracy = {}
@@ -222,7 +229,8 @@ def project_kicker(inputs: WeekInputs, team: str, scoring: Mapping[str, float] =
                f"opponent red-zone stop rate {1 - inputs.profiles.get(opponent).rz_td_allowed:.0%}",
                "accuracy " + ", ".join(f"{b.replace('_', '-')}: {accuracy[b]:.0%}" for b in BANDS)]
     if conditions.wind_over or conditions.cold:
-        reasons.append(f"forecast {conditions.wind or 0:.0f} mph wind, {conditions.temp or 0:.0f}F")
+        reasons.append(f"{'forecast' if conditions.forecast else 'game-day'} {conditions.wind or 0:.0f} mph wind, "
+                       f"{conditions.temp or 0:.0f}F")
     return KickerProjection(team, opponent, player_id, round(points, 2), round(fga, 2), round(fg_made, 2),
                             round(tds * pat_rate, 2), accuracy, conditions, tuple(reasons))
 
@@ -282,12 +290,14 @@ def collect(session: Session, seasons) -> list[dict]:
                 _, _, opp_implied = _game_side(inputs, opponent)
                 if implied is None or opp_implied is None:
                     continue
+                conditions = conditions_for(game)
                 rows.append({
                     "season": season, "week": week, "team": team, "opponent": opponent, "implied": implied,
-                    "opp_implied": opp_implied, "kicker_x": kicker_features(inputs.profiles, team, opponent, implied),
+                    "opp_implied": opp_implied,
+                    "kicker_x": kicker_features(inputs.profiles, team, opponent, implied, conditions),
                     "sack_x": sacks_expected(inputs.profiles, team, opponent),
                     "take_x": takeaways_expected(inputs.profiles, team, opponent),
-                    "conditions": conditions_for(game), "fga": own.fg_att, "pat_att": own.pat_att,
+                    "conditions": conditions, "fga": own.fg_att, "pat_att": own.pat_att,
                     "tds": own.pat_att + 0.0, "sacks": own.def_sacks, "takeaways": own.def_ints + own.def_fumble_rec,
                     "ints": own.def_ints, "def_tds": own.def_tds, "safeties": own.def_safeties, "blocks": own.def_blocks,
                     "points_against": own.points_against, "dst_points": _actual_dst(own),
@@ -302,27 +312,32 @@ def _lstsq(x, y, ridge: float = 1.0) -> list[float]:
     return [float(b) for b in np.linalg.solve(x.T @ x + ridge * np.eye(x.shape[1]), x.T @ y)]
 
 
+def weather_penalties(rows: list[dict]) -> tuple[dict[str, float], dict[str, float]]:
+    """Make-rate drop per band per 10 mph over 10 and per 20 F under 40: attempt-weighted least squares of
+    each team-game's make rate on [1, wind, cold, indoors]; a fitted rise counts as no drop."""
+    wind, cold = {b: 0.0 for b in BANDS}, {b: 0.0 for b in BANDS}
+    for band in BANDS:
+        x, y, weights = [], [], []
+        for r in rows:
+            made = sum(getattr(k, f"made_{band}") for k in r["kicks"])
+            att = made + sum(getattr(k, f"missed_{band}") for k in r["kicks"])
+            if att:
+                c = r["conditions"]
+                x.append([1.0, c.wind_over / 10, c.cold / 20, float(c.indoors)])
+                y.append(made / att)
+                weights.append(att)
+        if len(y) < 30:
+            continue
+        root = np.sqrt(weights)
+        beta = np.linalg.lstsq(np.array(x) * root[:, None], np.array(y) * root, rcond=None)[0]
+        wind[band], cold[band] = max(0.0, -float(beta[1])), max(0.0, -float(beta[2]))
+    return wind, cold
+
+
 def fit(rows: list[dict]) -> dict:
     """Coefficients from these rows (call with earlier seasons only to test honestly)."""
     takeaways = sum(r["takeaways"] for r in rows) or 1
-    wind = {b: 0.0 for b in BANDS}
-    cold = {b: 0.0 for b in BANDS}
-    # Weather: make-rate drop per 10 mph over 10 / per 20 F under 40, from outdoor kicks.
-    for band in BANDS:
-        calm, windy, warm, cool = [0, 0], [0, 0], [0, 0], [0, 0]
-        for r in rows:
-            for k in r["kicks"]:
-                made, att = getattr(k, f"made_{band}"), getattr(k, f"made_{band}") + getattr(k, f"missed_{band}")
-                target = windy if r["conditions"].wind_over >= 5 else calm
-                target[0] += made
-                target[1] += att
-                target = cool if r["conditions"].cold >= 10 else warm
-                target[0] += made
-                target[1] += att
-        if windy[1] >= 30 and calm[1]:
-            wind[band] = max(0.0, (calm[0] / calm[1] - windy[0] / windy[1]) / 1.0)
-        if cool[1] >= 30 and warm[1]:
-            cold[band] = max(0.0, (warm[0] / warm[1] - cool[0] / cool[1]) / 1.0)
+    wind, cold = weather_penalties(rows)
     return {
         "kicker": {"fga": _lstsq([r["kicker_x"] for r in rows], [r["fga"] for r in rows]),
                    "tds": _lstsq([[1.0, r["implied"]] for r in rows], [r["tds"] for r in rows]),
@@ -361,9 +376,15 @@ def _report(held: list[dict], preds: dict, key: str) -> dict:
         by_week[r["week"]].append(i)
     rho = lambda p: float(np.nanmean([np.corrcoef(np.argsort(np.argsort(actual[i])), np.argsort(np.argsort(p[i])))[0, 1]  # noqa: E731
                                       for i in by_week.values() if len(i) >= 8]))
+    windy = np.array([r["conditions"].wind_over >= WINDY_OVER for r in held
+                      if r[key] is not None and (r["season"], r["week"], r["team"]) in preds])
+    rmse = lambda a, b: round(float(np.sqrt(np.mean((a - b) ** 2))), 3) if len(a) else None  # noqa: E731
     return {"n": len(pairs), "model_mae": round(float(np.mean(np.abs(actual - model))), 3),
             "baseline_mae": round(float(np.mean(np.abs(actual - baseline))), 3),
-            "model_rank": round(rho(model), 3), "baseline_rank": round(rho(baseline), 3)}
+            "model_rmse": rmse(actual, model), "baseline_rmse": rmse(actual, baseline),
+            "model_rank": round(rho(model), 3), "baseline_rank": round(rho(baseline), 3),
+            "windy_n": int(windy.sum()), "windy_model_rmse": rmse(actual[windy], model[windy]),
+            "windy_model_bias": round(float(np.mean(actual[windy] - model[windy])), 3) if windy.any() else None}
 
 
 def held_out(rows: list[dict], tests) -> dict:

@@ -212,6 +212,30 @@ def test_final_tilt_applies_only_where_it_helped(session, seeded, monkeypatch):
         assert player.projection == pytest.approx(blended * 1.2 ** FINAL_SOS_TILT[position], abs=0.01)
 
 
+def test_a_windy_forecast_lowers_the_espn_and_expert_share_and_shows_on_the_row(session, seeded, monkeypatch):
+    from datetime import datetime, timezone
+
+    from database.models import GameForecast
+    from services import blend_weather
+    from services.weight_learning import source_shares
+
+    monkeypatch.setattr(blend_weather, "coefficient", lambda: -0.15)
+    ids = seed_week(session)
+    session.query(NflGame).filter(NflGame.game_id == "g7").update({"roof": "outdoors"})
+    session.add(GameForecast(game_id="g7", temp=30.0, wind=30.0, fetched_at=datetime.now(timezone.utc)))
+    session.commit()
+    rankings = build_weekly_rankings(session, LeagueSettings())
+    wr1 = next(p for p in rankings.players if p.player_id == ids["wr1"])
+
+    shares = source_shares(list(wr1.sources), rankings.weights)
+    wind = 1 + shares["espn"] * (-0.15 * 0.98 * 0.7)            # 30 mph forecast: 10 over, counted 70%
+    blend = sum(WEIGHTS[k] * v.points for k, v in wr1.sources.items()) / sum(WEIGHTS[k] for k in wr1.sources)
+    assert wr1.projection == pytest.approx(blend * wind * wr1.matchup.sos_factor ** FINAL_SOS_TILT["WR"], abs=0.01)
+    assert wr1.weather == "30 mph wind, 30°F"
+    step = next(s for s in wr1.explanation if s.label == "Wind")
+    assert step.value == f"x{wind:.2f}" and "forecast" in step.detail
+
+
 def test_weekly_rankings_use_the_league_scoring_for_expert_ranks(session, seeded):
     ids = seed_week(session)
     half = {p.player_id: p for p in build_weekly_rankings(session, LeagueSettings(scoring="half")).players}
