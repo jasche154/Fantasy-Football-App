@@ -177,12 +177,35 @@ def test_a_headline_with_an_invented_number_or_player_is_dropped(session, league
     assert _headline_from(session, row.id, "Start QB Player 09 this week.")[1] is None
 
 
-def test_a_failed_or_rate_limited_headline_leaves_the_briefing_without_one(session, league):
+def test_a_rate_limited_headline_is_put_off_and_asked_again_on_the_next_pass(session, league):
     row, _ = league
-    items = br.current(session, row.id)["items"]
+    week = br.current(session, row.id)["week"]
     limited = ScriptedLLM([llm_client.AgentUnavailable("slow down", kind="rate_limit", retry_after=60)])
-    assert br.headline(session, items, limited) is None
+    assert br.refresh(session, row.id, limited) is False                         # nothing new saved
+    saved = br.stored(session, row.id, week)
+    assert saved["headline"] is None and not saved["headline_tried"]             # untried: the next pass asks again
+    lineup = next(i for i in saved["items"] if i["kind"] == "lineup")
+    text = f"Start RB Player 01: +{lineup['numbers']['gain']:.1f} projected points."
+    assert br.refresh(session, row.id, ScriptedLLM([answer(text)])) is True
+    assert br.stored(session, row.id, week)["headline"] == text
     assert br.headline(session, [], ScriptedLLM([])) is None                   # nothing to sum up: no call
+
+
+def test_a_waiver_row_the_advice_says_to_pass_on_is_left_out():
+    from types import SimpleNamespace as NS
+
+    def row(gain, name, action):
+        player = NS(player_id=hash(name) % 1000, name=name, position="WR")
+        return gain, NS(player=player), None, NS(action=action, bid=5, budget_pct=None, worth_priority=None)
+    items = br.waiver_items([row(4.0, "Pricey", "pass"), row(3.0, "Worth It", "bid")])
+    assert [i["players"][0]["name"] for i in items] == ["Worth It"]
+
+
+def test_a_briefing_that_could_not_be_stored_is_not_counted_as_saved(session, league, monkeypatch):
+    row, _ = league
+    monkeypatch.setattr(br.system_status, "record", lambda session, key, value: False)
+    assert br.refresh(session, row.id, ScriptedLLM([])) is False                # and no headline call was made
+    assert br.current(session, row.id)["items"]                                  # a GET still answers
 
 
 def test_refresh_adds_the_headline_once_and_skips_an_unchanged_stamp(session, league):

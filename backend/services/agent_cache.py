@@ -72,6 +72,7 @@ def data_version(session: Session) -> tuple | None:
         rules = session.scalars(select(League.scoring_settings).order_by(League.id)).all()   # a few rows
     except SQLAlchemyError as exc:
         log.warning("Ask AI answer cache skipped: %s", type(exc).__name__)
+        session.rollback()                # leave the request's session usable for the tools
         return None
     return (str(session.get_bind().url), model_version(), *(str(v) for v in row), hash(tuple(rules)))
 

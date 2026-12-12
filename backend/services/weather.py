@@ -61,6 +61,8 @@ def _usual_stadiums(games) -> dict[str, str]:
 def _site(game: NflGame, usual: dict[str, str]) -> tuple[float, float] | None:
     """Where the game is played: the home stadium, or the neutral venue when it's elsewhere."""
     if game.stadium_id and usual.get(game.home_team, game.stadium_id) != game.stadium_id:
+        if game.stadium_id not in VENUES:
+            log.warning("No coordinates for neutral venue %s (%s): no forecast", game.stadium_id, game.game_id)
         return VENUES.get(game.stadium_id)
     return STADIUMS.get(game.home_team)
 

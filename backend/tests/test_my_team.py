@@ -15,11 +15,24 @@ def test_lineup_pairs_go_best_with_best_so_no_pair_reads_start_the_worse_player(
 
     # Out: a TE 4.8 and two flex players (8.3, 6.0). In: 13.6, 9.0 and a TE 5.2. Total gain +8.7.
     by_id = {i: NS(player_id=i, projection=p) for i, p in {1: 13.6, 2: 9.0, 3: 5.2, 4: 8.3, 5: 6.0, 6: 4.8}.items()}
-    spots = [NS(player_id=i, starting=i in (4, 5, 6)) for i in by_id]
+    slots = {4: "WR", 5: "WR", 6: "TE"}                               # two sat receivers, neither in a slot taken
+    spots = [NS(player_id=i, slot=slots.get(i, "BN"), starting=i in slots) for i in by_id]
     best = {"RB": [1], "W/R/T": [2], "TE": [3]}
     changes = mt.lineup_changes(spots, best, by_id, {i: f"P{i}" for i in by_id})
     assert [(c.start.player_id, c.bench_id, c.gain) for c in changes] == [(1, 4, 5.3), (2, 5, 3.0), (3, 6, 0.4)]
     assert round(sum(c.gain for c in changes), 1) == 8.7
+
+
+def test_a_new_starter_is_paired_with_the_starter_who_leaves_his_slot():
+    from types import SimpleNamespace as NS
+
+    # QB1 is on bye (no projection), QB2 sits on the bench; WR4 also beats WR3.
+    by_id = {2: NS(player_id=2, projection=18.0), 3: NS(player_id=3, projection=8.0),
+             4: NS(player_id=4, projection=10.0)}
+    slots = {1: "QB", 3: "WR"}
+    spots = [NS(player_id=i, slot=slots.get(i, "BN"), starting=i in slots) for i in (1, 2, 3, 4)]
+    changes = mt.lineup_changes(spots, {"QB": [2], "WR": [4]}, by_id, {i: f"P{i}" for i in (1, 2, 3, 4)})
+    assert [(c.start.player_id, c.bench_id, c.slot, c.gain) for c in changes] == [(2, 1, "QB", 18.0), (4, 3, "WR", 2.0)]
 
 
 RULES = {"scoring": "ppr", "num_teams": 12, "starters": {"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1},

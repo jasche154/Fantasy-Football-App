@@ -321,6 +321,9 @@ def kickoff_tick(session_factory: Callable[[], Session], now=None,
         if week is None:
             return None
         statuses = (refresh or refresh_before_kickoff)(session, season, week)
+        stale = sorted(s for s, status in statuses.items() if status.get("state") in ("error", "busy"))
+        if stale:
+            log.warning("Week %s pre-kickoff refresh: %s not refreshed", week, ", ".join(stale))
         build_weekly_rankings(session, LeagueSettings(), week)
         return statuses
 

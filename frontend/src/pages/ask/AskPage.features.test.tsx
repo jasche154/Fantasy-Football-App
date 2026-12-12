@@ -146,4 +146,22 @@ describe('AskPage features', () => {
       messages: [{ role: 'user', content: 'Who should I start?' }], memory: [], fresh: true });
     expect(api.callsTo(CHAT, 'POST')[0].body).not.toHaveProperty('fresh');
   });
+
+  it('puts the saved answer back when asking again fails', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    mockFetch([META_ROUTE, leaguesRoute([]), { method: 'POST', path: CHAT, reply: () => {
+      calls += 1;
+      return calls === 1 ? json(chatReply({ reply: 'Old answer.', cached: true })) : json({ detail: 'Upstream timeout' }, 504);
+    } }]);
+    renderWithProviders(<AskPage />);
+
+    await user.type(composer(), 'Who should I start?{Enter}');
+    await user.click(await screen.findByRole('button', { name: 'Ask again' }));
+
+    await waitFor(() => expect(calls).toBe(2));
+    expect(await screen.findByText('Old answer.')).toBeInTheDocument();
+    expect(screen.getByText(/Saved answer from earlier/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();   // nothing typed to retry
+  });
 });

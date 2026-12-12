@@ -109,6 +109,8 @@ def test_a_number_flagged_in_an_earlier_answer_is_still_flagged_when_repeated():
                 {"role": "assistant", "content": earlier},
                 {"role": "user", "content": "Write a message I can send to pitch this trade"}]
     assert check("Pollard projects 99.9 points next week.", messages).numbers == ("99.9 points",)
+    also = [{**m, "content": "He saw 5 targets.\n" + earlier} if m["role"] == "assistant" else m for m in messages]
+    assert check("He saw 5 targets.", also).ok                          # the rest of that answer still counts
     clean = [{**m, "content": "Pollard projects 17.9 points."} if m["role"] == "assistant" else m for m in messages]
     assert check("Pollard projects 17.9 points.", clean).ok           # an unflagged earlier answer is still evidence
 

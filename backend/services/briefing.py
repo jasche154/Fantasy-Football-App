@@ -124,7 +124,8 @@ _ADVICE = {
 def waiver_items(rows: Sequence[tuple]) -> list[dict]:
     """From league_moves.waiver_plan's rows: (gain, candidate, drop, advice), best gain first."""
     out = []
-    for gain, candidate, drop, advice in [r for r in rows if r[0] >= wa.MIN_USEFUL_GAIN][:MAX_WAIVERS]:
+    useful = [r for r in rows if r[0] >= wa.MIN_USEFUL_GAIN and r[3].action != "pass"]
+    for gain, candidate, drop, advice in useful[:MAX_WAIVERS]:
         player = candidate.player
         players = [_ref(player.player_id, player.name)]
         text = f"Add {player.name} ({player.position})"
@@ -232,8 +233,8 @@ def store_key(league_id: int, week: int) -> str:
     return f"briefing:{league_id}:{week}"
 
 
-def save(session: Session, briefing: dict) -> None:
-    system_status.record(session, store_key(briefing["league_id"], briefing["week"]), briefing)
+def save(session: Session, briefing: dict) -> bool:
+    return system_status.record(session, store_key(briefing["league_id"], briefing["week"]), briefing)
 
 
 def stored(session: Session, league_id: int, week: int) -> dict | None:
@@ -249,13 +250,13 @@ def _is_current(found: dict | None, now_stamp: str) -> bool:
     return age.total_seconds() < MATCHUP_RETRY_SECONDS
 
 
-def _rebuilt(session: Session, league_id: int, now_stamp: str, old: dict | None) -> dict:
-    """A fresh template briefing, keeping the old headline when the items it summed up are unchanged."""
+def _rebuilt(session: Session, league_id: int, now_stamp: str, old: dict | None) -> tuple[dict, bool]:
+    """(a fresh template briefing, whether it was stored), keeping the old headline when the items it
+    summed up are unchanged."""
     briefing = build(session, league_id, now_stamp)
     if old and old.get("items") == briefing["items"]:
         briefing = {**briefing, "headline": old.get("headline"), "headline_tried": bool(old.get("headline_tried"))}
-    save(session, briefing)
-    return briefing
+    return briefing, save(session, briefing)
 
 
 def current(session: Session, league_id: int) -> dict:
@@ -270,14 +271,15 @@ def current(session: Session, league_id: int) -> dict:
         found = stored(session, league.id, week)     # built by a request we waited for
         if _is_current(found, now_stamp):
             return found
-        return _rebuilt(session, league.id, now_stamp, found)
+        return _rebuilt(session, league.id, now_stamp, found)[0]
 
 
 # ---------- optional headline (background only) ----------
 
 def headline(session: Session, items: Sequence[dict], llm) -> str | None:
-    """2-3 sentences from ONE tool-free call, or None (no items, the call failed, or grounding rejected it)."""
-    from services.llm_client import AgentUnavailable, ToolCallRejected
+    """2-3 sentences from ONE tool-free call, or None (no items, or the reply was unusable or rejected by
+    grounding). A provider that can't answer now raises (AgentUnavailable, httpx.HTTPError): try again later."""
+    from services.llm_client import ToolCallRejected
     from services.player_index import get_index
 
     if not items:
@@ -286,7 +288,7 @@ def headline(session: Session, items: Sequence[dict], llm) -> str | None:
                 {"role": "user", "content": "\n".join(f"- {i['text']}" for i in items)}]
     try:
         reply = llm.complete(messages, None)
-    except (AgentUnavailable, ToolCallRejected, httpx.HTTPError) as exc:
+    except ToolCallRejected as exc:
         log.info("Briefing headline skipped (%s)", type(exc).__name__)
         return None
     text = " ".join(str(reply.get("content") or "").split())
@@ -308,16 +310,24 @@ def refresh(session: Session, league_id: int, llm=None) -> bool:
         briefing = stored(session, league.id, week)
         changed = not _is_current(briefing, now_stamp)
         if changed:
-            briefing = _rebuilt(session, league.id, now_stamp, briefing)     # saved before any LLM call
+            briefing, saved = _rebuilt(session, league.id, now_stamp, briefing)   # saved before any LLM call
+            if not saved:
+                return False                                                 # nothing to hang a headline on
     if llm is None or briefing.get("headline_tried"):
         return changed
-    text = headline(session, briefing["items"], llm)      # outside the lock: a GET never waits for the model
+    from services.llm_client import AgentUnavailable
+
+    try:
+        text = headline(session, briefing["items"], llm)  # outside the lock: a GET never waits for the model
+    except (AgentUnavailable, httpx.HTTPError) as exc:    # rate limit or outage: untried, the next pass asks again
+        log.info("Briefing headline for league %s put off (%s)", league.id, type(exc).__name__)
+        return changed
     with key_lock(("briefing", league.id)):
         latest = stored(session, league.id, week)
         if latest and latest.get("built_at") == briefing["built_at"]:        # not rebuilt meanwhile
             latest.pop("updated_at", None)
-            save(session, {**latest, "headline": text, "headline_tried": True})
-    return True
+            return save(session, {**latest, "headline": text, "headline_tried": True}) or changed
+    return changed
 
 
 def refresh_all(session: Session, season: int | None = None, llm=None) -> int:
