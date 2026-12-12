@@ -252,6 +252,23 @@ describe('WeeklyPage', () => {
     expect(screen.queryByText(/\+ pts:/)).not.toBeInTheDocument();
   });
 
+  it('shows Sleeper as its own column and warns when only the model covers the week', async () => {
+    const sleeperRow = weeklyPlayer(1, { sources: { sleeper: { points: 17.3, rank: null }, model: { points: 16.1, rank: null } } });
+    const quiet = weekly(7).weights.map((w) => ({ ...w, players: w.key === 'model' ? 2 : 0 }));
+    mockFetch([META_ROUTE, { path: '/api/rankings/weekly', reply: json(weekly(7, { weights: quiet, results: [sleeperRow] })) }]);
+    renderWithProviders(<WeeklyPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('No outside source is loaded for this week.');
+    expect(screen.getByRole('columnheader', { name: /Sleeper/ })).toBeInTheDocument();
+    expect(screen.getByText('17.3')).toBeInTheDocument();
+  });
+
+  it('stays quiet about the model when an outside source covers the week', async () => {
+    mockFetch(routes());
+    renderWithProviders(<WeeklyPage />);
+    await screen.findByRole('heading', { level: 1, name: 'Week 7 Rankings' });
+    expect(screen.queryByText(/No outside source is loaded/)).not.toBeInTheDocument();
+  });
+
   it('shows an empty state when nothing is projected', async () => {
     mockFetch([META_ROUTE, { path: '/api/rankings/weekly', reply: json(weekly(7, { results: [], refresh: null })) }]);
     renderWithProviders(<WeeklyPage />);

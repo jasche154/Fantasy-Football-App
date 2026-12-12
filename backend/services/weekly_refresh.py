@@ -1,4 +1,4 @@
-"""Refresh the outside weekly sources (Yahoo experts, ESPN, Vegas props) for one week.
+"""Refresh the outside weekly sources (Yahoo experts, ESPN, Sleeper, Vegas props) for one week.
 
 Run from backend/ (e.g. on a schedule, or before setting lineups):
     python -m services.weekly_refresh                # current week, only stale sources
@@ -19,7 +19,7 @@ if __package__ in (None, ""):
 import argparse  # noqa: E402
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -27,21 +27,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from config import Settings, get_settings
-from integrations import espn, odds_api, sleeper, yahoo_experts
+from integrations import espn, odds_api, sleeper, sleeper_projections, yahoo_experts
 from integrations.weekly_sources import (
     FAILURE_BACKOFF_MINUTES, TIMEOUT_SECONDS, SourceError, in_backoff, last_call, last_fetched, record_call,
 )
 
 log = logging.getLogger(__name__)
 
-CACHE_HOURS = 3          # Yahoo and ESPN; props have their own longer cache (credits are scarce)
-FREE_SOURCES: dict[str, Callable[[Session, httpx.Client, int, int], int]] = {
+CACHE_HOURS = 3          # Yahoo, ESPN and Sleeper; props have their own longer cache (credits are scarce)
+Fetcher = Callable[[Session, httpx.Client, int, int], int]
+FREE_SOURCES: dict[str, Fetcher] = {
     yahoo_experts.SOURCE: yahoo_experts.refresh,
     espn.SOURCE: espn.refresh,
+    sleeper_projections.SOURCE: sleeper_projections.refresh,
 }
 ALL_SOURCES = (sleeper.PLAYERS_SOURCE, *FREE_SOURCES, odds_api.SOURCE)
 LABELS = {yahoo_experts.SOURCE: "Yahoo", espn.SOURCE: "ESPN", odds_api.SOURCE: "The Odds API",
-          sleeper.PLAYERS_SOURCE: "Sleeper"}
+          sleeper.PLAYERS_SOURCE: "Sleeper", sleeper_projections.SOURCE: "Sleeper projections"}
 STATUS_CACHE_HOURS = 1       # live injury designations
 _refresh_lock = threading.Lock()
 
@@ -59,9 +61,10 @@ def _refresh_weather(session: Session, http: httpx.Client, season: int, week: in
     return _status("updated" if stored else "fresh", rows=stored)
 
 
-def _is_fresh(session: Session, season: int, week: int, source: str) -> bool:
+def _is_fresh(session: Session, season: int, week: int, source: str,
+              max_age: timedelta = timedelta(hours=CACHE_HOURS)) -> bool:
     fetched = last_fetched(session, season, week, source)
-    return fetched is not None and datetime.now(timezone.utc) - fetched < timedelta(hours=CACHE_HOURS)
+    return fetched is not None and datetime.now(timezone.utc) - fetched < max_age
 
 
 def _disabled() -> dict:
@@ -73,14 +76,14 @@ def _status(state: str, message: str | None = None, rows: int | None = None) -> 
 
 
 def _refresh_free(session: Session, http: httpx.Client, source: str, season: int, week: int,
-                  force: bool) -> dict:
+                  force: bool, fetchers: Mapping[str, Fetcher] = FREE_SOURCES) -> dict:
     if not force and _is_fresh(session, season, week, source):
         return _status("fresh")
     if in_backoff(session, source):
         return _status("error", f"The last {LABELS[source]} refresh failed; retrying after "
                                 f"{FAILURE_BACKOFF_MINUTES} min. Showing the last stored data.")
     try:
-        rows = FREE_SOURCES[source](session, http, season, week)
+        rows = fetchers[source](session, http, season, week)
     except Exception:
         session.rollback()
         record_call(session, source, ok=False)
@@ -163,7 +166,7 @@ def _refresh_props(session: Session, http: httpx.Client, settings: Settings, sea
 
 
 def _refresh_one(session: Session, http: httpx.Client, settings: Settings, source: str, season: int,
-                 week: int, force: bool, force_props: bool) -> dict:
+                 week: int, force: bool, force_props: bool, fetchers: Mapping[str, Fetcher] = FREE_SOURCES) -> dict:
     """One source's refresh; every failure becomes an "error" status (the last snapshot stays)."""
     if source not in settings.weekly_sources:
         return _disabled()
@@ -172,7 +175,7 @@ def _refresh_one(session: Session, http: httpx.Client, settings: Settings, sourc
             return _refresh_status(session, http, force)
         if source == odds_api.SOURCE:
             return _refresh_props(session, http, settings, season, week, force_props)
-        return _refresh_free(session, http, source, season, week, force)
+        return _refresh_free(session, http, source, season, week, force, fetchers)
     except SourceError as exc:
         session.rollback()
         log.warning("%s refresh failed: %s", source, exc)
@@ -237,7 +240,7 @@ def refresh_sources(session: Session, season: int, week: int, settings: Settings
 
     Runs in the caller's thread; page requests use start_background_refresh instead.
 
-    `force` re-fetches the free sources (Yahoo, ESPN). Props follow their credit budget
+    `force` re-fetches the free sources (Yahoo, ESPN, Sleeper). Props follow their credit budget
     unless `force_props` re-buys games already bought.
     """
     if not _refresh_lock.acquire(blocking=False):
@@ -256,6 +259,43 @@ def refresh_sources(session: Session, season: int, week: int, settings: Settings
         _refresh_lock.release()
 
 
+KICKOFF_GAP_MINUTES = 90      # a free source fetched this recently is fresh enough for the next kickoff
+# Before a kickoff only this week's numbers matter: Yahoo's weekly ranks without the rest-of-season ones
+# (12 requests instead of 24), ESPN and Sleeper one request each.
+KICKOFF_SOURCES: dict[str, Fetcher] = {
+    **FREE_SOURCES,
+    yahoo_experts.SOURCE: lambda session, http, season, week: yahoo_experts.refresh(
+        session, http, season, week, include_ros=False),
+}
+
+
+def refresh_before_kickoff(session: Session, season: int, week: int, settings: Settings | None = None,
+                           http: httpx.Client | None = None) -> dict[str, dict]:
+    """The free sources (Sleeper status, Yahoo weekly ranks, ESPN, Sleeper projections) just before a kickoff
+    window, so the projections saved before kickoff use fresh numbers. Never The Odds API: props keep their own
+    tick and budget. Each source is skipped when fetched in the last KICKOFF_GAP_MINUTES (so the 4:05 and 4:25
+    games share one refresh) or while its last failure backs off; Sleeper status keeps its hourly cache."""
+    if not _refresh_lock.acquire(blocking=False):
+        return {s: _status("busy", "Another refresh is running; it covers these sources.") for s in KICKOFF_SOURCES}
+    settings = settings or get_settings()
+    owns_client = http is None
+    http = http or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=True)
+    gap = timedelta(minutes=KICKOFF_GAP_MINUTES)
+    try:
+        statuses = {}
+        for source in (sleeper.PLAYERS_SOURCE, *KICKOFF_SOURCES):
+            if source in KICKOFF_SOURCES and _is_fresh(session, season, week, source, gap):
+                statuses[source] = _status("fresh")
+            else:
+                statuses[source] = _refresh_one(session, http, settings, source, season, week,
+                                                source in KICKOFF_SOURCES, False, KICKOFF_SOURCES)
+        return statuses
+    finally:
+        if owns_client:
+            http.close()
+        _refresh_lock.release()
+
+
 def main(argv: list[str] | None = None) -> None:
     from database.db import engine
     from services.league import LeagueSettings
@@ -267,7 +307,7 @@ def main(argv: list[str] | None = None) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--week", type=int, help="week to refresh (default: the current week)")
-    parser.add_argument("--force", action="store_true", help="re-fetch Yahoo and ESPN even if fresh")
+    parser.add_argument("--force", action="store_true", help="re-fetch Yahoo, ESPN and Sleeper even if fresh")
     parser.add_argument("--force-props", action="store_true",
                         help="re-buy Vegas props for games already bought (costs Odds API credits)")
     args = parser.parse_args(argv)

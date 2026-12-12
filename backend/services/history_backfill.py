@@ -4,8 +4,8 @@ Run from backend/:
     python -m services.history_backfill --season 2026 --weeks 1-6
     python -m services.history_backfill --season 2026 --weeks 1-6 --no-fetch   # rebuild from stored sources
 
-Yahoo's weekly ranks (consensus plus the tracked experts, Josh & Hayden among them) and
-ESPN's projections are still published for past weeks, for free. Vegas props are not
+Yahoo's weekly ranks (consensus plus the tracked experts, Josh & Hayden among them), ESPN's
+and Sleeper's projections are still published for past weeks, for free. Vegas props are not
 backfilled (historical odds cost Odds API credits).
 
 The projections are rebuilt as they would have looked before kickoff, without hindsight:
@@ -34,7 +34,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from database.models import LearnedWeights, ProjectionHistory
-from integrations import espn, yahoo_experts
+from integrations import espn, sleeper_projections, yahoo_experts
 from integrations.weekly_sources import SourceError
 from services import props_calibration, score_ranges, weight_learning
 from services.backtest import truncate
@@ -53,11 +53,12 @@ SCORINGS = ("ppr", "half", "std")
 
 
 def fetch_sources(session: Session, http: httpx.Client, season: int, week: int) -> dict[str, str]:
-    """Re-pull Yahoo weekly ranks and ESPN projections for a past week. {source: result}."""
+    """Re-pull Yahoo weekly ranks and ESPN and Sleeper projections for a past week. {source: result}."""
     results = {}
     for name, refresh in (("yahoo_experts", lambda: yahoo_experts.refresh(session, http, season, week,
                                                                           include_ros=False)),
-                          ("espn", lambda: espn.refresh(session, http, season, week))):
+                          ("espn", lambda: espn.refresh(session, http, season, week)),
+                          ("sleeper", lambda: sleeper_projections.refresh(session, http, season, week))):
         try:
             results[name] = f"{refresh()} rows"
         except SourceError as exc:
@@ -78,7 +79,7 @@ def project_week(session: Session, league: LeagueSettings, week: int):
     full = build_valuation(session, league)
     valuation = point_in_time(full, week)
     candidates = _load_sources(session, valuation.season, week, league.scoring)
-    has_outside_sources = any(c.espn is not None or c.expert_ranks for c in candidates.values())
+    has_outside_sources = any(c.covers_week for c in candidates.values())
     for p in valuation.seasons:
         if p.position and p.games and p.player_id not in candidates:
             candidates[p.player_id] = _Candidate(p.player_id, p.name, p.position, p.team)

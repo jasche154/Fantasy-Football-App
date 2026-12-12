@@ -17,9 +17,10 @@ interface SourceColumn {
 
 export const SOURCE_COLUMNS: readonly SourceColumn[] = [
   { key: 'vegas_props', label: 'Props', title: 'Points implied by Vegas player props' },
-  { key: 'josh_hayden', label: 'Josh & Hayden', title: 'Yahoo’s Josh Norris and Hayden Winks: their average rank, as points' },
+  { key: 'josh_hayden', label: 'Josh & Hayden', title: 'Yahoo’s Josh Norris and Hayden Winks (whichever of them ranked him this week): their average rank, as points' },
   { key: 'yahoo_consensus', label: 'Yahoo', title: 'Yahoo’s 40+ expert consensus rank, as points' },
   { key: 'espn', label: 'ESPN', title: 'ESPN projection' },
+  { key: 'sleeper', label: 'Sleeper', title: 'Sleeper projection' },
   { key: 'model', label: 'Model', title: 'This app’s model: rest-of-season rate × opponent-adjusted matchup × Vegas implied total' },
 ];
 
